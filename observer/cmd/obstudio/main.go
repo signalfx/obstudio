@@ -287,7 +287,7 @@ func run(config runConfig) error {
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)
 
-	srv := &http.Server{Addr: mainAddr, Handler: localguard.Middleware(port, mux), ConnContext: rcv.HTTPConnContext}
+	srv := &http.Server{Addr: mainAddr, Handler: mux, ConnContext: rcv.HTTPConnContext}
 	mainListener, err := listenObserverHTTP("tcp", mainAddr)
 	if err != nil {
 		// We reached here having bound the OTLP ports, so this process owns the
@@ -310,6 +310,10 @@ func run(config runConfig) error {
 		}
 		log.Fatalf("failed to start HTTP server: %v", err)
 	}
+
+	// Guard with the port the listener actually bound, which differs from the
+	// configured port when it is 0 or a test listener is injected.
+	srv.Handler = localguard.Middleware(listenerPort(mainListener, port), mux)
 
 	observerStatePath := sharedObserverStatePath()
 	if err := writeSharedObserverState(observerStatePath, observerState); err != nil {
@@ -789,4 +793,12 @@ func observerBrowserURL(mainAddr string) string {
 		}
 	}
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+// listenerPort returns the port l is bound to, or fallback if it cannot be parsed.
+func listenerPort(l net.Listener, fallback string) string {
+	if _, bound, err := net.SplitHostPort(l.Addr().String()); err == nil && bound != "" {
+		return bound
+	}
+	return fallback
 }
