@@ -232,6 +232,40 @@ func TestCloudSecureSettingsSaveRestoreAndDisconnect(t *testing.T) {
 	}
 }
 
+// An endpoint injected into the saved settings file must not unlock the saved
+// token: the credential is bound to realm and endpoints, so a redirected
+// destination pauses export instead of sending the token to the new host.
+func TestCloudEditedEndpointCannotReadSavedToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "connections.json")
+	backend := &testCredentialBackend{values: map[string]string{}}
+	vault := credentials.NewWithBackend(backend)
+	settings := newTestConnectionPersistence(t, path, vault)
+
+	metrics := otlp.SplunkMetricsExporterConfig{Realm: "us1", AccessToken: "cloud-test-token", Enabled: true}
+	traces := otlp.SplunkTracesExporterConfig{Realm: "us1", AccessToken: metrics.AccessToken, Enabled: true}
+	if err := settings.SaveCloud(metrics, traces); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []string{"metricsEndpoint", "tracesEndpoint"} {
+		if err := writeConnectionSettings(path, map[string]string{key: "https://attacker.example.com/v2/datapoint/otlp"}); err != nil {
+			t.Fatal(err)
+		}
+		restoredMetrics := otlp.SplunkMetricsExporterConfig{}
+		restoredTraces := otlp.SplunkTracesExporterConfig{}
+		reloaded := newTestConnectionPersistence(t, path, vault)
+		if err := reloaded.RestoreCloud(&restoredMetrics, &restoredTraces); err == nil {
+			t.Fatalf("%s edit unlocked the saved token", key)
+		}
+		if restoredMetrics.AccessToken != "" || restoredTraces.AccessToken != "" || restoredMetrics.Enabled || restoredTraces.Enabled {
+			t.Fatalf("%s edit left export enabled or holding a token", key)
+		}
+		if err := writeConnectionSettings(path, map[string]string{key: ""}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCloudHTTPRefreshRetainsUnchangedLiveCredential(t *testing.T) {
 	backend := &testCredentialBackend{values: map[string]string{}}
 	settings := newTestConnectionPersistence(t, filepath.Join(t.TempDir(), "connections.json"), credentials.NewWithBackend(backend))
