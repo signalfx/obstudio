@@ -666,6 +666,9 @@ func NewSplunkTracesExporter(config SplunkTracesExporterConfig) (*SplunkTracesEx
 		if realm == "" {
 			return nil, fmt.Errorf("splunk traces export requires a realm or endpoint")
 		}
+		if !validSplunkRealm(realm) {
+			return nil, fmt.Errorf("invalid Splunk realm %q", realm)
+		}
 		endpoint = fmt.Sprintf("https://ingest.%s.observability.splunkcloud.com%s", realm, splunkTracesOTLPPath)
 	}
 	if _, err := normalizeSplunkMetricsEndpoint(endpoint); err != nil {

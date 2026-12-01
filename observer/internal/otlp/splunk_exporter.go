@@ -333,6 +333,9 @@ func NewSplunkMetricsExporter(config SplunkMetricsExporterConfig) (*SplunkMetric
 		if realm == "" {
 			return nil, fmt.Errorf("splunk metrics export requires a realm or endpoint")
 		}
+		if !validSplunkRealm(realm) {
+			return nil, fmt.Errorf("invalid Splunk realm %q", realm)
+		}
 		endpoint = fmt.Sprintf("https://ingest.%s.observability.splunkcloud.com%s", realm, splunkMetricsOTLPPath)
 	}
 	if _, err := normalizeSplunkMetricsEndpoint(endpoint); err != nil {
@@ -418,6 +421,13 @@ func (e *SplunkMetricsExporter) Shutdown(ctx context.Context) {
 	if err := e.exp.Shutdown(ctx); err != nil {
 		log.Printf("[splunk-export] shutdown error: %v", err)
 	}
+}
+
+// validSplunkRealm reports whether realm is a bare Splunk realm such as us0 or
+// eu1. The realm is spliced into the ingest hostname, so anything with dots,
+// slashes, ports or credentials could redirect the export to another host.
+func validSplunkRealm(realm string) bool {
+	return agentTraceRealmPattern.MatchString(realm)
 }
 
 func normalizeSplunkMetricsEndpoint(rawEndpoint string) (string, error) {
