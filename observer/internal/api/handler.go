@@ -523,24 +523,9 @@ func clearData(s *store.Store, v *validator.Store) http.HandlerFunc {
 
 func corsPreflightHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		requestedMethod := strings.ToUpper(strings.TrimSpace(r.Header.Get("Access-Control-Request-Method")))
-		if strings.HasPrefix(r.URL.Path, "/api/splunk/") || isMutationMethod(requestedMethod) {
-			http.Error(w, "cross-origin access is not allowed", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-func isMutationMethod(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	default:
-		return false
+		// The UI is same-origin and never preflights, so every preflight is a
+		// cross-origin request and is refused.
+		http.Error(w, "cross-origin access is not allowed", http.StatusForbidden)
 	}
 }
 
@@ -850,7 +835,6 @@ func freshnessArg(m map[string]any, key string, def validator.FreshnessMode) val
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "no-store")
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		log.Printf("[api] writeJSON: %v", err)

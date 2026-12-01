@@ -1,0 +1,66 @@
+package localguard
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestMiddleware(t *testing.T) {
+	handler := Middleware("17900", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	tests := []struct {
+		name   string
+		host   string
+		origin string
+		want   int
+	}{
+		{"loopback ipv4", "127.0.0.1:17900", "", http.StatusOK},
+		{"localhost", "localhost:17900", "", http.StatusOK},
+		{"loopback ipv6", "[::1]:17900", "", http.StatusOK},
+		{"same origin ipv4", "127.0.0.1:17900", "http://127.0.0.1:17900", http.StatusOK},
+		{"same origin localhost", "localhost:17900", "http://localhost:17900", http.StatusOK},
+		{"rebinding host", "evil.example.com:17900", "", http.StatusForbidden},
+		{"rebinding host same origin", "evil.example.com:17900", "http://evil.example.com:17900", http.StatusForbidden},
+		{"wrong port", "127.0.0.1:9999", "", http.StatusForbidden},
+		{"no port is port 80", "127.0.0.1", "", http.StatusForbidden},
+		{"foreign origin", "127.0.0.1:17900", "https://evil.example.com", http.StatusForbidden},
+		{"other loopback port origin", "127.0.0.1:17900", "http://127.0.0.1:3000", http.StatusForbidden},
+		{"null origin", "127.0.0.1:17900", "null", http.StatusForbidden},
+		{"extension origin", "127.0.0.1:17900", "vscode-webview://abc", http.StatusForbidden},
+		{"origin with path", "127.0.0.1:17900", "http://127.0.0.1:17900/x", http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/traces", nil)
+			req.Host = tc.host
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("host=%q origin=%q: got %d, want %d", tc.host, tc.origin, rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestMiddlewareEmptyPortSkipsPortCheck(t *testing.T) {
+	handler := Middleware("", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "127.0.0.1:12345"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d, want 200", rec.Code)
+	}
+	req.Host = "evil.example.com:12345"
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("got %d, want 403", rec.Code)
+	}
+}

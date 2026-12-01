@@ -26,6 +26,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/audit"
 	"github.com/signalfx/obstudio/observer/internal/dashboards"
 	"github.com/signalfx/obstudio/observer/internal/freeaccount"
+	"github.com/signalfx/obstudio/observer/internal/localguard"
 	"github.com/signalfx/obstudio/observer/internal/mcp"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
@@ -286,7 +287,7 @@ func run(config runConfig) error {
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)
 
-	srv := &http.Server{Addr: mainAddr, Handler: mux, ConnContext: rcv.HTTPConnContext}
+	srv := &http.Server{Addr: mainAddr, Handler: localguard.Middleware(port, mux), ConnContext: rcv.HTTPConnContext}
 	mainListener, err := listenObserverHTTP("tcp", mainAddr)
 	if err != nil {
 		// We reached here having bound the OTLP ports, so this process owns the

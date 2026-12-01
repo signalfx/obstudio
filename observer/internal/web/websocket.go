@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/signalfx/obstudio/observer/internal/localguard"
 	"github.com/signalfx/obstudio/observer/internal/store"
 	"github.com/signalfx/obstudio/observer/internal/validator"
 )
@@ -19,7 +20,9 @@ const (
 )
 
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	// Browsers always send Origin on WebSocket upgrades, so a foreign page is
+	// rejected here; non-browser clients send none and pass.
+	CheckOrigin: localguard.OriginAllowed,
 }
 
 // ── Protocol messages ────────────────────────────────────
