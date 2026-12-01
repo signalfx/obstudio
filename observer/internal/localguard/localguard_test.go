@@ -48,6 +48,36 @@ func TestMiddleware(t *testing.T) {
 	}
 }
 
+func TestMiddlewareSecFetchSite(t *testing.T) {
+	handler := Middleware("17900", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	tests := []struct {
+		site string
+		want int
+	}{
+		{"", http.StatusOK},
+		{"same-origin", http.StatusOK},
+		{"none", http.StatusOK},
+		{"cross-site", http.StatusForbidden},
+		{"same-site", http.StatusForbidden},
+		{"Cross-Site", http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run("site="+tc.site, func(t *testing.T) {
+			// No Origin header: models a cross-site no-cors GET such as an <img>.
+			req := httptest.NewRequest(http.MethodGet, "/api/traces", nil)
+			req.Host = "127.0.0.1:17900"
+			if tc.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("Sec-Fetch-Site=%q: got %d, want %d", tc.site, rec.Code, tc.want)
+			}
+		})
+	}
+}
+
 func TestMiddlewareEmptyPortSkipsPortCheck(t *testing.T) {
 	handler := Middleware("", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

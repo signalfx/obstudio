@@ -30,12 +30,27 @@ func Middleware(port string, next http.Handler) http.Handler {
 			http.Error(w, "request host is not allowed", http.StatusForbidden)
 			return
 		}
-		if !OriginAllowed(r) {
+		if !OriginAllowed(r) || !FetchSiteAllowed(r) {
 			http.Error(w, "cross-origin access is not allowed", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// FetchSiteAllowed rejects requests a browser marks as coming from another
+// site. Browsers send Sec-Fetch-Site on every request, including cross-site
+// no-cors GETs (img, script, navigation) that carry no Origin header and whose
+// responses the page cannot read but whose side effects would still run.
+// "same-origin" and "none" (user typed the URL) pass, as do clients that send
+// no header at all (MCP clients, curl, Node).
+func FetchSiteAllowed(r *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
+	case "cross-site", "same-site":
+		return false
+	default:
+		return true
+	}
 }
 
 // HostAllowed reports whether a Host header names loopback on the bound port.
