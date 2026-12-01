@@ -161,6 +161,7 @@ func Register(mux *http.ServeMux, s *store.Store, params ...any) {
 	mux.HandleFunc("GET /api/query/stats/services", queryServiceStats(s))
 	mux.HandleFunc("GET /api/dashboards/preview", workspace.scoped(queryDashboardPreview(workspace.dashboardsFor)))
 	mux.HandleFunc("GET /api/audit/score", workspace.scoped(queryAuditScore(workspace.auditFor)))
+	mux.HandleFunc("GET /api/artifacts", workspace.scoped(queryArtifacts(workspace.auditFor)))
 	// The report links to its siblings relatively, so they must resolve under
 	// the same path prefix or those links 404. A query parameter would not
 	// survive those links, so one workspace's report lives under its own path.
@@ -232,6 +233,19 @@ func queryDashboardPreview(resolver func(*http.Request) *dashboards.Resolver) ht
 func queryAuditScore(resolver func(*http.Request) *audit.Resolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeSameOriginJSON(w, resolver(r).Build())
+	}
+}
+
+type artifactsResponse struct {
+	Artifacts []audit.ArtifactFile `json:"artifacts"`
+}
+
+// queryArtifacts returns the latest skill artifacts for the Explorer's
+// artifacts view. They come from the developer's working tree, so like the
+// audit score they are same-origin only.
+func queryArtifacts(resolver func(*http.Request) *audit.Resolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		writeSameOriginJSON(w, artifactsResponse{Artifacts: resolver(r).ReadSkillArtifacts()})
 	}
 }
 

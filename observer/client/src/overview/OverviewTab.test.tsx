@@ -682,9 +682,9 @@ describe("OverviewTab", () => {
   });
 
   it("omits the Cloud hand-off when no handler is supplied", () => {
-    const { container } = render(<OverviewTab />);
+    render(<OverviewTab />);
 
-    expect(container.querySelector(".overview-checklist__nav")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull();
   });
 
   it("lets the browser handle docs links when no IDE bridge is present", () => {

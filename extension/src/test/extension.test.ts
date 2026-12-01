@@ -663,6 +663,7 @@ test('IDE host transport restricts HTTP paths, cancellation, and telemetry comma
 		'/api/workspaces',
 		'/api/dashboards/preview?workspace=checkout-api',
 		'/api/audit/score?workspace=checkout-api',
+		'/api/artifacts?workspace=checkout-api',
 	]) {
 		assert.equal(isAllowedObserverHostHTTPPath('GET', path), true, path);
 	}

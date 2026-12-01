@@ -2885,6 +2885,36 @@ func TestAuditMissingSiblingIs404(t *testing.T) {
 	}
 }
 
+// The artifacts carry working-tree content, so like the score they must not be
+// readable cross-origin, and they never disclose the local path.
+func TestArtifactsEndpointIsSameOriginWithoutPaths(t *testing.T) {
+	server := newAuditServer(t, auditJSONFixture, "")
+
+	resp := mustGet(t, server.URL+"/api/artifacts")
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("Access-Control-Allow-Origin = %q, want none", got)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), string(filepath.Separator)+".observe") {
+		t.Errorf("response discloses a local path: %s", body)
+	}
+	var got artifactsResponse
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Artifacts) != len(audit.SkillArtifacts) || got.Artifacts[0].Status != audit.ArtifactOK {
+		t.Errorf("artifacts = %+v, want every skill artifact with the audit ok", got.Artifacts)
+	}
+}
+
 // The dedicated routes must still win over the sibling routes.
 func TestAuditScoreRouteNotShadowed(t *testing.T) {
 	server := newAuditServer(t, auditJSONFixture, "")
