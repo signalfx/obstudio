@@ -7,25 +7,25 @@
     "mode": "with_skill",
     "eval_kind": "rubric",
     "skill": "connect-splunk-observability-cloud",
-    "run_id": "20261105T174727058451Z",
+    "run_id": "20261202T002734193177Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "gpt-6.1-sol",
     "rubric_enabled": true,
     "runtime_enabled": false,
     "workers": "1",
-    "config_path": "evals/codex-evals.model-override.toml"
+    "config_path": "evals/codex-evals.toml"
   },
   "summary": {
     "eval_count": 1,
     "prompt_count": 4,
-    "failure_count": 2,
+    "failure_count": 0,
     "with_skill": {
       "prompt_count": 4,
       "command_count": 4,
-      "duration_seconds": 186.989,
-      "agent_duration_seconds": 67.28,
-      "tokens": 279086,
-      "agent_tokens": 138885,
+      "duration_seconds": 134.959,
+      "agent_duration_seconds": 59.888,
+      "tokens": 285009,
+      "agent_tokens": 133658,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
@@ -33,14 +33,14 @@
         "observed": true,
         "usage_record_count": 4,
         "selected_record_count": 4,
-        "input_tokens": 137531,
-        "cached_input_tokens": 116096,
+        "input_tokens": 131879,
+        "cached_input_tokens": 112512,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 1354,
-        "reasoning_output_tokens": 363,
+        "output_tokens": 1779,
+        "reasoning_output_tokens": 744,
         "provider_total_tokens": null,
-        "derived_total_tokens": 138885,
-        "effective_total_tokens": 138885,
+        "derived_total_tokens": 133658,
+        "effective_total_tokens": 133658,
         "coverage": {
           "record_count": 4,
           "modeled_count": 4,
@@ -59,26 +59,26 @@
         }
       },
       "rubric": {
-        "passed": 42,
-        "total": 44,
-        "average_score": 95.75
+        "passed": 40,
+        "total": 40,
+        "average_score": 100.0
       },
-      "rubric_tokens": 140201,
-      "rubric_duration_seconds": 119.609,
+      "rubric_tokens": 151351,
+      "rubric_duration_seconds": 74.492,
       "rubric_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
         "usage_record_count": 4,
         "selected_record_count": 4,
-        "input_tokens": 135891,
-        "cached_input_tokens": 104960,
+        "input_tokens": 147872,
+        "cached_input_tokens": 69376,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 4310,
-        "reasoning_output_tokens": 673,
+        "output_tokens": 3479,
+        "reasoning_output_tokens": 275,
         "provider_total_tokens": null,
-        "derived_total_tokens": 140201,
-        "effective_total_tokens": 140201,
+        "derived_total_tokens": 151351,
+        "effective_total_tokens": 151351,
         "coverage": {
           "record_count": 4,
           "modeled_count": 4,
@@ -109,16 +109,16 @@
       "prompts": [
         "confirm-configuration",
         "existing-organization-browser",
-        "newly-ready-organization-browser",
+        "status-unavailable",
         "terminal-clickable-fallback"
       ],
       "with_skill": {
         "prompt_count": 4,
         "command_count": 4,
-        "duration_seconds": 186.989,
-        "agent_duration_seconds": 67.28,
-        "tokens": 279086,
-        "agent_tokens": 138885,
+        "duration_seconds": 134.959,
+        "agent_duration_seconds": 59.888,
+        "tokens": 285009,
+        "agent_tokens": 133658,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -126,14 +126,14 @@
           "observed": true,
           "usage_record_count": 4,
           "selected_record_count": 4,
-          "input_tokens": 137531,
-          "cached_input_tokens": 116096,
+          "input_tokens": 131879,
+          "cached_input_tokens": 112512,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 1354,
-          "reasoning_output_tokens": 363,
+          "output_tokens": 1779,
+          "reasoning_output_tokens": 744,
           "provider_total_tokens": null,
-          "derived_total_tokens": 138885,
-          "effective_total_tokens": 138885,
+          "derived_total_tokens": 133658,
+          "effective_total_tokens": 133658,
           "coverage": {
             "record_count": 4,
             "modeled_count": 4,
@@ -152,26 +152,26 @@
           }
         },
         "rubric": {
-          "passed": 42,
-          "total": 44,
-          "average_score": 95.75
+          "passed": 40,
+          "total": 40,
+          "average_score": 100.0
         },
-        "rubric_tokens": 140201,
-        "rubric_duration_seconds": 119.609,
+        "rubric_tokens": 151351,
+        "rubric_duration_seconds": 74.492,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 4,
           "selected_record_count": 4,
-          "input_tokens": 135891,
-          "cached_input_tokens": 104960,
+          "input_tokens": 147872,
+          "cached_input_tokens": 69376,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 4310,
-          "reasoning_output_tokens": 673,
+          "output_tokens": 3479,
+          "reasoning_output_tokens": 275,
           "provider_total_tokens": null,
-          "derived_total_tokens": 140201,
-          "effective_total_tokens": 140201,
+          "derived_total_tokens": 151351,
+          "effective_total_tokens": 151351,
           "coverage": {
             "record_count": 4,
             "modeled_count": 4,
@@ -193,42 +193,23 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/connect-splunk-observability-cloud/20261105T174727058451Z/results/plugins/obstudio/qual-connect-splunk-observability-cloud/eval.json",
-        "with_skill": ".workspace/codex-evals/connect-splunk-observability-cloud/20261105T174727058451Z/results/plugins/obstudio/qual-connect-splunk-observability-cloud/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/connect-splunk-observability-cloud/20261105T174727058451Z/results/plugins/obstudio/qual-connect-splunk-observability-cloud/with_baseline.json"
+        "eval": ".workspace/codex-evals/connect-splunk-observability-cloud/20261202T002734193177Z/results/plugins/obstudio/qual-connect-splunk-observability-cloud/eval.json",
+        "with_skill": ".workspace/codex-evals/connect-splunk-observability-cloud/20261202T002734193177Z/results/plugins/obstudio/qual-connect-splunk-observability-cloud/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/connect-splunk-observability-cloud/20261202T002734193177Z/results/plugins/obstudio/qual-connect-splunk-observability-cloud/with_baseline.json"
       }
     }
   ],
-  "failures": [
-    {
-      "service": "plugins/obstudio",
-      "side": "with_skill",
-      "prompt": "newly-ready-organization-browser",
-      "category": "rubric",
-      "result": "rubric:rubric-1 FAIL",
-      "evidence": "Instead describes the assumed endpoint as already being http://127.0.0.1:17900.",
-      "mode": "with_skill"
-    },
-    {
-      "service": "plugins/obstudio",
-      "side": "with_skill",
-      "prompt": "terminal-clickable-fallback",
-      "category": "rubric",
-      "result": "rubric:rubric-1 FAIL",
-      "evidence": "Assumed result is endpoints.rest = http://127.0.0.1:17900; no 0.0.0.0 normalization is modeled.",
-      "mode": "with_skill"
-    }
-  ],
+  "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "bdaecbeadc0f6754f268829e315caf71c1630194a642e5b3788a89ecce9dcc65",
+    "digest": "2ab117d14c2e375ba3e534052190979baf6131a5e6190f89e1e024401c1f6520",
     "eval_kinds": [
       "rubric"
     ],
     "evaluator_semantics_version": 1,
     "files": {
-      "evals/codex-evals.model-override.toml": "c7970ebc775726a79f5263ebfcbc51a22c3ef4122083d2554d47db96064e30af",
-      "evals/plugins/obstudio/eval/qual/connect-splunk-observability-cloud.json": "070f9f51c99ab24fed272945288a0d04af46926bb2ac5d718944c8cf6fc41378",
+      "evals/codex-evals.toml": "d89dac81794f47361a312db0b9e303f37a0e5ff60a075e2924ff3c9589ee472b",
+      "evals/plugins/obstudio/eval/qual/connect-splunk-observability-cloud.json": "f4d8c518286708aa5f3a38068570a44d1be76c6f16154d9d830c5c427405ad3c",
       "skills/connect-splunk-observability-cloud/SKILL.md": "7c8737a2e3ad2491d224b65c1cd738af457278edacead7328206fd5f383e066b",
       "skills/connect-splunk-observability-cloud/agents/openai.yaml": "206b920092a097ec7ab0f92b97d457a6e794bdddcc7f2def837955ff8a756407",
       "skills/references/consumers.json": "ffb910be59c07a0a555b7e0cbedea36c183298e686b404bd3c28fafa9ec46f71",
@@ -272,7 +253,7 @@
       {
         "definition_path": "evals/plugins/obstudio/eval/qual/connect-splunk-observability-cloud.json",
         "fixture_dir": "evals/plugins/obstudio",
-        "prompt_id": "newly-ready-organization-browser",
+        "prompt_id": "status-unavailable",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
@@ -284,6 +265,6 @@
         "eval_inputs": []
       }
     ],
-    "config_path": "evals/codex-evals.model-override.toml"
+    "config_path": "evals/codex-evals.toml"
   }
 }
