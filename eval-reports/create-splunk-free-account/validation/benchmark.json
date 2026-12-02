@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "create-splunk-free-account",
-    "run_id": "20261105T170125063309Z",
+    "run_id": "20261202T002500976827Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -130,7 +130,7 @@
       "eval_dir": "evals/plugins/obstudio",
       "skill_path": "skills/create-splunk-free-account",
       "sanity_check_count": 0,
-      "rubric_check_count": 6,
+      "rubric_check_count": 4,
       "runtime_check_count": 0
     },
     {
@@ -147,22 +147,6 @@
       "skill_path": "skills/create-splunk-free-account",
       "sanity_check_count": 0,
       "rubric_check_count": 5,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "plugins/obstudio/qual/free-account-submit-after-consent",
-      "case": "plugins/obstudio",
-      "language": "plugins",
-      "service": "obstudio",
-      "prompt_count": 1,
-      "prompts": [
-        "submit-after-consent"
-      ],
-      "definition_path": "evals/plugins/obstudio/eval/qual/free-account-submit-after-consent.json",
-      "eval_dir": "evals/plugins/obstudio",
-      "skill_path": "skills/create-splunk-free-account",
-      "sanity_check_count": 0,
-      "rubric_check_count": 2,
       "runtime_check_count": 0
     },
     {
@@ -183,23 +167,23 @@
     }
   ],
   "summary": {
-    "eval_count": 10,
-    "case_count": 10,
-    "prompt_count": 10,
+    "eval_count": 9,
+    "case_count": 9,
+    "prompt_count": 9,
     "sanity_check_count": 0,
-    "rubric_check_count": 65,
+    "rubric_check_count": 61,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "56485c7108baa26cfc135005b814d3e556c6797d1332dd2e31e999e22a42a951",
+    "digest": "54659b92883402c85d0041beae787093d85c0c8b65dfb084a267687b6fd502d6",
     "eval_kinds": [
       "rubric"
     ],
     "evaluator_semantics_version": 1,
     "files": {
       "evals/codex-evals.validation.toml": "503794fa37e80a742e98969f1d4bbdd17d1f9cfe7d6607c4012498c43905b53e",
-      "evals/plugins/obstudio/eval/qual/free-account-accepted.json": "5dffedd7bf22d07f8f280cd3089eef8c506bf8d54c2d79e9da968989df77c2b6",
+      "evals/plugins/obstudio/eval/qual/free-account-accepted.json": "07660f3b890fdb2c600d5c6ef9b25be064c0f9d9bc3a1a4ef8127bc55367924d",
       "skills/create-splunk-free-account/SKILL.md": "a51331ebfc35deaf154848808bbe624e860e3fe13fce13483a3fdf4a181264c2",
       "skills/create-splunk-free-account/agents/openai.yaml": "7767ebaee1f22c7cc76c22ff75676dcaf24e02821939b7229cc80a8b66e0a237",
       "skills/references/consumers.json": "ffb910be59c07a0a555b7e0cbedea36c183298e686b404bd3c28fafa9ec46f71",
@@ -223,14 +207,13 @@
       "skills/references/tests/test_observe_report_html.py": "32183996d90eb073b9ece7bcd05613ea3552512af7f6f8acfc7171d45eaf2382",
       "skills/references/tests/test_observe_report_selection.py": "c2a441002d8392b9ea5cfdb52cee7e0b75000542334c2a3eb3bc8cff48a0d7c7",
       "evals/plugins/obstudio/eval/qual/free-account-location-privacy.json": "01b0c3ed0e74502feb3547a1ff2ea9a6b0a411d4d0efeb71468d7bba0f3eb5d1",
-      "evals/plugins/obstudio/eval/qual/free-account-native-form.json": "8a56fb23aa0d59f41aad45d291a608aa42711b5777990b542b03a4be6ae42599",
-      "evals/plugins/obstudio/eval/qual/free-account-outcome-unknown.json": "f56ac4f3d5e49ac7641cd6a0ae3303dafbd6e583d4725c0508d5f28da40e88fc",
-      "evals/plugins/obstudio/eval/qual/free-account-region-review-gate.json": "a300004e718fdcd1b2654aec59dbe53507858136fb6e361f0a3bb385911158b0",
-      "evals/plugins/obstudio/eval/qual/free-account-resubmit-same-email.json": "24803e7d84af66394253401703b787d764d02b27a6b4b0522db864128f780af4",
-      "evals/plugins/obstudio/eval/qual/free-account-setup-pending.json": "861ed9776cdddc1fb99ddaf0bb1422b613263ae342722e4d61fbb9e3648648e1",
-      "evals/plugins/obstudio/eval/qual/free-account-submit-after-consent.json": "aa2c8f6b7d2473805f54601c8299efb14a6068948bf29309e535a28e326e6172",
-      "evals/plugins/obstudio/eval/qual/free-account-tool-unavailable.json": "822cb85b0473b16fe47183a49fdf472d425a920e8b664782687f04b2f8ac4a33",
-      "evals/plugins/obstudio/eval/qual/free-account.json": "96fe007856f6673a5f8b48b428820ee4fd13854db17c538ec84f767ef259a7a8"
+      "evals/plugins/obstudio/eval/qual/free-account-native-form.json": "806fcbda6de8156763dd1a1f255fbff0b48bfa652991af5596cb72668f190612",
+      "evals/plugins/obstudio/eval/qual/free-account-outcome-unknown.json": "20714434e57d7f963e0f06b8948cc963dafc4137457aa51c0b9bb40af1efcfd8",
+      "evals/plugins/obstudio/eval/qual/free-account-region-review-gate.json": "4d2ca5320729be68875212a0e85ee6337d36c3842839d15f36a907ae1a3d1e5d",
+      "evals/plugins/obstudio/eval/qual/free-account-resubmit-same-email.json": "12b1eff2680ccf41bb2591b045e2837ad8770e94b36825065f2e6b1a5fbe8756",
+      "evals/plugins/obstudio/eval/qual/free-account-setup-pending.json": "7f4c1ba60b6431b46cf0df6e37b05f5fb170bfd41addb4c0e9d80877d4ed8097",
+      "evals/plugins/obstudio/eval/qual/free-account-tool-unavailable.json": "c97524967460b17e7632fa5750aaf9880ec8f42cdd80d39f47752e0688589e09",
+      "evals/plugins/obstudio/eval/qual/free-account.json": "435432006cea3f3f775a8c8ad14d2a1afff411075274bf37fda709edb9d55d06"
     },
     "skill_path": "skills/create-splunk-free-account",
     "shared_reference_consumers": [],
@@ -281,13 +264,6 @@
         "definition_path": "evals/plugins/obstudio/eval/qual/free-account-setup-pending.json",
         "fixture_dir": "evals/plugins/obstudio",
         "prompt_id": "accepted-setup-pending",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/plugins/obstudio/eval/qual/free-account-submit-after-consent.json",
-        "fixture_dir": "evals/plugins/obstudio",
-        "prompt_id": "submit-after-consent",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
