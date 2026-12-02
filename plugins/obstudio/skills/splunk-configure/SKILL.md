@@ -715,9 +715,21 @@ Validation requirements:
      not proof of generated-HCL failure, but it must be recorded in the report
    - when init fails because a user-level Terraform CLI configuration forces a
      private provider mirror, inspect that configuration without exposing
-     credentials and do not modify it. If public-registry access is allowed,
-     rerun only the local validation with `TF_CLI_CONFIG_FILE=/dev/null` and
-     record the bypass. Otherwise mark native validation `Blocked`.
+     credentials and do not modify it. Never set `TF_CLI_CONFIG_FILE=/dev/null`
+     (or any other override of the user's Terraform CLI configuration) without
+     the user's explicit yes. If public-registry access is allowed, stop and ask
+     first. The question must state why init failed (the mirror or setting that
+     forced it), what the bypass changes (the user's mirror, credentials and
+     provider-installation settings are ignored for that one local validation
+     run, and providers are fetched from the public registry instead), and that
+     the user's configuration file itself is not modified. Ask for an explicit
+     yes or no; no answer counts as no. On yes, rerun only the local validation
+     with `TF_CLI_CONFIG_FILE=/dev/null`. On no, or if public-registry access is
+     not allowed, skip native validation, mark it `Blocked`, and say so in the
+     chat summary. Record exactly one outcome under Validation Notes in
+     `.observe/splunk-configure-verify.md`: `ran normally`, `bypassed with user
+     consent`, or `skipped (user declined bypass)` (or `skipped (public registry
+     not allowed)`).
    - if real, approved Splunk credentials are already available, run
      `terraform -chdir=.observe/terraform plan -refresh=false -input=false`
      without saving or applying a plan. The SignalFx provider sends each

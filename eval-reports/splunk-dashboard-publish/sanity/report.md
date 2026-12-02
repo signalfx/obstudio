@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | sanity |
 | Skill | splunk-dashboard-publish |
-| Run ID | 20261103T223215455852Z |
+| Run ID | 20261202T175522445787Z |
 | Agent model | gpt-6.1-sol |
 | Workers | 1 |
 | Config | evals/codex-evals.toml |
@@ -16,13 +16,13 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | sanity/skill-smoke/sanity/dashboard-publish | sanity/skill-smoke | 2 | 100% (6/6) | 86.8K | 16.2s | - | - | - |
+| with_skill | sanity/skill-smoke/sanity/dashboard-publish | sanity/skill-smoke | 2 | 100% (6/6) | 88.6K | 23.5s | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | sanity/skill-smoke/sanity/dashboard-publish | sanity/skill-smoke | with_skill | codex | cumulative | measured | 2/2 recognized | 86629 | 50688 | 0 | 158 | 49 | unknown | 86787 |
+| with_skill | sanity/skill-smoke/sanity/dashboard-publish | sanity/skill-smoke | with_skill | codex | cumulative | measured | 2/2 recognized | 88333 | 63744 | 0 | 248 | 127 | unknown | 88581 |
 
 ## Sanity Failures
 
