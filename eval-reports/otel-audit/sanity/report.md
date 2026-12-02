@@ -7,24 +7,24 @@
 | Mode | with_skill |
 | Eval kind | sanity |
 | Skill | otel-audit |
-| Run ID | collection-node-console-de3-native-403 |
+| Run ID | 20261203T024228642535Z |
 | Agent model | gpt-6.1-sol |
-| Workers | 1 |
-| Config | evals/codex-evals.logging.toml |
+| Workers | 4 |
+| Config | evals/codex-evals.toml |
+
+Execution note: Sanity actors (no rubric grading) using inputs that match this report’s source manifest, from 20261203T023006875785Z (1200-second actor budget, 4-worker cohort pool). All measured checks pass.
 
 ## Sanity Summary
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | sanity/skill-smoke/sanity/audit | sanity/skill-smoke | 1 | 100% (3/3) | 86.2K | 9.4s | - | - | - |
-| with_skill | sanity/skill-smoke/sanity/audit | sanity/skill-smoke | 1 | 100% (3/3) | 86.3K | 8.7s | - | - | - |
+| with_skill | sanity/skill-smoke/sanity/audit | sanity/skill-smoke | 2 | 100% (6/6) | 196.2K | 26.8s | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | sanity/skill-smoke/sanity/audit | sanity/skill-smoke | with_skill | codex | cumulative | measured | 1/1 recognized | 86126 | 38400 | 0 | 86 | 29 | unknown | 86212 |
-| with_skill | sanity/skill-smoke/sanity/audit | sanity/skill-smoke | with_skill | codex | cumulative | measured | 1/1 recognized | 86184 | 38400 | 0 | 82 | 26 | unknown | 86266 |
+| with_skill | sanity/skill-smoke/sanity/audit | sanity/skill-smoke | with_skill | codex | cumulative | measured | 2/2 recognized | 195842 | 113280 | 0 | 381 | 247 | unknown | 196223 |
 
 ## Sanity Failures
 
