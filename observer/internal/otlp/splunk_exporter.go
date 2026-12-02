@@ -333,6 +333,7 @@ func NewSplunkMetricsExporter(config SplunkMetricsExporterConfig) (*SplunkMetric
 		if realm == "" {
 			return nil, fmt.Errorf("splunk metrics export requires a realm or endpoint")
 		}
+
 		if !validSplunkRealm(realm) {
 			return nil, fmt.Errorf("invalid Splunk realm %q", realm)
 		}

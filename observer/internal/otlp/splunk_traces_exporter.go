@@ -666,6 +666,7 @@ func NewSplunkTracesExporter(config SplunkTracesExporterConfig) (*SplunkTracesEx
 		if realm == "" {
 			return nil, fmt.Errorf("splunk traces export requires a realm or endpoint")
 		}
+
 		if !validSplunkRealm(realm) {
 			return nil, fmt.Errorf("invalid Splunk realm %q", realm)
 		}

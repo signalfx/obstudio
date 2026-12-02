@@ -28,12 +28,16 @@ func Middleware(port string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !HostAllowed(r.Host, port) {
 			http.Error(w, "request host is not allowed", http.StatusForbidden)
+
 			return
 		}
+
 		if !OriginAllowed(r) || !FetchSiteAllowed(r) {
 			http.Error(w, "cross-origin access is not allowed", http.StatusForbidden)
+
 			return
 		}
+
 		next.ServeHTTP(w, r)
 	})
 }
@@ -60,9 +64,11 @@ func HostAllowed(hostHeader, port string) bool {
 		// No port in the header means the scheme default (http, 80).
 		host, hostPort = strings.Trim(hostHeader, "[]"), "80"
 	}
+
 	if !IsLoopbackHostname(host) {
 		return false
 	}
+
 	return port == "" || hostPort == port
 }
 
@@ -73,13 +79,16 @@ func OriginAllowed(r *http.Request) bool {
 	if raw == "" {
 		return true
 	}
+
 	origin, err := url.Parse(raw)
 	if err != nil || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
 		return false
 	}
+
 	if origin.Scheme != "http" && origin.Scheme != "https" {
 		return false
 	}
+
 	return IsLoopbackHostname(origin.Hostname()) && strings.EqualFold(origin.Host, r.Host)
 }
 
@@ -89,6 +98,8 @@ func IsLoopbackHostname(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}
+
 	ip := net.ParseIP(host)
+
 	return ip != nil && ip.IsLoopback()
 }

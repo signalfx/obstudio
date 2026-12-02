@@ -800,5 +800,6 @@ func listenerPort(l net.Listener, fallback string) string {
 	if _, bound, err := net.SplitHostPort(l.Addr().String()); err == nil && bound != "" {
 		return bound
 	}
+
 	return fallback
 }

@@ -24,7 +24,8 @@ func TestWebSocketRejectsForeignOrigin(t *testing.T) {
 	foreign := http.Header{"Origin": []string{"https://evil.example.com"}}
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, foreign)
 	if err == nil {
-		conn.Close()
+		_ = conn.Close()
+
 		t.Fatal("expected foreign origin upgrade to be rejected")
 	}
 	if resp == nil || resp.StatusCode != http.StatusForbidden {
@@ -36,7 +37,8 @@ func TestWebSocketRejectsForeignOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("same-origin upgrade should succeed: %v", err)
 	}
-	conn.Close()
+
+	_ = conn.Close()
 }
 
 func TestPausedConnectionStillReceivesValidationUpdates(t *testing.T) {
