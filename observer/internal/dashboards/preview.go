@@ -120,8 +120,8 @@ func safeDefaultPath(workspaceRoot string) string {
 }
 
 // pathErrMsg returns a safe error message for an *os.PathError that excludes
-// the absolute file-system path (which would be served through the
-// Access-Control-Allow-Origin:* endpoint and leak the local FS layout).
+// the absolute file-system path (which would be served to API callers and
+// leak the local FS layout).
 func pathErrMsg(err error) string {
 	var pe *os.PathError
 	if errors.As(err, &pe) {
@@ -136,10 +136,9 @@ func pathErrMsg(err error) string {
 // is called per request (one file read + an in-memory scan), so sidecar edits
 // appear on refresh with no caching.
 func (r *Resolver) Build() PreviewResponse {
-	// Source is reported as the basename only. The sidecar is served through a
-	// cross-origin (Access-Control-Allow-Origin:*) endpoint, so the absolute
-	// resolved path is withheld to avoid disclosing OS username/home/working-dir
-	// layout to any origin.
+	// Source is reported as the basename only. The sidecar is served through the
+	// HTTP API, so the absolute resolved path is withheld to avoid disclosing OS
+	// username/home/working-dir layout to API callers.
 	source := filepath.Base(r.specPath)
 
 	resp := PreviewResponse{Approximate: true, Source: source, Groups: []PreviewGroup{}}
@@ -153,7 +152,7 @@ func (r *Resolver) Build() PreviewResponse {
 		}
 
 		// Log the detailed path error server-side; return only the OS message
-		// to callers (the endpoint carries Access-Control-Allow-Origin:*).
+		// to callers.
 		log.Printf("[dashboards] stat %s: %v", r.specPath, err)
 		resp.Message = fmt.Sprintf("Could not read dashboard preview at %s: %s", source, pathErrMsg(err))
 

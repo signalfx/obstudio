@@ -249,8 +249,9 @@ func queryArtifacts(resolver func(*http.Request) *audit.Resolver) http.HandlerFu
 	}
 }
 
-// writeSameOriginJSON is writeJSON without Access-Control-Allow-Origin, for
-// responses that must not be readable cross-origin.
+// writeSameOriginJSON writes a JSON response for endpoints that must never be
+// readable cross-origin. writeJSON no longer sets CORS headers either, so the
+// two behave the same; the name is kept to mark call sites that depend on it.
 func writeSameOriginJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
