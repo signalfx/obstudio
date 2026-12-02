@@ -4,6 +4,7 @@ import { ConfigTab } from "./config";
 import { useConfigManagerCapability } from "./config/configManagerCapability";
 import { CONFIG_PROBLEM_PILL_TEXT, useConfigStatus } from "./config/configStatus";
 import { DashboardsTab } from "./dashboards";
+import { InstrumentationTab } from "./instrumentation";
 import { LogsTab } from "./logs";
 import { MetricsTab } from "./metrics";
 import { OverviewTab } from "./overview";
@@ -20,12 +21,12 @@ interface AppViewProps {
   telemetry: TelemetryHandle;
 }
 
-type AppTab = "overview" | "services" | "metrics" | "traces" | "logs" | "validation" | "dashboards" | "cloud" | "config";
+type AppTab = "overview" | "services" | "metrics" | "traces" | "logs" | "validation" | "instrumentation" | "dashboards" | "cloud" | "config";
 
 /** Tabs whose telemetry the selected repo's service scopes. */
 const REPO_SCOPED_TABS: ReadonlySet<AppTab> = new Set(["services", "metrics", "traces", "logs"]);
 
-const TAB_ORDER: readonly AppTab[] = ["overview", "metrics", "traces", "logs", "services", "validation", "dashboards", "cloud", "config"];
+const TAB_ORDER: readonly AppTab[] = ["overview", "metrics", "traces", "logs", "services", "validation", "instrumentation", "dashboards", "cloud", "config"];
 
 /** Main application view with tab navigation, summary cards, and live/paused toggle. */
 export function AppView({ telemetry }: AppViewProps): React.ReactElement {
@@ -96,6 +97,7 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
     "9": () => {
       if (configManager) switchTab("config");
     },
+    "0": () => switchTab("instrumentation"),
   }), [toggle, switchTab, configManager]);
 
   useKeyboardShortcuts(shortcuts);
@@ -267,6 +269,19 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
           >
             Validation
             {validationIssues.length > 0 ? <span className="tab-button__count tab-button__count--warn" aria-hidden="true">{validationIssues.length}</span> : null}
+          </button>
+          <button
+            id="tab-instrumentation"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "instrumentation"}
+            aria-controls={activeTab === "instrumentation" ? "panel-instrumentation" : undefined}
+            aria-label="Instrumentation"
+            className={activeTab === "instrumentation" ? "tab-button is-active" : "tab-button"}
+            tabIndex={activeTab === "instrumentation" ? 0 : -1}
+            onClick={() => switchTab("instrumentation")}
+          >
+            Instrumentation
           </button>
           <button
             id="tab-dashboards"
@@ -453,6 +468,7 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
             summary={validationSummary}
           />
         ) : null}
+        {activeTab === "instrumentation" ? <InstrumentationTab workspace={selectedWorkspace} /> : null}
         {activeTab === "dashboards" ? (
           <DashboardsTab telemetryError={state.error} paused={paused} workspace={selectedWorkspace} />
         ) : null}
@@ -476,6 +492,7 @@ function initialTabFromLocation(): AppTab {
     case "traces":
     case "logs":
     case "validation":
+    case "instrumentation":
     case "dashboards":
     case "cloud":
     case "config":

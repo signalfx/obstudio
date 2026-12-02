@@ -5,8 +5,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SkillArtifact } from "../api/client";
-import { ArtifactsView, summarizeArtifact } from "./ArtifactsView";
-import { OverviewTab } from "./OverviewTab";
+import { InstrumentationTab, summarizeArtifact } from "./InstrumentationTab";
 
 const ARTIFACTS: SkillArtifact[] = [
   {
@@ -35,27 +34,14 @@ const ARTIFACTS: SkillArtifact[] = [
     size: 12,
     message: "otel-verify.json is not valid JSON. Re-run $otel-verify to regenerate it.",
   },
-  {
-    name: "dashboards.preview.json",
-    skill: "splunk-dashboard",
-    status: "too_large",
-    size: 2_000_000,
-    message: "dashboards.preview.json is too large to show here.",
-  },
 ];
 
 function ok(body: unknown) {
   return { ok: true, status: 200, statusText: "OK", json: async () => body };
 }
 
-/** Routes by URL, since Overview also asks for its score and Cloud status. */
 function stubFetch(artifacts: () => Promise<unknown> | unknown = () => ok({ artifacts: ARTIFACTS })) {
-  const fetchMock = vi.fn(async (input: unknown) => {
-    const url = String(input);
-    if (url.includes("/api/artifacts")) return artifacts();
-    if (url.includes("/api/splunk/export")) return ok({ connected: false, enabled: false });
-    return ok({ available: false, source: "otel-audit.json", message: "No instrumentation report yet." });
-  });
+  const fetchMock = vi.fn(async (_input: unknown) => artifacts());
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -69,37 +55,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ArtifactsView from Overview", () => {
-  it("opens from Overview with focus on its heading and returns focus to the button", async () => {
-    stubFetch();
-    render(<OverviewTab />);
-
-    const open = await screen.findByRole("button", { name: /View artifacts/ });
-    fireEvent.click(open);
-
-    const heading = await screen.findByRole("heading", { level: 2, name: "Artifacts" });
-    expect(document.activeElement).toBe(heading);
-    expect(await screen.findByRole("article", { name: "Audit artifact" })).toBeTruthy();
-    expect(screen.getByRole("tabpanel", { name: "Overview" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /Back to Overview/ }));
-    const reopened = await screen.findByRole("button", { name: /View artifacts/ });
-    expect(document.activeElement).toBe(reopened);
-    expect(screen.queryByRole("heading", { name: "Artifacts" })).toBeNull();
-  });
-});
-
-describe("ArtifactsView", () => {
+describe("InstrumentationTab", () => {
   it("summarizes an available artifact and shows its raw JSON on demand", async () => {
     stubFetch();
-    render(<ArtifactsView workspace={null} onBack={() => {}} />);
+    render(<InstrumentationTab workspace={null} />);
 
     const audit = await screen.findByRole("article", { name: "Audit artifact" });
     expect(within(audit).getByText("Available")).toBeTruthy();
     expect(within(audit).getByText("payment-service")).toBeTruthy();
     expect(within(audit).getByText("Partial")).toBeTruthy();
     expect(within(audit).getByText("2 (2 open)")).toBeTruthy();
-    expect(within(audit).getByText(/otel-audit\.json/).closest("p")?.textContent).toContain("2.0 KB");
+    expect(within(audit).getByText("2.0 KB").className).toBe("artifact-card__size");
 
     // The JSON is not rendered until the disclosure opens.
     expect(audit.querySelector(".artifact-card__json")).toBeNull();
@@ -112,7 +78,7 @@ describe("ArtifactsView", () => {
 
   it("explains each unavailable artifact and offers the skill that writes it", async () => {
     stubFetch();
-    render(<ArtifactsView workspace={null} onBack={() => {}} />);
+    render(<InstrumentationTab workspace={null} />);
 
     const instrument = await screen.findByRole("article", { name: "Instrumentation artifact" });
     expect(within(instrument).getByText("Not generated")).toBeTruthy();
@@ -124,10 +90,23 @@ describe("ArtifactsView", () => {
     expect(within(verify).getByText("Invalid JSON")).toBeTruthy();
     expect(within(verify).getByText(/not valid JSON/)).toBeTruthy();
 
-    // Rerunning the skill does not shrink an oversized file, so no command is offered.
-    const preview = screen.getByRole("article", { name: "Dashboard preview artifact" });
-    expect(within(preview).getByText("Too large")).toBeTruthy();
-    expect(within(preview).queryByRole("button", { name: /command/ })).toBeNull();
+    expect(screen.queryByRole("article", { name: /Dashboard/ })).toBeNull();
+  });
+
+  it("offers no command for an oversized file, since rerunning the skill does not shrink it", async () => {
+    stubFetch(() => ok({ artifacts: [{
+      name: "otel-verify.json",
+      skill: "otel-verify",
+      status: "too_large",
+      size: 2_000_000,
+      message: "otel-verify.json is too large to show here.",
+    }] }));
+    render(<InstrumentationTab workspace={null} />);
+
+    const verify = await screen.findByRole("article", { name: "Verification artifact" });
+    expect(within(verify).getByText("Too large")).toBeTruthy();
+    expect(within(verify).getByText("1953 KB")).toBeTruthy();
+    expect(within(verify).queryByRole("button", { name: /command/ })).toBeNull();
   });
 
   it("reports a failed request and recovers on Refresh", async () => {
@@ -135,7 +114,7 @@ describe("ArtifactsView", () => {
     const fetchMock = stubFetch(() => (fail
       ? { ok: false, status: 500, statusText: "Internal Server Error", json: async () => ({}) }
       : ok({ artifacts: ARTIFACTS })));
-    render(<ArtifactsView workspace={null} onBack={() => {}} />);
+    render(<InstrumentationTab workspace={null} />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("Could not reach Splunk Observability Studio");
     expect(screen.queryByRole("article")).toBeNull();
@@ -149,11 +128,11 @@ describe("ArtifactsView", () => {
 
   it("reads the repo chosen in the switcher and re-reads when it changes", async () => {
     const fetchMock = stubFetch();
-    const { rerender } = render(<ArtifactsView workspace="payments" onBack={() => {}} />);
-    expect(await screen.findByRole("heading", { name: "Artifacts for payments" })).toBeTruthy();
+    const { rerender } = render(<InstrumentationTab workspace="payments" />);
+    expect(await screen.findByRole("heading", { name: "Instrumentation output for payments" })).toBeTruthy();
 
-    rerender(<ArtifactsView workspace="order service" onBack={() => {}} />);
-    expect(await screen.findByRole("heading", { name: "Artifacts for order service" })).toBeTruthy();
+    rerender(<InstrumentationTab workspace="order service" />);
+    expect(await screen.findByRole("heading", { name: "Instrumentation output for order service" })).toBeTruthy();
     await waitFor(() => expect(artifactCalls(fetchMock)).toEqual([
       "/api/artifacts?workspace=payments",
       "/api/artifacts?workspace=order%20service",
@@ -162,19 +141,12 @@ describe("ArtifactsView", () => {
 });
 
 describe("summarizeArtifact", () => {
-  it("counts dashboard groups, dashboards, and charts", () => {
-    expect(summarizeArtifact({
-      name: "dashboards.preview.json",
-      skill: "splunk-dashboard",
-      status: "ok",
-      content: {
-        schemaVersion: 1,
-        generatedAt: "2026-11-30",
-        groups: [{ dashboards: [{ charts: [{}, {}] }, { charts: [{}] }] }],
-      },
-    })).toEqual([
+  it("reads the service, result, date, and findings by status", () => {
+    expect(summarizeArtifact(ARTIFACTS[0])).toEqual([
+      ["Service", "payment-service"],
+      ["Result", "Partial"],
       ["Generated", "2026-11-30"],
-      ["Dashboards", "1 group, 2 dashboards, 3 charts"],
+      ["Findings", "2 (2 open)"],
     ]);
   });
 

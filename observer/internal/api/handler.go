@@ -241,7 +241,7 @@ type artifactsResponse struct {
 }
 
 // queryArtifacts returns the latest skill artifacts for the Explorer's
-// artifacts view. They come from the developer's working tree, so like the
+// Instrumentation tab. They come from the developer's working tree, so like the
 // audit score they are same-origin only.
 func queryArtifacts(resolver func(*http.Request) *audit.Resolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

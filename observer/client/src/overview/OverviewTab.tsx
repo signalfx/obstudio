@@ -14,7 +14,6 @@ import { TelemetryEmptyState } from "../components/EmptyState";
 import { formatUtcTimestamp } from "../format";
 import { CopyTextButton } from "../layout";
 import { displayMessage, isErrorLog, logKey } from "../logs/LogsTab";
-import { ArtifactsView } from "./ArtifactsView";
 
 /** Agent skill a checklist step hands off to. */
 export interface OverviewSkillRef {
@@ -450,34 +449,6 @@ export function OverviewTab({
   const [scoreReloads, setScoreReloads] = useState(0);
   const [reportOpen, setReportOpen] = useState(true);
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
-  const [showArtifacts, setShowArtifacts] = useState(false);
-  const artifactsButtonRef = useRef<HTMLButtonElement>(null);
-  // Set when leaving the artifacts view, so focus returns to the button that
-  // opened it rather than falling back to the document.
-  const returnFocusRef = useRef(false);
-
-  useEffect(() => {
-    if (!showArtifacts && returnFocusRef.current) {
-      returnFocusRef.current = false;
-      artifactsButtonRef.current?.focus();
-    }
-  }, [showArtifacts]);
-
-  const closeArtifacts = useCallback(() => {
-    returnFocusRef.current = true;
-    setShowArtifacts(false);
-  }, []);
-
-  const artifactsButton = (
-    <button
-      type="button"
-      ref={artifactsButtonRef}
-      className="overview-checklist__nav"
-      onClick={() => setShowArtifacts(true)}
-    >
-      View artifacts <span aria-hidden="true">→</span>
-    </button>
-  );
 
   const scrollAndFlash = useCallback((id: string) => {
     const el = document.getElementById(id);
@@ -590,16 +561,6 @@ export function OverviewTab({
     });
   };
 
-  if (showArtifacts) {
-    return (
-      <section id="panel-overview" className="tab-panel overview-tab" role="tabpanel" aria-label="Overview">
-        <div className="overview-tab__scroll">
-          <ArtifactsView workspace={workspace} onBack={closeArtifacts} />
-        </div>
-      </section>
-    );
-  }
-
   return (
     <section id="panel-overview" className="tab-panel overview-tab" role="tabpanel" aria-label="Overview">
       <div className="overview-tab__scroll">
@@ -694,14 +655,11 @@ export function OverviewTab({
                   {scored.generatedAt ? ` · ${scored.generatedAt}` : ""}
                   {scored.auditCommit ? ` · ${shortCommit(scored.auditCommit)}` : ""}
                 </p>
-                <div className="overview-score__actions">
-                  {scored.stale ? (
-                    <button type="button" className="overview-checklist__nav" onClick={() => setScoreReloads((n) => n + 1)}>
-                      <span aria-hidden="true">↻</span> Refresh
-                    </button>
-                  ) : null}
-                  {artifactsButton}
-                </div>
+                {scored.stale ? (
+                  <button type="button" className="overview-checklist__nav" onClick={() => setScoreReloads((n) => n + 1)}>
+                    <span aria-hidden="true">↻</span> Refresh
+                  </button>
+                ) : null}
               </div>
             </article>
           ) : (
@@ -724,7 +682,6 @@ export function OverviewTab({
                     : "Loading…"}
                 </p>
               )}
-              {artifactsButton}
             </article>
           )}
 

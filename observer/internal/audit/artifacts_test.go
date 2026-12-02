@@ -29,8 +29,8 @@ func artifactsByName(files []ArtifactFile) map[string]ArtifactFile {
 
 func TestReadSkillArtifactsReportsEachFileInWorkflowOrder(t *testing.T) {
 	root := writeAudit(t, coveredAudit)
-	writeObserveFile(t, root, "otel-verify.json", `{"kind":"otel-verify","meta":{"result":"Pass"}}`)
-	writeObserveFile(t, root, "dashboards.preview.json", `{"schemaVersion":1,`)
+	writeObserveFile(t, root, "otel-verify.json", `{"kind":"otel-verify",`)
+	writeObserveFile(t, root, "dashboards.preview.json", `{"schemaVersion":1}`)
 
 	files := NewResolver(Config{WorkspaceRoot: root}).ReadSkillArtifacts()
 
@@ -38,7 +38,7 @@ func TestReadSkillArtifactsReportsEachFileInWorkflowOrder(t *testing.T) {
 	for _, file := range files {
 		names = append(names, file.Name)
 	}
-	if got, want := strings.Join(names, ","), "otel-audit.json,otel-instrumentation.json,otel-verify.json,dashboards.preview.json"; got != want {
+	if got, want := strings.Join(names, ","), "otel-audit.json,otel-instrumentation.json,otel-verify.json"; got != want {
 		t.Fatalf("artifact order = %s, want %s", got, want)
 	}
 
@@ -59,11 +59,8 @@ func TestReadSkillArtifactsReportsEachFileInWorkflowOrder(t *testing.T) {
 	if got := byName["otel-instrumentation.json"]; got.Status != ArtifactMissing || got.Content != nil || !strings.Contains(got.Message, "$otel-instrument") {
 		t.Fatalf("missing instrumentation = %+v, want missing naming its skill", got)
 	}
-	if got := byName["otel-verify.json"]; got.Status != ArtifactOK {
-		t.Fatalf("verify artifact = %+v, want ok", got)
-	}
-	if got := byName["dashboards.preview.json"]; got.Status != ArtifactInvalid || got.Content != nil || !strings.Contains(got.Message, "$splunk-dashboard") {
-		t.Fatalf("invalid preview = %+v, want invalid with no content", got)
+	if got := byName["otel-verify.json"]; got.Status != ArtifactInvalid || got.Content != nil || !strings.Contains(got.Message, "$otel-verify") {
+		t.Fatalf("invalid verify = %+v, want invalid with no content", got)
 	}
 }
 

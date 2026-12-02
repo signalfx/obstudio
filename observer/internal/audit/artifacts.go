@@ -15,14 +15,13 @@ type SkillArtifact struct {
 	Skill string
 }
 
-// SkillArtifacts lists, in workflow order, the files the Explorer's artifacts
-// view shows. The view only ever reads these fixed names, never one taken from
+// SkillArtifacts lists, in workflow order, the files the Explorer's
+// Instrumentation tab shows. The dashboard preview has its own tab. The view only ever reads these fixed names, never one taken from
 // the request.
 var SkillArtifacts = []SkillArtifact{
 	{Name: "otel-audit.json", Skill: "otel-audit"},
 	{Name: "otel-instrumentation.json", Skill: "otel-instrument"},
 	{Name: "otel-verify.json", Skill: "otel-verify"},
-	{Name: "dashboards.preview.json", Skill: "splunk-dashboard"},
 }
 
 // maxArtifactViewBytes caps each file returned inline. The view renders the

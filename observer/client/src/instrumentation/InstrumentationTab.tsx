@@ -1,19 +1,17 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { fetchArtifacts, type SkillArtifact } from "../api/client";
 import { formatUtcTimestamp } from "../format";
 import { CopyTextButton } from "../layout";
 
-interface ArtifactsViewProps {
+interface InstrumentationTabProps {
   /** Registered repo chosen in the repo switcher; null reads the active one. */
   workspace: string | null;
-  onBack: () => void;
 }
 
 const ARTIFACT_TITLES: Record<string, string> = {
   "otel-audit.json": "Audit",
   "otel-instrumentation.json": "Instrumentation",
   "otel-verify.json": "Verification",
-  "dashboards.preview.json": "Dashboard preview",
 };
 
 const STATUS_LABELS: Record<SkillArtifact["status"], string> = {
@@ -34,10 +32,6 @@ function asText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
 /** "3 (2 working, 1 not proven)": the findings count, split by status. */
 function findingsSummary(findings: unknown[]): string {
   const byStatus = new Map<string, number>();
@@ -51,8 +45,8 @@ function findingsSummary(findings: unknown[]): string {
 
 /**
  * Picks a few headline fields from a skill file. The skills share a loose
- * meta/findings shape and the dashboard preview has groups; anything missing
- * is skipped, so a format change only shortens the summary.
+ * meta/findings shape. Anything missing is skipped, so a format change only
+ * shortens the summary.
  */
 export function summarizeArtifact(artifact: SkillArtifact): SummaryRow[] {
   const content = asRecord(artifact.content);
@@ -63,20 +57,9 @@ export function summarizeArtifact(artifact: SkillArtifact): SummaryRow[] {
   if (service) rows.push(["Service", service]);
   const result = asText(meta?.result) || asText(meta?.status);
   if (result) rows.push(["Result", result]);
-  const date = asText(meta?.date) || asText(content.generatedAt);
+  const date = asText(meta?.date);
   if (date) rows.push(["Generated", date]);
   if (Array.isArray(content.findings)) rows.push(["Findings", findingsSummary(content.findings)]);
-  if (Array.isArray(content.groups)) {
-    const dashboards = content.groups.flatMap((group) => {
-      const list = asRecord(group)?.dashboards;
-      return Array.isArray(list) ? list : [];
-    });
-    const charts = dashboards.reduce<number>((total, dashboard) => {
-      const list = asRecord(dashboard)?.charts;
-      return total + (Array.isArray(list) ? list.length : 0);
-    }, 0);
-    rows.push(["Dashboards", `${plural(content.groups.length, "group")}, ${plural(dashboards.length, "dashboard")}, ${plural(charts, "chart")}`]);
-  }
   return rows;
 }
 
@@ -101,7 +84,7 @@ function ArtifactCard({ artifact }: { artifact: SkillArtifact }): React.ReactEle
       <p className="artifact-card__meta">
         <code>{artifact.name}</code>
         {modified && !Number.isNaN(modified.getTime()) ? ` · Updated ${formatUtcTimestamp(modified)} UTC` : ""}
-        {artifact.size ? ` · ${formatBytes(artifact.size)}` : ""}
+        {artifact.size ? <> · <span className="artifact-card__size">{formatBytes(artifact.size)}</span></> : null}
       </p>
 
       {summary.length > 0 ? (
@@ -137,18 +120,13 @@ function ArtifactCard({ artifact }: { artifact: SkillArtifact }): React.ReactEle
 }
 
 /**
- * Read-only view of the latest file each skill wrote to the repo's .observe
- * directory, opened from Overview so the reader stays in the Explorer.
+ * Read-only view of the latest file each instrumentation skill wrote to the
+ * repo's .observe directory, so the reader stays in the Explorer.
  */
-export function ArtifactsView({ workspace, onBack }: ArtifactsViewProps): React.ReactElement {
+export function InstrumentationTab({ workspace }: InstrumentationTabProps): React.ReactElement {
   const [artifacts, setArtifacts] = useState<SkillArtifact[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   const [reloads, setReloads] = useState(0);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,33 +146,32 @@ export function ArtifactsView({ workspace, onBack }: ArtifactsViewProps): React.
   }, [reloads, workspace]);
 
   return (
-    <div className="artifacts-view">
-      <div className="artifacts-view__toolbar">
-        <button type="button" className="overview-checklist__nav" onClick={onBack}>
-          <span aria-hidden="true">←</span> Back to Overview
-        </button>
-        <button type="button" className="overview-checklist__nav" onClick={() => setReloads((n) => n + 1)}>
-          <span aria-hidden="true">↻</span> Refresh
-        </button>
-      </div>
-      <h2 className="artifacts-view__title" ref={headingRef} tabIndex={-1}>
-        Artifacts{workspace ? ` for ${workspace}` : ""}
-      </h2>
-      <p className="artifacts-view__hint">The latest file each skill wrote to this repo's .observe folder.</p>
-
-      {state === "loading" && artifacts.length === 0 ? (
-        <p className="artifacts-view__status" role="status">Loading…</p>
-      ) : null}
-      {state === "error" ? (
-        <p className="overview-checklist__error" role="alert">
-          Could not reach Splunk Observability Studio to load the artifacts.
-        </p>
-      ) : null}
-      {artifacts.length > 0 ? (
-        <div className="artifacts-view__list">
-          {artifacts.map((artifact) => <ArtifactCard key={artifact.name} artifact={artifact} />)}
+    <section id="panel-instrumentation" className="tab-panel" role="tabpanel" aria-label="Instrumentation">
+      <div className="instrumentation-tab__scroll">
+        <div className="artifacts-view__header">
+          <h2 className="artifacts-view__title">
+            Instrumentation output{workspace ? ` for ${workspace}` : ""}
+          </h2>
+          <button type="button" className="overview-checklist__nav" onClick={() => setReloads((n) => n + 1)}>
+            <span aria-hidden="true">↻</span> Refresh
+          </button>
         </div>
-      ) : null}
-    </div>
+        <p className="artifacts-view__hint">The latest file each skill wrote to this repo's .observe folder.</p>
+
+        {state === "loading" && artifacts.length === 0 ? (
+          <p className="artifacts-view__status" role="status">Loading…</p>
+        ) : null}
+        {state === "error" ? (
+          <p className="overview-checklist__error" role="alert">
+            Could not reach Splunk Observability Studio to load the instrumentation output.
+          </p>
+        ) : null}
+        {artifacts.length > 0 ? (
+          <div className="artifacts-view__list">
+            {artifacts.map((artifact) => <ArtifactCard key={artifact.name} artifact={artifact} />)}
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }

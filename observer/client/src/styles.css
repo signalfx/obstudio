@@ -8523,41 +8523,24 @@ code {
   background: var(--accent-soft);
 }
 
-/* The source line keeps a row of its own so the actions never squeeze its date. */
-.overview-score__footer:has(.overview-score__actions) {
-  flex-wrap: wrap;
-  justify-content: center;
-}
+/* --- Instrumentation tab ------------------------------------------------ */
 
-.overview-score__footer:has(.overview-score__actions) .overview-score__source {
-  flex-basis: 100%;
-}
-
-.overview-score__actions {
+.instrumentation-tab__scroll {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-}
-
-.overview-score--empty > .overview-checklist__nav {
-  margin-top: 6px;
-}
-
-/* --- Artifacts view ------------------------------------------------------- */
-
-.artifacts-view {
-  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
 }
 
-.artifacts-view__toolbar {
+.artifacts-view__header {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-left: -8px;
 }
 
 .artifacts-view__title {
@@ -8565,15 +8548,6 @@ code {
   font-size: var(--font-title-sm);
   font-weight: 600;
   color: var(--row-primary-text);
-}
-
-.artifacts-view__title:focus {
-  outline: none;
-}
-
-.artifacts-view__title:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .artifacts-view__hint,
@@ -8672,7 +8646,7 @@ code {
 }
 
 .artifact-card__json {
-  max-height: 360px;
+  max-height: 60vh;
   margin: 8px 0 0;
   padding: 8px 10px;
   border: 1px solid var(--border-soft);
@@ -8689,6 +8663,10 @@ code {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+}
+
+.artifact-card__size {
+  white-space: nowrap;
 }
 
 .artifact-card__message {
