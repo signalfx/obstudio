@@ -15,7 +15,6 @@ import signal
 import subprocess
 import sys
 import time
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +22,16 @@ import zipfile
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+
+# tomllib is stdlib only on Python 3.11+. Older interpreters (for example the
+# macOS system python3 3.9) fall back to tomli, then to the regex reader below.
+try:
+    import tomllib
+except ModuleNotFoundError:
+    try:
+        import tomli as tomllib
+    except ModuleNotFoundError:
+        tomllib = None
 
 
 RELEASES_BASE_URL = "https://github.com/signalfx/obstudio/releases/download"
@@ -704,6 +713,8 @@ def codex_obstudio_mcp_url(config_path: Path) -> str:
 
 
 def read_codex_obstudio_server(config: str) -> dict[str, object] | None:
+    if tomllib is None:
+        return read_codex_obstudio_server_fallback(config)
     try:
         payload = tomllib.loads(config)
     except tomllib.TOMLDecodeError:
