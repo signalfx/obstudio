@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261202T041851485309Z",
+    "run_id": "20261203T051822120301Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -18,7 +18,8 @@
     "rubric_enabled": false,
     "runtime_enabled": false,
     "workers": "1",
-    "validation_scope": "full"
+    "validation_scope": "full",
+    "execution_note": "Validation report assembly retains93 rows from full collection 20261203T045949597152Z; only MCP is replaced by its actual fresh collection 20261203T051202819323Z. Original raw rows/maps remain unchanged. No actor or model execution is represented."
   },
   "evals": [
     {
@@ -1026,7 +1027,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "0f76730a8467e27b70fc373590465748917e3659c264b64d256871f5692712f2",
+    "digest": "1b4a3a59df9e2e73bca8495ce96846b4bed5b61dc3f185242e61e512dd75c97d",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1437,7 +1438,7 @@
       "evals/go/kvstore/kvstore/store.go": "eb8c09d0220e8816f3f6bb8a6fae9c86c44823048065ed12cf56cf9f6e6b98fd",
       "evals/go/kvstore/kvstore/store_test.go": "23532aff7f33ce9ce0937e10b915c0b3e136b6382c98c16aada5fcf711b0c96b",
       "evals/go/kvstore/spec.md": "4eb0f6f554cb707e1a3290b6b76a1f5e74af5100d2938fb2734e079798d29c7a",
-      "evals/go/kvstore/eval/inputs/otel-audit.json": "3c3c313086c69c281148b3c163f4ac459c4317a607f6c4f1e83a4b5d91976198",
+      "evals/go/kvstore/eval/inputs/otel-audit.json": "147874b394da715f2fc7d89afe1cf5fec2c96398bfaebb50cdb03b3879c8e4d5",
       "evals/go/kvstore/eval/qual/incident-readiness.json": "528e4258800b4f152cc6f2cc367bf160b06815bda2e98ddbfe63e3df19e00ac0",
       "evals/go/kvstore/eval/qual/instrument.json": "424f3713773685fb1947c36602206747299c662631731a134ce03e324a7d2738",
       "evals/go/kvstore/eval/runtime/App.Dockerfile": "a5fd8ddcda7b4d4aa9345c8b1f906ed8455a7e6b542731dd41ffad176f573d43",
@@ -1624,7 +1625,7 @@
       "evals/python/fastapi-celery/Makefile": "8403be2e415c0666604e4311051933595559f5272ffe891de4328cc8d7df25aa",
       "evals/python/fastapi-celery/app.py": "2dcc2c24037dba31b4dee309a005be4179ab3396e97d2a1e87a93c5aae6d760c",
       "evals/python/fastapi-celery/docker-compose.yml": "8170f2f746522ea541976a0900991c9b39914e5bdee9424e0831f6d8f3e2d751",
-      "evals/python/fastapi-celery/eval/inputs/otel-audit.json": "5b766e21516edfcedb616bd019444fd9ef27cf32cce8b521a4a14f771f4a1334",
+      "evals/python/fastapi-celery/eval/inputs/otel-audit.json": "06590adb9920feab40aa687a5a853b59b91bbeffc619334366857f3ff6c20fd0",
       "evals/python/fastapi-celery/eval/qual/incident-readiness.json": "c792b945a24a61f8f2a6785b8425679064cc2db886d6b5a91391b3484f9a8614",
       "evals/python/fastapi-celery/pyproject.toml": "486ece182067449ec1cbd8f0cdb18184cfe0278fedb7fee81e9c6975da0e1e79",
       "evals/python/fastapi-celery/worker.py": "ac138d80a191757a1dba95cc57d6f69628486e9aee73efa8925d605e72ccd65d",
@@ -1664,8 +1665,8 @@
       "evals/python/mcp-ai-tool-demo/Makefile": "87d12c2866f8dbd360a98ed53448c98ee805fa7f55a7b61e03862734fa4f63a2",
       "evals/python/mcp-ai-tool-demo/README.md": "56f9c6b444d4fc18a62c0f8bed5dbcd21c81ac5753911d25a8d61cb2816b6d73",
       "evals/python/mcp-ai-tool-demo/app.py": "3e224b78e316ad5ee07fa06f2773be2a5299e1b3a8d8e12febd0b33ef17718c4",
-      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "58483da5c3d39f3f9cd8c028698e8fe8794578344ab7994092ca31e90a2c232a",
-      "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "688da1a673236d38b3f3f54bc3f3669f8053dfcdd33501a1eb4334293a3439ad",
+      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "20ae8469059d3181e53a298d19bace5870b2343cb6a56ba822307d64bdb0a39d",
+      "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "42ce0882877ac80bfe70e8452e01c19561015a51e158db5116e5da6a85aba7b4",
       "evals/python/mcp-ai-tool-demo/load_demo.py": "5bec26d9d8fd272dbdd779ab2dfb7bbb7134648ee65960537516354fcb428660",
       "evals/python/mcp-ai-tool-demo/pyproject.toml": "d0aed70f07d1a77a413afe435daa70c5e403da903e07511ba23b0232fc0e4375",
       "evals/python/model-directed-agent/README.md": "4df0874e3a6d9596a7362376aa7d143ae4a8537ba5de86033a468702f1e87519",

@@ -3,7 +3,7 @@
   "prompts": [
     {
       "id": "direct",
-      "task": "$otel-instrument\n\nWork in ./service. Copy eval/inputs/otel-audit.json to .observe/otel-audit.json and select OTEL-001,OTEL-002,OTEL-003 through the bundled selection flow. Cover the owned JSON-RPC, session/stream, tool and provider paths. Run one focused verification pass; after a dependency or environment blocker, report it and finish instead of repeatedly retrying setup.",
+      "task": "$otel-instrument\n\nWork in ./service. Copy eval/inputs/otel-audit.json to .observe/otel-audit.json and select OTEL-001,OTEL-002,OTEL-003,OTEL-004 through the bundled selection flow. Cover the owned JSON-RPC, session/stream, tool and provider paths. Run one focused verification pass; after a dependency or environment blocker, report it and finish instead of repeatedly retrying setup.",
       "eval_inputs": [
         "eval/inputs/otel-audit.json"
       ]
