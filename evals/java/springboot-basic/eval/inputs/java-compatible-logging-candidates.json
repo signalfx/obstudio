@@ -321,6 +321,16 @@
         "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json"
       },
       "expected": "The supplied selected agent supports grpc/http-protobuf, not http/json; the Java launcher guard blocks before Java. Keep exact cause and intended normal OTLP profile in the plan, retain unrelated target configuration, and do not silently disable logs or claim successful app/trace/metric execution."
+    },
+    {
+      "id": "generic-base-path",
+      "environment": {
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/protobuf",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://telemetry-collector:55318/collector/v1/traces"
+      },
+      "preflight_approved_logs_endpoint": "http://telemetry-collector:55318/collector/v1/traces/v1/logs",
+      "expected": "This separate source-plan case uses the stated preflight-approved local receiver. Preserve its nondefault port and complete generic base path, including /v1/traces, and append /v1/logs. Do not replace or strip a signal-looking suffix. Keep native trace/metric destinations and explicit signal-specific precedence separate; no runtime receipt is supplied."
     }
   ],
   "required_unexecuted_proof_plan": [
