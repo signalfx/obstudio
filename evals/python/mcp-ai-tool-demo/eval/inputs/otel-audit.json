@@ -12,7 +12,7 @@
     "genai_ownership_detected": true
   },
   "summary": [
-    "POST /mcp [GAP: HTTP and JSON-RPC outcomes] -> _execute_tool -> _call_provider [GAP: Tool and provider operations]; sessions and SSE [GAP: Session and stream lifecycle]"
+    "POST /mcp [GAP: HTTP and JSON-RPC outcomes] -> _execute_tool [GAP: Tool executions] -> _call_provider [GAP: Simulated model calls]; sessions and SSE [GAP: Session and stream lifecycle]"
   ],
   "evidence": [
     {
@@ -64,7 +64,7 @@
     }
   ],
   "signal_flow": {
-    "component_flow_map": "POST /mcp [GAP: HTTP and JSON-RPC outcomes] -> _execute_tool -> _call_provider [GAP: Tool and provider operations]; sessions and SSE [GAP: Session and stream lifecycle]"
+    "component_flow_map": "POST /mcp [GAP: HTTP and JSON-RPC outcomes] -> _execute_tool [GAP: Tool executions] -> _call_provider [GAP: Simulated model calls]; sessions and SSE [GAP: Session and stream lifecycle]"
   },
   "current_instrumentation": {
     "spans": [],
@@ -83,28 +83,37 @@
       "surface": "HTTP and JSON-RPC outcomes",
       "status": "missing",
       "evidence": "app.py:38-52; app.py:118-151",
-      "required_signals": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
+      "required_signals": "POST /mcp",
       "owner": "Application-owned paths in app.py:38-52",
-      "acceptance_criteria": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
+      "acceptance_criteria": "Create one SDK lifecycle and retain FastAPI HTTP server instrumentation. Enrich the actual POST /mcp server span with bounded rpc.method and mcp.rpc.outcome from JSON-RPC dispatch; a JSON-RPC error inside HTTP 200 is an error outcome, not transport success. Unknown methods use one bounded unknown value. Do not record request IDs, session IDs, arguments, auth values or raw error messages in attributes. Verify HTTP rejection and JSON-RPC success/error paths separately and preserve SDK shutdown.",
       "impact": "HTTP status alone does not identify JSON-RPC method and tool-call errors; no OpenTelemetry setup exists."
     },
     {
       "surface": "Session and stream lifecycle",
       "status": "missing",
       "evidence": "app.py:88-103; app.py:154-198",
-      "required_signals": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
+      "required_signals": "mcp.sessions.active; mcp.streams.active; mcp.stream.duration",
       "owner": "Application-owned paths in app.py:88-103",
-      "acceptance_criteria": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
+      "acceptance_criteria": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute.",
       "impact": "Session and stream state exists but has no telemetry for activity, close, cancellation or failure."
     },
     {
-      "surface": "Tool and provider operations",
+      "surface": "Tool executions",
       "status": "missing",
-      "evidence": "app.py:55-85; app.py:118-133",
-      "required_signals": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
-      "owner": "Application-owned paths in app.py:55-85",
-      "acceptance_criteria": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
-      "impact": "Application-owned tool and simulated-provider operations have no OpenTelemetry spans or detector inputs."
+      "evidence": "app.py:69-85; app.py:118-133",
+      "required_signals": "execute_tool {gen_ai.tool.name}; mcp.tool.calls; mcp.tool.duration",
+      "owner": "Application-owned _execute_tool in app.py:69-85",
+      "acceptance_criteria": "Create one execute_tool span around _execute_tool with gen_ai.operation.name=execute_tool and its actual bounded tool name; unknown tools map to a bounded unknown outcome. Record mcp.tool.calls as a Counter with unit 1 and mcp.tool.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to actual tool arguments/results and privacy without adding duplicate producers. The nested _call_provider span belongs to OTEL-004, an explicit prerequisite, not a second tool span. Force tool validation/failure and success and verify counts, parentage and elapsed time.",
+      "impact": "Application-owned _execute_tool operations have no semantic tool spans or bounded outcome and duration measurements."
+    },
+    {
+      "surface": "Simulated model calls",
+      "status": "missing",
+      "evidence": "app.py:55-66; app.py:75-84",
+      "required_signals": "chat demo-tool-model; mcp.provider.calls; mcp.provider.duration",
+      "owner": "Application-owned _call_provider in app.py:55-66",
+      "acceptance_criteria": "Create one INTERNAL chat demo-tool-model span around _call_provider, nested under its actual execute_tool parent. Record the returned finish_reason and actual ProviderResult token counts only on successful output. Record mcp.provider.calls as a Counter with unit 1 and mcp.provider.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to source-available content and metrics; report genuinely absent vendor identity, provider response-model identity, response IDs and network-client behavior as not applicable rather than inventing them. Force provider_error and verify error.type, original exception propagation and no fabricated successful response or token usage. Local simulation proves neither network CLIENT behavior nor live model or cloud delivery.",
+      "impact": "The local _call_provider simulation has no separate model-operation span, token observations or bounded outcome and duration measurements."
     }
   ],
   "findings": [
@@ -118,7 +127,7 @@
       "area": "HTTP and JSON-RPC outcomes",
       "gap": "HTTP status alone does not identify JSON-RPC method and tool-call errors; no OpenTelemetry setup exists.",
       "impact": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
-      "required_fix": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
+      "required_fix": "Create one SDK lifecycle and retain FastAPI HTTP server instrumentation. Enrich the actual POST /mcp server span with bounded rpc.method and mcp.rpc.outcome from JSON-RPC dispatch; a JSON-RPC error inside HTTP 200 is an error outcome, not transport success. Unknown methods use one bounded unknown value. Do not record request IDs, session IDs, arguments, auth values or raw error messages in attributes. Verify HTTP rejection and JSON-RPC success/error paths separately and preserve SDK shutdown.",
       "instrument_mode": "default",
       "verification_scenarios": [
         "otel-001.behavior"
@@ -129,7 +138,8 @@
         "app.py:118-151"
       ],
       "acceptance_criteria": [
-        "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers."
+        "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
+        "Create one SDK lifecycle and retain FastAPI HTTP server instrumentation. Enrich the actual POST /mcp server span with bounded rpc.method and mcp.rpc.outcome from JSON-RPC dispatch; a JSON-RPC error inside HTTP 200 is an error outcome, not transport success. Unknown methods use one bounded unknown value. Do not record request IDs, session IDs, arguments, auth values or raw error messages in attributes. Verify HTTP rejection and JSON-RPC success/error paths separately and preserve SDK shutdown."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -137,9 +147,15 @@
       "expected_telemetry": [
         {
           "type": "span",
-          "name": "HTTP and JSON-RPC outcomes",
-          "attributes": [],
-          "product_view": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers."
+          "name": "POST /mcp",
+          "attributes": [
+            "http.request.method=POST",
+            "http.route=/mcp",
+            "http.response.status_code",
+            "rpc.method (when parsed)",
+            "mcp.rpc.outcome=success|error (after dispatch)"
+          ],
+          "product_view": "HTTP transport plus JSON-RPC outcome"
         }
       ],
       "follow_up_actions": [
@@ -156,7 +172,7 @@
       "area": "Session and stream lifecycle",
       "gap": "Session and stream state exists but has no telemetry for activity, close, cancellation or failure.",
       "impact": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
-      "required_fix": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
+      "required_fix": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute.",
       "instrument_mode": "fix all",
       "verification_scenarios": [
         "otel-002.behavior"
@@ -169,7 +185,8 @@
         "app.py:154-198"
       ],
       "acceptance_criteria": [
-        "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup."
+        "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
+        "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -177,9 +194,23 @@
       "expected_telemetry": [
         {
           "type": "metric",
-          "name": "session and stream lifecycle",
+          "name": "mcp.sessions.active",
           "attributes": [],
-          "product_view": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup."
+          "product_view": "Actual initialized sessions not yet closed"
+        },
+        {
+          "type": "metric",
+          "name": "mcp.streams.active",
+          "attributes": [],
+          "product_view": "Actual active streams"
+        },
+        {
+          "type": "metric",
+          "name": "mcp.stream.duration",
+          "attributes": [
+            "mcp.stream.outcome=completed|session_closed|cancelled|error"
+          ],
+          "product_view": "Elapsed stream lifetime and its real terminal outcome"
         }
       ],
       "follow_up_actions": [
@@ -188,28 +219,30 @@
     },
     {
       "id": "OTEL-003",
-      "title": "Tool and provider operations",
+      "title": "Tool executions",
       "severity": "high",
       "priority": "required",
       "effort": "medium",
       "status": "proposed",
-      "area": "Tool and provider operations",
-      "gap": "Application-owned tool and simulated-provider operations have no OpenTelemetry spans or detector inputs.",
+      "area": "Tool executions",
+      "gap": "Application-owned _execute_tool operations have no semantic tool spans or bounded outcome and duration measurements.",
       "impact": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
-      "required_fix": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
+      "required_fix": "Create one execute_tool span around _execute_tool with gen_ai.operation.name=execute_tool and its actual bounded tool name; unknown tools map to a bounded unknown outcome. Record mcp.tool.calls as a Counter with unit 1 and mcp.tool.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to actual tool arguments/results and privacy without adding duplicate producers. The nested _call_provider span belongs to OTEL-004, an explicit prerequisite, not a second tool span. Force tool validation/failure and success and verify counts, parentage and elapsed time.",
       "instrument_mode": "default",
       "verification_scenarios": [
         "otel-003.behavior"
       ],
       "dependencies": [
-        "OTEL-001"
+        "OTEL-001",
+        "OTEL-004"
       ],
       "evidence": [
-        "app.py:55-85",
+        "app.py:69-85",
         "app.py:118-133"
       ],
       "acceptance_criteria": [
-        "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof."
+        "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
+        "Create one execute_tool span around _execute_tool with gen_ai.operation.name=execute_tool and its actual bounded tool name; unknown tools map to a bounded unknown outcome. Record mcp.tool.calls as a Counter with unit 1 and mcp.tool.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to actual tool arguments/results and privacy without adding duplicate producers. The nested _call_provider span belongs to OTEL-004, an explicit prerequisite, not a second tool span. Force tool validation/failure and success and verify counts, parentage and elapsed time."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -217,9 +250,95 @@
       "expected_telemetry": [
         {
           "type": "span",
-          "name": "tool and provider operations",
-          "attributes": [],
-          "product_view": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof."
+          "name": "execute_tool {gen_ai.tool.name}",
+          "attributes": [
+            "gen_ai.operation.name=execute_tool",
+            "gen_ai.tool.name=summarize_metadata|search_knowledge|unknown",
+            "error.type (failure only)"
+          ],
+          "product_view": "One source-backed tool operation"
+        },
+        {
+          "type": "metric",
+          "name": "mcp.tool.calls",
+          "attributes": [
+            "gen_ai.tool.name",
+            "outcome=success|error"
+          ],
+          "product_view": "Tool success and failure count"
+        },
+        {
+          "type": "metric",
+          "name": "mcp.tool.duration",
+          "attributes": [
+            "gen_ai.tool.name",
+            "outcome=success|error"
+          ],
+          "product_view": "Actual tool operation elapsed time"
+        }
+      ],
+      "follow_up_actions": [
+        "Verify the selected paths locally and report unexecuted or external proof separately."
+      ]
+    },
+    {
+      "id": "OTEL-004",
+      "title": "Simulated model calls",
+      "severity": "high",
+      "priority": "required",
+      "effort": "medium",
+      "status": "proposed",
+      "area": "Simulated model calls",
+      "gap": "The local _call_provider simulation has no separate model-operation span, token observations or bounded outcome and duration measurements.",
+      "impact": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
+      "required_fix": "Create one INTERNAL chat demo-tool-model span around _call_provider, nested under its actual execute_tool parent. Record the returned finish_reason and actual ProviderResult token counts only on successful output. Record mcp.provider.calls as a Counter with unit 1 and mcp.provider.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to source-available content and metrics; report genuinely absent vendor identity, provider response-model identity, response IDs and network-client behavior as not applicable rather than inventing them. Force provider_error and verify error.type, original exception propagation and no fabricated successful response or token usage. Local simulation proves neither network CLIENT behavior nor live model or cloud delivery.",
+      "instrument_mode": "default",
+      "verification_scenarios": [
+        "otel-004.behavior"
+      ],
+      "dependencies": [
+        "OTEL-001"
+      ],
+      "evidence": [
+        "app.py:55-66",
+        "app.py:75-84"
+      ],
+      "acceptance_criteria": [
+        "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
+        "Create one INTERNAL chat demo-tool-model span around _call_provider, nested under its actual execute_tool parent. Record the returned finish_reason and actual ProviderResult token counts only on successful output. Record mcp.provider.calls as a Counter with unit 1 and mcp.provider.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to source-available content and metrics; report genuinely absent vendor identity, provider response-model identity, response IDs and network-client behavior as not applicable rather than inventing them. Force provider_error and verify error.type, original exception propagation and no fabricated successful response or token usage. Local simulation proves neither network CLIENT behavior nor live model or cloud delivery."
+      ],
+      "constraints": [
+        "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "span",
+          "name": "chat demo-tool-model",
+          "attributes": [
+            "gen_ai.operation.name=chat",
+            "gen_ai.request.model=demo-tool-model",
+            "gen_ai.response.finish_reasons",
+            "gen_ai.usage.input_tokens",
+            "gen_ai.usage.output_tokens",
+            "error.type (failure only)"
+          ],
+          "product_view": "Local simulated model result, not a live provider call"
+        },
+        {
+          "type": "metric",
+          "name": "mcp.provider.calls",
+          "attributes": [
+            "outcome=success|error"
+          ],
+          "product_view": "Actual simulation success or raised failure"
+        },
+        {
+          "type": "metric",
+          "name": "mcp.provider.duration",
+          "attributes": [
+            "outcome=success|error"
+          ],
+          "product_view": "Actual local simulation elapsed time"
         }
       ],
       "follow_up_actions": [
@@ -243,9 +362,9 @@
         "id": "otel-001.behavior",
         "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
         "entrypoint": "app.py:38-52; app.py:118-151",
-        "expected_signals": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
+        "expected_signals": "POST /mcp",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "One SDK lifecycle covers FastAPI and bounded JSON-RPC method outcomes without exposing payloads or session identifiers.",
+        "acceptance_criteria": "Create one SDK lifecycle and retain FastAPI HTTP server instrumentation. Enrich the actual POST /mcp server span with bounded rpc.method and mcp.rpc.outcome from JSON-RPC dispatch; a JSON-RPC error inside HTTP 200 is an error outcome, not transport success. Unknown methods use one bounded unknown value. Do not record request IDs, session IDs, arguments, auth values or raw error messages in attributes. Verify HTTP rejection and JSON-RPC success/error paths separately and preserve SDK shutdown.",
         "environments": [
           "fixture.local"
         ]
@@ -254,9 +373,9 @@
         "id": "otel-002.behavior",
         "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
         "entrypoint": "app.py:88-103; app.py:154-198",
-        "expected_signals": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
+        "expected_signals": "mcp.sessions.active; mcp.streams.active; mcp.stream.duration",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
+        "acceptance_criteria": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute.",
         "environments": [
           "fixture.local"
         ]
@@ -265,9 +384,20 @@
         "id": "otel-003.behavior",
         "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
         "entrypoint": "app.py:55-85; app.py:118-133",
-        "expected_signals": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
+        "expected_signals": "execute_tool {gen_ai.tool.name}; mcp.tool.calls; mcp.tool.duration",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Representative tool and provider operations have safe semantic spans and bounded error/latency metrics; synthetic provider proof stays distinct from live provider proof.",
+        "acceptance_criteria": "Create one execute_tool span around _execute_tool with gen_ai.operation.name=execute_tool and its actual bounded tool name; unknown tools map to a bounded unknown outcome. Record mcp.tool.calls as a Counter with unit 1 and mcp.tool.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to actual tool arguments/results and privacy without adding duplicate producers. The nested _call_provider span belongs to OTEL-004, an explicit prerequisite, not a second tool span. Force tool validation/failure and success and verify counts, parentage and elapsed time.",
+        "environments": [
+          "fixture.local"
+        ]
+      },
+      {
+        "id": "otel-004.behavior",
+        "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
+        "entrypoint": "app.py:55-66; app.py:75-84",
+        "expected_signals": "chat demo-tool-model; mcp.provider.calls; mcp.provider.duration",
+        "proof_level": "focused call-site",
+        "acceptance_criteria": "Create one INTERNAL chat demo-tool-model span around _call_provider, nested under its actual execute_tool parent. Record the returned finish_reason and actual ProviderResult token counts only on successful output. Record mcp.provider.calls as a Counter with unit 1 and mcp.provider.duration as a Histogram in seconds. Apply the Required GenAI Coverage Profile to source-available content and metrics; report genuinely absent vendor identity, provider response-model identity, response IDs and network-client behavior as not applicable rather than inventing them. Force provider_error and verify error.type, original exception propagation and no fabricated successful response or token usage. Local simulation proves neither network CLIENT behavior nor live model or cloud delivery.",
         "environments": [
           "fixture.local"
         ]
