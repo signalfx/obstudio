@@ -86,7 +86,7 @@
       "area": "HTTP and SDK lifecycle",
       "gap": "The HTTP server has no OpenTelemetry setup or route-aware request telemetry.",
       "impact": "Request telemetry, resource identity and export use one managed lifecycle while the existing server and store shutdown continue.",
-      "required_fix": "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/{key} or /search, status and Resource service.name on real requests; raw keys and search text never enter span names or metric dimensions. Use the installed SDK route naming rather than a synthetic span named after this setup finding.",
+      "required_fix": "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/ or /search, status and Resource service.name on real requests. Retain the existing prefix route and its 400 responses for empty or slash-containing keys; raw keys and search text never enter span names or metric dimensions. Bind the registered route template through the supported otelhttp API rather than changing request routing or inventing a span named after this setup finding.",
       "instrument_mode": "default",
       "verification_scenarios": [
         "otel-001.behavior"
@@ -98,7 +98,7 @@
       ],
       "acceptance_criteria": [
         "Request telemetry, resource identity and export use one managed lifecycle while the existing server and store shutdown continue.",
-        "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/{key} or /search, status and Resource service.name on real requests; raw keys and search text never enter span names or metric dimensions. Use the installed SDK route naming rather than a synthetic span named after this setup finding."
+        "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/ or /search, status and Resource service.name on real requests. Retain the existing prefix route and its 400 responses for empty or slash-containing keys; raw keys and search text never enter span names or metric dimensions. Bind the registered route template through the supported otelhttp API rather than changing request routing or inventing a span named after this setup finding."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -281,7 +281,7 @@
         "entrypoint": "cmd/kvstore-server/main.go:18-67; kvstore/http.go:23-95",
         "expected_signals": "otel.http-server-lifecycle",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/{key} or /search, status and Resource service.name on real requests; raw keys and search text never enter span names or metric dimensions. Use the installed SDK route naming rather than a synthetic span named after this setup finding.",
+        "acceptance_criteria": "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/ or /search, status and Resource service.name on real requests. Retain the existing prefix route and its 400 responses for empty or slash-containing keys; raw keys and search text never enter span names or metric dimensions. Bind the registered route template through the supported otelhttp API rather than changing request routing or inventing a span named after this setup finding.",
         "environments": [
           "fixture.local"
         ]
