@@ -458,7 +458,7 @@ def test_representative_evals_require_canonical_artifacts_and_scope() -> None:
 CUSTOM_INSTRUMENTATION_EVAL_CASES = [
     ("go/kvstore", "incident-readiness.json", "OTEL-001,OTEL-002,OTEL-003,OTEL-004", None, "eval/inputs/otel-audit.json", "mttd"),
     ("python/fastapi-celery", "incident-readiness.json", "OTEL-001,OTEL-002,OTEL-003", None, "eval/inputs/otel-audit.json", "mttd"),
-    ("python/mcp-ai-tool-demo", "instrument.json", "OTEL-001,OTEL-002,OTEL-003", None, "eval/inputs/otel-audit.json", "direct"),
+    ("python/mcp-ai-tool-demo", "instrument.json", "OTEL-001,OTEL-002,OTEL-003,OTEL-004", None, "eval/inputs/otel-audit.json", "direct"),
     ("python/splunk-ao-integration-demo", "instrument.json", "AO-001", ("integration-demo", "integration-paths"), "eval/inputs/otel-audit.json", "integration-paths"),
     ("python/model-directed-agent", "resource-table-instrument.json", "AO-001,AO-002,AO-003", ("model-directed-demo", "model-directed-agent"), "eval/inputs/native-resource-audit.json", "native-agent-resource-defaults"),
     ("python/galileo-agent-demo", "instrument.json", "OTEL-001,OTEL-002,OTEL-003", None, "eval/inputs/native-resource-audit.json", "galileo-native-resources"),
@@ -590,7 +590,8 @@ def test_mcp_supplied_audit_keeps_tool_and_model_contracts_separately_selectable
                         operations[operation] = finding
     assert set(operations) == {"execute_tool", "chat"}
     assert operations["execute_tool"]["id"] != operations["chat"]["id"]
-    assert operations["chat"]["id"] in operations["execute_tool"]["dependencies"]
+    assert operations["chat"]["id"] not in operations["execute_tool"]["dependencies"]
+    assert operations["execute_tool"]["id"] not in operations["chat"]["dependencies"]
     for finding in operations.values():
         assert any(row["surface"] == finding["area"] for row in audit["genai_readiness"])
 
