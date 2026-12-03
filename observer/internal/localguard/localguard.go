@@ -43,7 +43,7 @@ func Middleware(opts Options, next http.Handler) http.Handler {
 			return
 		}
 
-		if !originAllowed(r, !opts.AllowAnyHost) || !FetchSiteAllowed(r) {
+		if !originAllowed(r, !opts.AllowAnyHost) || (!isMCPPath(r.URL.Path) && !FetchSiteAllowed(r)) {
 			http.Error(w, "cross-origin access is not allowed", http.StatusForbidden)
 
 			return
@@ -51,6 +51,16 @@ func Middleware(opts Options, next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isMCPPath reports whether path is the MCP endpoint. Requests there skip the
+// Fetch Metadata check: MCP clients are not browsers, a cross-site browser POST
+// always carries an Origin that the Origin checks refuse, and DELETE needs a
+// preflight that is refused. The only route left open is an idle event stream
+// at GET /mcp, which a page cannot read and which runs no tool. Skipping the
+// check keeps an Origin-less client that sends cross-site Fetch Metadata working.
+func isMCPPath(path string) bool {
+	return path == "/mcp" || strings.HasPrefix(path, "/mcp/")
 }
 
 // FetchSiteAllowed rejects requests a browser marks as coming from another

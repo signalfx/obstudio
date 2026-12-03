@@ -137,7 +137,7 @@ func TestMiddlewareCrossSiteNavigation(t *testing.T) {
 		{"link to UI asset path", http.MethodGet, "/assets/main.js", "navigate", "document", http.StatusOK},
 		{"HEAD navigation", http.MethodHead, "/", "navigate", "document", http.StatusOK},
 		{"navigation to API", http.MethodGet, "/api/query/stats", "navigate", "document", http.StatusForbidden},
-		{"navigation to MCP", http.MethodGet, "/mcp", "navigate", "document", http.StatusForbidden},
+		{"navigation to MCP skips the check", http.MethodGet, "/mcp", "navigate", "document", http.StatusOK},
 		{"navigation to otel", http.MethodGet, "/otel/v1/traces", "navigate", "document", http.StatusForbidden},
 		{"iframe navigation", http.MethodGet, "/", "navigate", "iframe", http.StatusForbidden},
 		{"fetch to UI root", http.MethodGet, "/", "cors", "empty", http.StatusForbidden},
@@ -160,6 +160,40 @@ func TestMiddlewareCrossSiteNavigation(t *testing.T) {
 			handler.ServeHTTP(rec, req)
 			if rec.Code != tc.want {
 				t.Fatalf("%s %s mode=%q dest=%q: got %d, want %d", tc.method, tc.path, tc.mode, tc.dest, rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestMiddlewareMCPSkipsFetchMetadataOnly(t *testing.T) {
+	handler := Middleware(Options{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	tests := []struct {
+		name, method, path, host, origin, site string
+		want                                   int
+	}{
+		{"cross-site POST without Origin", http.MethodPost, "/mcp", "127.0.0.1:17900", "", "cross-site", http.StatusOK},
+		{"same-site POST without Origin", http.MethodPost, "/mcp", "127.0.0.1:17900", "", "same-site", http.StatusOK},
+		{"cross-site GET stream without Origin", http.MethodGet, "/mcp", "127.0.0.1:17900", "", "cross-site", http.StatusOK},
+		{"subpath is covered", http.MethodPost, "/mcp/session", "127.0.0.1:17900", "", "cross-site", http.StatusOK},
+		{"foreign Origin is still refused", http.MethodPost, "/mcp", "127.0.0.1:17900", "https://evil.example.com", "cross-site", http.StatusForbidden},
+		{"rebinding Host is still refused", http.MethodPost, "/mcp", "evil.example.com", "", "cross-site", http.StatusForbidden},
+		{"editor-style Origin is still refused", http.MethodPost, "/mcp", "127.0.0.1:17900", "vscode-file://vscode-app", "cross-site", http.StatusForbidden},
+		{"prefix lookalike is not exempt", http.MethodPost, "/mcpx", "127.0.0.1:17900", "", "cross-site", http.StatusForbidden},
+		{"api is not exempt", http.MethodGet, "/api/query/stats", "127.0.0.1:17900", "", "cross-site", http.StatusForbidden},
+		{"otel is not exempt", http.MethodPost, "/otel/v1/traces", "127.0.0.1:17900", "", "cross-site", http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Host = tc.host
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("%s %s origin=%q site=%q: got %d, want %d", tc.method, tc.path, tc.origin, tc.site, rec.Code, tc.want)
 			}
 		})
 	}
