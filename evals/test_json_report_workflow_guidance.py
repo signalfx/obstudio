@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 import runpy
 import subprocess
 import sys
@@ -567,6 +568,31 @@ def test_supplied_audit_citations_exist_and_fit_fixture_lines(case: str, audit_i
     fixture = ROOT / "evals" / case
     audit_path = fixture / audit_input
     _assert_supplied_audit_citations(json.loads(_read(audit_path)), fixture, audit_path)
+
+
+@pytest.mark.parametrize("case", ["go/kvstore", "python/fastapi-celery", "python/mcp-ai-tool-demo"])
+def test_supplied_signal_audits_use_valid_metric_instrument_names(case: str) -> None:
+    audit = json.loads(_read(ROOT / "evals" / case / "eval/inputs/otel-audit.json"))
+    for finding in audit["findings"]:
+        for item in finding["expected_telemetry"]:
+            if item["type"] == "metric":
+                assert re.fullmatch(r"[A-Za-z][A-Za-z0-9_.\-/]{0,254}", item["name"]), item
+
+
+def test_mcp_supplied_audit_keeps_tool_and_model_contracts_separately_selectable() -> None:
+    audit = json.loads(_read(ROOT / "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json"))
+    operations = {}
+    for finding in audit["findings"]:
+        for item in finding["expected_telemetry"]:
+            if item["type"] == "span":
+                for operation in ("execute_tool", "chat"):
+                    if f"gen_ai.operation.name={operation}" in item["attributes"]:
+                        operations[operation] = finding
+    assert set(operations) == {"execute_tool", "chat"}
+    assert operations["execute_tool"]["id"] != operations["chat"]["id"]
+    assert operations["chat"]["id"] in operations["execute_tool"]["dependencies"]
+    for finding in operations.values():
+        assert any(row["surface"] == finding["area"] for row in audit["genai_readiness"])
 
 
 @pytest.mark.parametrize(

@@ -84,7 +84,7 @@
       "area": "API and worker telemetry",
       "gap": "The API and independent Celery worker have no OpenTelemetry initialization.",
       "impact": "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities.",
-      "required_fix": "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities.",
+      "required_fix": "Initialize compatible FastAPI, Celery and Redis instrumentation through each process actual Compose entrypoint, with separate operator-configurable service.name and supported context propagation. Keep the installed instrumentation span names and verify actual API-to-worker parentage, exporter setup and shutdown rather than creating a span named after this setup finding.",
       "instrument_mode": "default",
       "verification_scenarios": [
         "otel-001.behavior"
@@ -96,17 +96,18 @@
         "worker.py:6-19"
       ],
       "acceptance_criteria": [
-        "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities."
+        "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities.",
+        "Initialize compatible FastAPI, Celery and Redis instrumentation through each process actual Compose entrypoint, with separate operator-configurable service.name and supported context propagation. Keep the installed instrumentation span names and verify actual API-to-worker parentage, exporter setup and shutdown rather than creating a span named after this setup finding."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
       ],
       "expected_telemetry": [
         {
-          "type": "span",
-          "name": "API and worker telemetry",
+          "type": "configuration",
+          "name": "otel.api-and-worker-lifecycle",
           "attributes": [],
-          "product_view": "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities."
+          "product_view": "Separate API and worker SDK ownership with context propagation"
         }
       ],
       "follow_up_actions": [
@@ -123,7 +124,7 @@
       "area": "Order enqueue outcomes",
       "gap": "The API stores pending state before send_task, whose failure is not measured.",
       "impact": "Successful and failed enqueue attempts have bounded, accurate outcome telemetry.",
-      "required_fix": "Successful and failed enqueue attempts have bounded, accurate outcome telemetry.",
+      "required_fix": "Record orders.enqueue.operations as a Counter with unit 1 around the actual celery_app.send_task result. Force successful and failed enqueue, distinguish them with bounded outcome and keep the existing pending-order behavior unchanged. Never label the 201 response or the pending record as completed fulfillment; exclude order IDs, products and exception messages from dimensions.",
       "instrument_mode": "fix all",
       "verification_scenarios": [
         "otel-002.behavior"
@@ -135,7 +136,8 @@
         "app.py:37-49"
       ],
       "acceptance_criteria": [
-        "Successful and failed enqueue attempts have bounded, accurate outcome telemetry."
+        "Successful and failed enqueue attempts have bounded, accurate outcome telemetry.",
+        "Record orders.enqueue.operations as a Counter with unit 1 around the actual celery_app.send_task result. Force successful and failed enqueue, distinguish them with bounded outcome and keep the existing pending-order behavior unchanged. Never label the 201 response or the pending record as completed fulfillment; exclude order IDs, products and exception messages from dimensions."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -143,9 +145,12 @@
       "expected_telemetry": [
         {
           "type": "metric",
-          "name": "order enqueue outcomes",
-          "attributes": [],
-          "product_view": "Successful and failed enqueue attempts have bounded, accurate outcome telemetry."
+          "name": "orders.enqueue.operations",
+          "attributes": [
+            "task.name=worker.fulfill_order",
+            "outcome=success|error"
+          ],
+          "product_view": "Actual send_task success and failure"
         }
       ],
       "follow_up_actions": [
@@ -162,7 +167,7 @@
       "area": "Fulfillment outcomes and delay",
       "gap": "Fulfillment completes asynchronously without app-owned outcome or timing signals.",
       "impact": "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state.",
-      "required_fix": "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state.",
+      "required_fix": "Record orders.fulfillment.operations as a Counter with unit 1 and orders.fulfillment.duration as a Histogram in seconds, using the actual fulfill_order entry and success/error exit. Exercise completion and controlled failure with exact counts and elapsed intervals. This is task execution duration, not queue delay or end-to-end order age; source has no cross-process enqueue timestamp. Broker depth and Celery fleet state remain external prerequisites. Never use order IDs or product values as dimensions.",
       "instrument_mode": "fix all",
       "verification_scenarios": [
         "otel-003.behavior"
@@ -175,7 +180,8 @@
         "app.py:48"
       ],
       "acceptance_criteria": [
-        "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state."
+        "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state.",
+        "Record orders.fulfillment.operations as a Counter with unit 1 and orders.fulfillment.duration as a Histogram in seconds, using the actual fulfill_order entry and success/error exit. Exercise completion and controlled failure with exact counts and elapsed intervals. This is task execution duration, not queue delay or end-to-end order age; source has no cross-process enqueue timestamp. Broker depth and Celery fleet state remain external prerequisites. Never use order IDs or product values as dimensions."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -183,9 +189,21 @@
       "expected_telemetry": [
         {
           "type": "metric",
-          "name": "fulfillment outcomes and timing",
-          "attributes": [],
-          "product_view": "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state."
+          "name": "orders.fulfillment.operations",
+          "attributes": [
+            "task.name=worker.fulfill_order",
+            "outcome=success|error"
+          ],
+          "product_view": "Actual task completion or raised failure"
+        },
+        {
+          "type": "metric",
+          "name": "orders.fulfillment.duration",
+          "attributes": [
+            "task.name=worker.fulfill_order",
+            "outcome=success|error"
+          ],
+          "product_view": "Elapsed time inside the fulfillment task"
         }
       ],
       "follow_up_actions": [
@@ -209,9 +227,9 @@
         "id": "otel-001.behavior",
         "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
         "entrypoint": "app.py:7-9; app.py:19-57; worker.py:6-19",
-        "expected_signals": "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities.",
+        "expected_signals": "otel.api-and-worker-lifecycle",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Both processes retain their Compose startup and emit baseline FastAPI, Celery and Redis telemetry with distinct configurable identities.",
+        "acceptance_criteria": "Initialize compatible FastAPI, Celery and Redis instrumentation through each process actual Compose entrypoint, with separate operator-configurable service.name and supported context propagation. Keep the installed instrumentation span names and verify actual API-to-worker parentage, exporter setup and shutdown rather than creating a span named after this setup finding.",
         "environments": [
           "fixture.local"
         ]
@@ -220,9 +238,9 @@
         "id": "otel-002.behavior",
         "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
         "entrypoint": "app.py:37-49",
-        "expected_signals": "Successful and failed enqueue attempts have bounded, accurate outcome telemetry.",
+        "expected_signals": "orders.enqueue.operations",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Successful and failed enqueue attempts have bounded, accurate outcome telemetry.",
+        "acceptance_criteria": "Record orders.enqueue.operations as a Counter with unit 1 around the actual celery_app.send_task result. Force successful and failed enqueue, distinguish them with bounded outcome and keep the existing pending-order behavior unchanged. Never label the 201 response or the pending record as completed fulfillment; exclude order IDs, products and exception messages from dimensions.",
         "environments": [
           "fixture.local"
         ]
@@ -231,9 +249,9 @@
         "id": "otel-003.behavior",
         "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
         "entrypoint": "worker.py:12-15; app.py:48",
-        "expected_signals": "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state.",
+        "expected_signals": "orders.fulfillment.operations; orders.fulfillment.duration",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Task success/failure and an accurately measured delay, age or duration reveal failed or slow work; broker fleet state is not inferred from local state.",
+        "acceptance_criteria": "Record orders.fulfillment.operations as a Counter with unit 1 and orders.fulfillment.duration as a Histogram in seconds, using the actual fulfill_order entry and success/error exit. Exercise completion and controlled failure with exact counts and elapsed intervals. This is task execution duration, not queue delay or end-to-end order age; source has no cross-process enqueue timestamp. Broker depth and Celery fleet state remain external prerequisites. Never use order IDs or product values as dimensions.",
         "environments": [
           "fixture.local"
         ]
