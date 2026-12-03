@@ -7,7 +7,7 @@ import (
 )
 
 func TestMiddleware(t *testing.T) {
-	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Middleware(Options{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -50,7 +50,7 @@ func TestMiddleware(t *testing.T) {
 }
 
 func TestMiddlewareSecFetchSite(t *testing.T) {
-	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := Middleware(Options{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	tests := []struct {
 		site string
 		want int
@@ -80,7 +80,7 @@ func TestMiddlewareSecFetchSite(t *testing.T) {
 }
 
 func TestMiddlewareIgnoresPort(t *testing.T) {
-	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := Middleware(Options{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Host = "127.0.0.1:12345"
 	rec := httptest.NewRecorder()
@@ -93,5 +93,35 @@ func TestMiddlewareIgnoresPort(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d, want 403", rec.Code)
+	}
+}
+
+func TestMiddlewareAllowAnyHost(t *testing.T) {
+	handler := Middleware(Options{AllowAnyHost: true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	tests := []struct {
+		name, host, origin, site string
+		want                     int
+	}{
+		{"docker service name", "observer:17900", "", "", http.StatusOK},
+		{"docker service same origin", "observer:17900", "http://observer:17900", "", http.StatusOK},
+		{"foreign origin still refused", "observer:17900", "https://evil.example.com", "", http.StatusForbidden},
+		{"cross-site still refused", "observer:17900", "", "cross-site", http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+			req.Host = tc.host
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("got %d, want %d", rec.Code, tc.want)
+			}
+		})
 	}
 }

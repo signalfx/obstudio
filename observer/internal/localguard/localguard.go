@@ -23,17 +23,27 @@ import (
 	"strings"
 )
 
+// Options tunes Middleware for the one deployment where the observer is
+// reached by a non-loopback name.
+type Options struct {
+	// AllowAnyHost skips the loopback requirement on Host and Origin. It is for
+	// the Docker runtime eval harness, which binds non-loopback on purpose and
+	// reaches the observer as http://observer:17900. Origin must still equal the
+	// request's own Host, and the Sec-Fetch-Site check still applies.
+	AllowAnyHost bool
+}
+
 // Middleware rejects requests whose Host is not a loopback name, or whose
 // Origin is not the observer's own origin.
-func Middleware(next http.Handler) http.Handler {
+func Middleware(opts Options, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !HostAllowed(r.Host) {
+		if !opts.AllowAnyHost && !HostAllowed(r.Host) {
 			http.Error(w, "request host is not allowed", http.StatusForbidden)
 
 			return
 		}
 
-		if !OriginAllowed(r) || !FetchSiteAllowed(r) {
+		if !originAllowed(r, !opts.AllowAnyHost) || !FetchSiteAllowed(r) {
 			http.Error(w, "cross-origin access is not allowed", http.StatusForbidden)
 
 			return
@@ -71,21 +81,41 @@ func HostAllowed(hostHeader string) bool {
 // OriginAllowed reports whether the request carries no Origin header or an
 // Origin identical to the request's own Host over loopback.
 func OriginAllowed(r *http.Request) bool {
+	return originAllowed(r, true)
+}
+
+// originAllowed is OriginAllowed with the loopback requirement made optional.
+func originAllowed(r *http.Request, requireLoopback bool) bool {
 	raw := strings.TrimSpace(r.Header.Get("Origin"))
 	if raw == "" {
 		return true
 	}
 
+	origin, ok := parseWebOrigin(raw)
+	if !ok {
+		return false
+	}
+
+	if requireLoopback && !IsLoopbackHostname(origin.Hostname()) {
+		return false
+	}
+
+	return strings.EqualFold(origin.Host, r.Host)
+}
+
+// parseWebOrigin parses a serialized http or https origin: scheme and host
+// only, with no credentials, path, query or fragment.
+func parseWebOrigin(raw string) (*url.URL, bool) {
 	origin, err := url.Parse(raw)
 	if err != nil || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
-		return false
+		return nil, false
 	}
 
 	if origin.Scheme != "http" && origin.Scheme != "https" {
-		return false
+		return nil, false
 	}
 
-	return IsLoopbackHostname(origin.Hostname()) && strings.EqualFold(origin.Host, r.Host)
+	return origin, true
 }
 
 // IsLoopbackHostname reports whether host is localhost or a loopback IP.
