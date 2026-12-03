@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from .ab import is_bare_skill_task
 from .definitions import (
     CaseResult,
     GradeCheckResult,
@@ -19,6 +20,8 @@ from .eval_files import (
     fixture_eval_input_sources,
     iter_eval_files,
     regular_source_file,
+    rubric_additions_source,
+    rubric_base_source,
     runtime_definition_asset_files,
     runtime_repository_source_files,
     shared_runtime_source_files,
@@ -264,6 +267,8 @@ def build_kind_benchmark(
     live_selection_keys: set[tuple[str, str, str]] = set()
     for payload in sorted(live_payloads, key=lambda item: str(item.get("mode", ""))):
         mode = str(payload["mode"])
+        if mode == "ab" and payload.get("metadata", {}).get("comparison_prompt") != "shared_task":
+            raise ValueError("A/B results predate shared-prompt comparisons; rerun the owning A/B eval")
         metadata_sources.append(payload.get("metadata", {}))
         results = [CaseResult.model_validate(item) for item in payload.get("results", [])]
         live_selection_keys.update(
@@ -321,6 +326,7 @@ def source_input_digests(
     fixture_dir: Path | None = None,
     prompt_id: str | None = None,
     eval_inputs: list[str] | None = None,
+    comparison: bool = False,
 ) -> dict[str, str]:
     root = repo_root.resolve()
     resolved_skill = skill_path.resolve()
@@ -352,6 +358,7 @@ def source_input_digests(
             fixture_dir,
             prompt_id,
             eval_inputs,
+            comparison=comparison,
         )
         paths.extend(selected_paths)
     elif fixture_dir is not None or prompt_id is not None or eval_inputs is not None:
@@ -369,6 +376,12 @@ def source_input_digests(
                 raise ValueError(f"eval definition must be an object: {path}")
             if definition.get("skill") == skill:
                 paths.append(path)
+                base = rubric_base_source(path, definition)
+                if base is not None:
+                    paths.append(base)
+                additions = rubric_additions_source(path, definition)
+                if additions is not None:
+                    paths.append(additions)
                 paths.extend(staged_fixture_source_files(layout.fixture_dir))
                 prompts = definition.get("prompts", [])
                 if not isinstance(prompts, list):
@@ -378,6 +391,7 @@ def source_input_digests(
                         raise ValueError(
                             f"eval definition prompt must be an object: {path}"
                         )
+                    paths.extend(invocation_source_files(root, skill, prompt.get("task"), comparison=comparison))
                     eval_inputs = prompt.get("eval_inputs")
                     if eval_inputs is not None and (
                         not isinstance(eval_inputs, list)
@@ -422,6 +436,22 @@ def source_input_digests(
     return digests
 
 
+def invocation_source_files(repo_root: Path, skill: str, task: str | None, *, comparison: bool = False) -> list[Path]:
+    if not comparison and not is_bare_skill_task(task, skill):
+        return []
+    package = Path(__file__).resolve().parent
+    if package.parent.name != "src" or not (package.parent.parent / "pyproject.toml").is_file():
+        return []
+    paths = [package / name for name in (
+        "ab.py", "graders/shared.py", "runner.py", "report.py", "backends.py", "codex_home.py",
+        "graders/__init__.py", "graders/sanity.py", "graders/runtime.py", "trace.py",
+        "plugin.py", "definitions/base.py",
+    )]
+    # Bind native loading and shared-prompt comparisons in editable checkouts
+    # without invalidating unrelated single-side wrapped-task reports.
+    return [path for path in paths if path.is_file() and path.is_relative_to(repo_root)]
+
+
 def selected_eval_source_files(
     repo_root: Path,
     skill: str,
@@ -430,6 +460,7 @@ def selected_eval_source_files(
     fixture_dir: Path,
     prompt_id: str,
     eval_inputs: list[str] | None,
+    *, comparison: bool = False,
 ) -> tuple[list[Path], bool]:
     definition_source = regular_source_file(definition_path)
     if definition_source is None:
@@ -495,6 +526,13 @@ def selected_eval_source_files(
         )
 
     paths = [definition_source, *staged_fixture_source_files(resolved_fixture)]
+    base = rubric_base_source(definition_source, definition)
+    if base is not None:
+        paths.append(base)
+    additions = rubric_additions_source(definition_source, definition)
+    if additions is not None:
+        paths.append(additions)
+    paths.extend(invocation_source_files(repo_root, skill, matching_prompts[0].get("task"), comparison=comparison))
     paths.extend(
         source
         for _relative, source in fixture_eval_input_sources(
@@ -514,6 +552,7 @@ def source_input_digests_for_kinds(
     kinds: list[str],
     skill_path: Path,
     config_path: Path | None = None,
+    *, comparison: bool = False,
 ) -> dict[str, str]:
     files: dict[str, str] = {}
     for kind in sorted(set(kinds)):
@@ -523,6 +562,7 @@ def source_input_digests_for_kinds(
             kind,
             skill_path,
             config_path,
+            comparison=comparison,
         ).items():
             existing = files.get(path)
             if existing is not None and existing != digest:
@@ -537,6 +577,7 @@ def source_input_digests_for_selections(
     selections: list[dict[str, Any]],
     skill_path: Path,
     config_path: Path | None = None,
+    *, comparison: bool = False,
 ) -> dict[str, str]:
     files: dict[str, str] = {}
     for selection in selections:
@@ -550,6 +591,7 @@ def source_input_digests_for_selections(
             fixture_dir=repo_root / selection["fixture_dir"],
             prompt_id=selection["prompt_id"],
             eval_inputs=selection["eval_inputs"],
+            comparison=comparison,
         )
         for path, digest in manifest.items():
             existing = files.get(path)
@@ -951,6 +993,13 @@ def verify_published_report_sources(repo_root: Path) -> list[Path]:
     }
     for benchmark_path in benchmark_paths:
         benchmark = json.loads(benchmark_path.read_text(encoding="utf-8"))
+        metadata = benchmark.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError(f"{benchmark_path}: report metadata is malformed")
+        comparison = metadata.get("comparison_prompt") == "shared_task"
+        ab_report = "ab" in str(metadata.get("mode", benchmark.get("mode", ""))).split(", ")
+        if ab_report and not comparison:
+            raise ValueError(f"{benchmark_path}: A/B results predate shared-prompt comparisons; rerun the owning A/B eval")
         source = benchmark.get("source")
         if not isinstance(source, dict):
             if benchmark_path.parent.parent.name in provenance_skills:
@@ -1088,6 +1137,7 @@ def verify_published_report_sources(repo_root: Path) -> list[Path]:
                     selections,
                     resolved_skill_path,
                     resolved_config_path,
+                    comparison=comparison,
                 )
             else:
                 current = source_input_digests_for_kinds(
@@ -1096,6 +1146,7 @@ def verify_published_report_sources(repo_root: Path) -> list[Path]:
                     reconstruction_eval_kinds,
                     resolved_skill_path,
                     resolved_config_path,
+                    comparison=comparison,
                 )
         except ValueError as exc:
             raise ValueError(
@@ -1210,12 +1261,14 @@ def aggregate_kind_side(kind: str, results: list[CaseResult], side_key: str) -> 
         rubric = [grade for side in sides if (grade := load_rubric_grade(side)) is not None]
         rubric_total = sum(int(grade["total"]) for grade in rubric)
         rubric_passed = sum(int(grade["passed"]) for grade in rubric)
-        scores = [int(grade["score"]) for grade in rubric if isinstance(grade.get("score"), int)]
+        scores = [int(grade["score"]) for grade in rubric if isinstance(grade.get("score"), int) and grade.get("status", "complete") == "complete"]
         summary["rubric"] = None if not rubric else {"passed": rubric_passed, "total": rubric_total, "average_score": average(scores) if scores else None}
+        if strict := strict_rubric_summary(rubric):
+            summary["rubric"]["strict"] = strict
         summary["rubric_tokens"] = sum(side.rubric_tokens for side in sides)
         summary["rubric_duration_seconds"] = round(sum(side.rubric_duration_seconds for side in sides), 3)
         summary["rubric_usage"] = aggregate_usage(
-            [side.rubric_usage for side in sides], expected_records=len(sides)
+            [rubric_usage_payload(side) for side in sides], expected_records=len(sides)
         )
     else:
         summary["checks"] = aggregate_check_category(sides, kind)
@@ -1247,6 +1300,8 @@ def aggregate_kind_evals(evals: list[dict[str, Any]], side_key: str, kind: str) 
             "total": sum(int(rubric["total"]) for rubric in rubric_summaries),
             "average_score": average(scores) if scores else None,
         }
+        if strict := strict_rubric_summary(rubric_summaries):
+            summary["rubric"]["strict"] = strict
         summary["rubric_tokens"] = sum(int(side.get("rubric_tokens") or 0) for side in sides)
         summary["rubric_duration_seconds"] = round(sum(float(side.get("rubric_duration_seconds") or 0.0) for side in sides), 3)
         summary["rubric_usage"] = aggregate_usage(
@@ -1284,7 +1339,7 @@ def kind_report_metadata(skill: str, run_root: Path, kind: str, metadata_sources
         and (meta.get("judge_model") or meta.get("agent_model"))
     }) or ["-"]
     config_paths = sorted({str(meta.get("config_path") or "-") for meta in metadata_sources if meta.get("config_path")}) or ["-"]
-    return {
+    metadata = {
         "mode": ", ".join(modes),
         "eval_kind": kind,
         "skill": skill,
@@ -1296,6 +1351,9 @@ def kind_report_metadata(skill: str, run_root: Path, kind: str, metadata_sources
         "workers": ", ".join(sorted({str(meta.get("workers") or "-") for meta in metadata_sources if meta.get("workers")})) or "-",
         "config_path": ", ".join(config_paths),
     }
+    if any(meta.get("mode") == "ab" for meta in metadata_sources):
+        metadata["comparison_prompt"] = "shared_task"
+    return metadata
 
 
 def render_kind_report(skill: str, benchmark: dict[str, Any]) -> str:
@@ -1794,12 +1852,13 @@ def side_summary(side: SideResult | None) -> dict[str, Any] | None:
         "agent_tokens": side.agent_tokens,
         "rubric_tokens": side.rubric_tokens,
         "agent_usage": usage_payload(side.agent_usage),
-        "rubric_usage": usage_payload(side.rubric_usage),
+        "rubric_usage": rubric_usage_payload(side),
         "errors": side.errors,
         "trace_path": side.trace_path,
         "final_message_path": side.final_message_path,
         "rubric_grade_path": side.rubric_grade_path,
         "rubric_trace_path": side.rubric_trace_path,
+        **({"rubric_result_path": side.rubric_result_path} if side.strict_rubric_output else {}),
     }
 
 
@@ -1852,8 +1911,8 @@ def aggregate_side(results: list[CaseResult], side_key: str) -> dict[str, Any] |
     rubric = [grade for side in sides if (grade := load_rubric_grade(side)) is not None]
     rubric_total = sum(int(grade["total"]) for grade in rubric)
     rubric_passed = sum(int(grade["passed"]) for grade in rubric)
-    scores = [int(grade["score"]) for grade in rubric if isinstance(grade.get("score"), int)]
-    return {
+    scores = [int(grade["score"]) for grade in rubric if isinstance(grade.get("score"), int) and grade.get("status", "complete") == "complete"]
+    summary = {
         "prompt_count": len(sides),
         "sanity": aggregate_check_category(sides, "sanity"),
         "runtime": aggregate_check_category(sides, "runtime"),
@@ -1875,10 +1934,13 @@ def aggregate_side(results: list[CaseResult], side_key: str) -> dict[str, Any] |
             [side.agent_usage for side in sides], expected_records=len(sides)
         ),
         "rubric_usage": aggregate_usage(
-            [side.rubric_usage for side in sides], expected_records=len(sides)
+            [rubric_usage_payload(side) for side in sides], expected_records=len(sides)
         ),
         "error_count": sum(len(side.errors) for side in sides),
     }
+    if strict := strict_rubric_summary(rubric):
+        summary["rubric"]["strict"] = strict
+    return summary
 
 
 def collect_failures(results: list[CaseResult]) -> list[dict[str, str]]:
@@ -1908,7 +1970,10 @@ def collect_failures(results: list[CaseResult]) -> list[dict[str, str]]:
                 continue
             rubric_failures = 0
             for check in rubric.get("checks", []):
-                if bool(check.get("pass")):
+                verdict = "pass" if check.get("pass") else "fail"
+                if rubric.get("mode") == "dimensions":
+                    verdict = check["result"]
+                if verdict in {"pass", "not_applicable"}:
                     continue
                 rubric_failures += 1
                 failures.append(
@@ -1917,7 +1982,7 @@ def collect_failures(results: list[CaseResult]) -> list[dict[str, str]]:
                         "side": side_key,
                         "prompt": result.prompt_id,
                         "category": "rubric",
-                        "result": f"rubric:{check.get('id', 'check')} FAIL",
+                        "result": f"rubric:{check.get('id', 'check')} {verdict.upper()}",
                         "evidence": str(check.get("evidence") or check.get("notes") or ""),
                     }
                 )
@@ -2057,6 +2122,8 @@ def render_environment_table(metadata: dict[str, Any], mode_label: str) -> list[
     ]
     if not metadata_has_eval_kind(metadata, "validation"):
         rows.append(("Agent model", "agent_model"))
+    if metadata.get("comparison_prompt"):
+        rows.append(("Comparison prompt", "comparison_prompt"))
     if metadata_has_eval_kind(metadata, "rubric") or truthy_metadata(metadata.get("rubric_enabled")):
         rows.extend(
             [
@@ -2081,7 +2148,10 @@ def render_environment_table(metadata: dict[str, Any], mode_label: str) -> list[
         "|---|---|",
     ]
     for label, key in rows:
-        lines.append(f"| {label} | {markdown_cell(metadata.get(key))} |")
+        value = metadata.get(key)
+        if key == "comparison_prompt" and value == "shared_task":
+            value = "Identical task text on both sides"
+        lines.append(f"| {label} | {markdown_cell(value)} |")
     return lines
 
 
@@ -2120,6 +2190,12 @@ def side_for_key(result: CaseResult, side_key: str) -> SideResult | None:
 
 
 def load_rubric_grade(side: SideResult) -> dict[str, Any] | None:
+    if side.strict_rubric_output:
+        if not side.rubric_result_path or not Path(side.rubric_result_path).is_file():
+            return None
+        data = json.loads(Path(side.rubric_result_path).read_text(encoding="utf-8"))
+        return {**data, "mode": "dimensions", "passed": data["counts"]["pass"],
+                "total": data["counts"]["total"], "path": side.rubric_result_path}
     if not side.rubric_grade_path:
         return None
     path = Path(side.rubric_grade_path)
@@ -2140,6 +2216,29 @@ def load_rubric_grade(side: SideResult) -> dict[str, Any] | None:
     return normalized
 
 
+def strict_rubric_summary(grades: list[dict[str, Any]]) -> dict[str, Any] | None:
+    summaries = []
+    for grade in grades:
+        if grade.get("mode") == "dimensions":
+            summaries.append({"runs": 1, "incomplete": int(grade["status"] != "complete"),
+                              "vacuous": int(grade["acceptance"] == "vacuous"), "counts": grade["counts"]})
+        elif grade.get("strict"):
+            summaries.append(grade["strict"])
+    if not summaries:
+        return None
+    return {
+        **{key: sum(row[key] for row in summaries) for key in ("runs", "incomplete", "vacuous")},
+        "counts": {key: sum(row["counts"][key] for row in summaries) for key in summaries[0]["counts"]},
+    }
+
+
+def rubric_usage_payload(side: SideResult) -> dict[str, Any] | None:
+    if side.strict_rubric_output and (grade := load_rubric_grade(side)) is not None:
+        attempted = [row for row in grade["dimensions"] if row["timeout_seconds"] > 0]
+        return aggregate_usage([row["usage"] or TokenUsage() for row in attempted], expected_records=len(attempted))
+    return usage_payload(side.rubric_usage)
+
+
 def normalize_rubric_score(score: Any, passed: int, total: int) -> Any:
     if isinstance(score, int) and total > 0 and score == passed and score <= total:
         return round((passed / total) * 100)
@@ -2151,6 +2250,12 @@ def format_rubric(side: dict[str, Any] | None) -> str:
         return "-"
     rubric = side["rubric"]
     value = format_count(int(rubric["passed"]), int(rubric["total"]))
+    if strict := rubric.get("strict"):
+        counts = strict["counts"]
+        value = (f"{rubric['passed']}/{rubric['total']} criteria passed; strict: "
+                 f"{counts['fail']} fail, {counts['not_proven']} not proven, {counts['not_applicable']} N/A, "
+                 f"{counts['ungraded']} ungraded; {strict['incomplete']}/{strict['runs']} strict runs incomplete, "
+                 f"{strict['vacuous']} all-N/A")
     score = rubric.get("average_score")
     if score is None:
         return value

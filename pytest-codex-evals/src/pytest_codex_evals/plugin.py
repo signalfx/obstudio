@@ -7,9 +7,10 @@ from typing import Any
 import pytest
 from jsonschema.exceptions import ValidationError as JSONSchemaValidationError
 
+from .ab import is_bare_skill_task
 from .backends import AgentBackend, create_backend
 from .config import CodexEvalSettings, load_settings
-from .eval_files import eval_file_layout, is_eval_file, iter_eval_files
+from .eval_files import eval_file_layout, is_eval_file, iter_eval_files, resolve_rubric_definition
 from .definitions import (
     CaseResult,
     EvalCase,
@@ -235,14 +236,19 @@ class CodexEvalItem(pytest.Item):
         mode = run_mode(self.config)
         kind = eval_kind(self.config)
         validate_case(self.case, repo_root, skill_dir)
+        if mode not in {"validation", "with_skill"} and is_bare_skill_task(self.case.task, self.case.skill):
+            pytest.skip("Bare skill invocation checks run only in with_skill mode, separately from A/B comparisons")
 
         validation_run = session_run(self.config, repo_root, self.case.skill, "validation", "validation")
+        if mode == "ab":
+            validation_run["metadata"]["comparison_prompt"] = "shared_task"
         validation_run["results"].append(
             validation_result(
                 self.case,
                 repo_root,
                 skill_dir,
                 config_path(self.config),
+                comparison=mode == "ab",
             )
         )
 
@@ -251,6 +257,7 @@ class CodexEvalItem(pytest.Item):
 
         sides = sides_for_mode(mode)
         run = session_run(self.config, repo_root, self.case.skill, mode, kind)
+        grading_requested = rubric_enabled(self.config)
         result = run_case(
             repo_root=repo_root,
             run_root=run["run_root"],
@@ -258,7 +265,7 @@ class CodexEvalItem(pytest.Item):
             skill_dir=skill_dir,
             model=agent_model(self.config),
             judge_model=judge_model(self.config),
-            rubric=rubric_enabled(self.config),
+            rubric=grading_requested,
             runtime=runtime_enabled(self.config),
             eval_kind=kind,
             sides=sides,
@@ -267,7 +274,11 @@ class CodexEvalItem(pytest.Item):
             judge_timeout=judge_timeout(self.config),
         )
         run["results"].append(result)
-        validate_live_result(result)
+        validate_live_result(
+            result,
+            require_valid_rubric=(grading_requested and isinstance(self.case, RubricEvalCase)
+                                  and self.case.strict_rubric_output),
+        )
 
     def reportinfo(self):
         return self.path, 0, self.name
@@ -278,6 +289,8 @@ def load_eval_definition(path: Path) -> EvalDefinition:
     data = with_path_defaults(path, data)
     role = eval_role(path)
     schema_validator(schema_name_for_role(role)).validate(data)
+    if role == "rubric":
+        data = resolve_rubric_definition(path, data)
     definition = definition_model_for_role(role).model_validate(data)
     definition.definition_path = path
     definition.fixture_dir = eval_fixture_dir(path)
@@ -301,7 +314,11 @@ def case_from_definition(definition: EvalDefinition, prompt: PromptVariant, path
     if isinstance(definition, SanityEvalDefinition):
         return SanityEvalCase(**common, checks=definition.checks)
     if isinstance(definition, RubricEvalDefinition):
-        return RubricEvalCase(**common, rubric=definition.rubric, judge_prompt=definition.judge_prompt, judge_inputs=definition.judge_inputs)
+        return RubricEvalCase(
+            **common, rubric=definition.rubric, judge_prompt=definition.judge_prompt,
+            judge_inputs=definition.judge_inputs, strict_rubric_output=definition.strict_rubric_output,
+            rubric_dimensions=definition.rubric_dimensions,
+        )
     if isinstance(definition, RuntimeEvalDefinition):
         return RuntimeEvalCase(**common, checks=definition.checks)
     raise TypeError(f"unsupported eval definition: {type(definition).__name__}")
@@ -497,7 +514,7 @@ def run_metadata(config: pytest.Config, repo_root: Path, skill: str, mode: str) 
     workers = getattr(config.option, "numprocesses", None) or 1
     backend = get_backend(config)
     grading_enabled = mode != "validation" and rubric_enabled(config)
-    return {
+    metadata = {
         "mode": mode,
         "eval_kind": eval_kind(config) if mode != "validation" else "validation",
         "ab_enabled": mode == "ab",
@@ -514,6 +531,9 @@ def run_metadata(config: pytest.Config, repo_root: Path, skill: str, mode: str) 
         "runtime_enabled": runtime_enabled(config),
         "workers": str(workers),
     }
+    if mode == "ab":
+        metadata["comparison_prompt"] = "shared_task"
+    return metadata
 
 
 def validation_selection_scope(
@@ -602,6 +622,7 @@ def validation_result(
     repo_root: Path,
     skill_dir: Path | None,
     selected_config_path: Path | None,
+    *, comparison: bool = False,
 ) -> ValidationResult:
     resolved_skill_dir = resolve_skill_source(repo_root, case.skill, case.skill_source, skill_dir)
     if case.definition_path is None or case.fixture_dir is None:
@@ -635,6 +656,7 @@ def validation_result(
             fixture_dir=case.fixture_dir,
             prompt_id=case.prompt_id,
             eval_inputs=case.eval_inputs,
+            comparison=comparison,
         ),
     )
 
@@ -649,8 +671,22 @@ def _create_backend(config: pytest.Config) -> AgentBackend:
     return create_backend(name=backend_name, command=command, extra_args=extra_args)
 
 
-def validate_live_result(result: CaseResult) -> None:
+def validate_live_result(result: CaseResult, *, require_valid_rubric: bool = False) -> None:
     failures: list[str] = []
+    if require_valid_rubric:
+        for label, side in (("with_skill", result.with_skill), ("baseline", result.baseline)):
+            if side is None:
+                continue
+            valid = False
+            if side.rubric_result_path:
+                try:
+                    data = json.loads(Path(side.rubric_result_path).read_text(encoding="utf-8"))
+                    valid = data["status"] == "complete"
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+            if not valid:
+                detail = "; ".join(side.errors) or "no valid rubric output"
+                failures.append(f"{label} rubric grading failed: {detail}")
     if result.with_skill is not None and result.with_skill.exit_code != 0:
         failures.append(f"with_skill exited {result.with_skill.exit_code}")
     if result.baseline is not None and result.baseline.exit_code != 0:
@@ -658,7 +694,9 @@ def validate_live_result(result: CaseResult) -> None:
     if result.with_skill is not None and result.with_skill.grade.total == 0:
         failures.append("with_skill produced no checks")
     if result.with_skill is not None:
-        required_guards = {"final-message-present", "skills-loaded", "skill-instructions-read"}
+        required_guards = {"final-message-present", "skills-loaded"}
+        if result.baseline is None:
+            required_guards.add("skill-instructions-read")
         guards = {check.id: check for check in result.with_skill.grade.checks if check.id in required_guards}
         failed_guards = sorted(
             guard_id

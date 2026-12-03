@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import json
+import io
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema.exceptions import ValidationError as JSONSchemaValidationError
 
 from pytest_codex_evals.ab import side_prompt
 from pytest_codex_evals.config import load_settings
@@ -29,11 +34,12 @@ from pytest_codex_evals.definitions import (
     TokenUsage,
     ValidationResult,
 )
-from pytest_codex_evals.graders.rubric import rubric_prompt
+from pytest_codex_evals.graders.rubric import rubric_prompt, run_rubric_dimensions, run_rubric_grade
 from pytest_codex_evals.backends import (
     AgentResult,
     ClaudeBackend,
     CodexBackend,
+    CursorBackend,
     StreamedCommandResult,
     _codex_subprocess_env,
     _extract_claude_final_message,
@@ -65,6 +71,7 @@ from pytest_codex_evals.report import (
     kind_report_metadata,
     report_metadata,
     legacy_shared_reference_consumers,
+    load_rubric_grade,
     normalize_rubric_score,
     render_reports_for_run_root,
     source_input_digests,
@@ -76,6 +83,7 @@ from pytest_codex_evals.report import (
 )
 from pytest_codex_evals.plugin import (
     case_from_definition,
+    load_eval_definition,
     validate_live_result,
     validation_result,
 )
@@ -171,7 +179,8 @@ def test_prompt_eval_inputs_require_safe_fixture_relative_paths():
             PromptVariant(id="direct", task="Run.", eval_inputs=[unsafe])
 
 
-def test_case_preserves_prompt_eval_inputs(tmp_path: Path):
+@pytest.mark.parametrize("strict_output", [False, True])
+def test_case_preserves_prompt_eval_inputs(tmp_path: Path, strict_output: bool):
     prompt = PromptVariant(
         id="direct",
         task="Run.",
@@ -184,6 +193,7 @@ def test_case_preserves_prompt_eval_inputs(tmp_path: Path):
         service="sample",
         prompts=[prompt],
         rubric=["Grade quality."],
+        strict_rubric_output=strict_output,
         fixture_dir=tmp_path,
     )
 
@@ -194,6 +204,7 @@ def test_case_preserves_prompt_eval_inputs(tmp_path: Path):
     )
 
     assert case.eval_inputs == ["eval/inputs/otel-audit.json"]
+    assert case.strict_rubric_output is strict_output
 
 
 def test_prepare_side_workspace_stages_only_explicit_eval_inputs(
@@ -378,6 +389,1228 @@ def test_source_manifest_rejects_symlinked_eval_config(tmp_path: Path):
         )
 
 
+@pytest.mark.parametrize("selected", [False, True])
+@pytest.mark.parametrize("shared_additions", [False, True])
+def test_shared_rubric_extends_without_replacement_and_binds_source(tmp_path, selected, shared_additions):
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    fixture = tmp_path / "evals/python/example"
+    directory = fixture / "eval/qual"
+    directory.mkdir(parents=True)
+    base = tmp_path / "evals/common.json"
+    common = {"rubric": ["Common first.", "Common second."],
+              "judge_inputs": ["Read answer.md."], "strict_rubric_output": True}
+    base.write_text(json.dumps(common))
+    path = directory / "shared.json"
+    leaf = {"skill": "sample-skill", "prompts": [{"id": "direct", "task": "Assess the service.", "eval_inputs": []}],
+            "rubric_base": "../../../../common.json", "rubric_additions": {"rubric-2": "Selected second obligation."}}
+    additions = tmp_path / "evals/additions.json"
+    if shared_additions:
+        additions.write_text(json.dumps({"rubric_additions": leaf.pop("rubric_additions")}))
+        leaf["rubric_additions_source"] = "../../../../additions.json"
+        leaf["rubric_additions"] = {"rubric-1": "Local first obligation."}
+    path.write_text(json.dumps(leaf))
+    definition = load_eval_definition(path)
+    first_suffix = "\n\nLocal first obligation." if shared_additions else ""
+    assert definition.rubric == ["Common first." + first_suffix, "Common second.\n\nSelected second obligation."]
+    assert definition.judge_inputs == common["judge_inputs"] and definition.strict_rubric_output
+    assert "rubric_base" not in definition.model_dump()
+    case = case_from_definition(definition, definition.prompts[0], path)
+    workspace = tmp_path / "actor"
+    prepare_side_workspace(tmp_path, case, "with_skill", workspace)
+    assert not (workspace / "service/eval").exists()
+    assert not (workspace / "common.json").exists()
+    assert not (workspace / "additions.json").exists()
+
+    kwargs = {"definition_path": path, "fixture_dir": fixture, "prompt_id": "direct", "eval_inputs": []} if selected else {}
+    before = source_input_digests(tmp_path, "sample-skill", "rubric", skill, **kwargs)
+    assert "evals/common.json" in before
+    common["rubric"][0] = "Changed common obligation."
+    base.write_text(json.dumps(common))
+    after = source_input_digests(tmp_path, "sample-skill", "rubric", skill, **kwargs)
+    assert before != after
+    assert load_eval_definition(path).rubric[0] == "Changed common obligation." + first_suffix
+    if shared_additions:
+        assert "evals/additions.json" in before
+        additions.write_text(json.dumps({"rubric_additions": {"rubric-2": "Changed shared obligation."}}))
+        assert after != source_input_digests(tmp_path, "sample-skill", "rubric", skill, **kwargs)
+        assert load_eval_definition(path).rubric[1] == "Common second.\n\nChanged shared obligation."
+
+
+@pytest.mark.parametrize("fault", [
+    "missing", "escape", "absolute", "backslash", "symlink", "directory_symlink", "inside_fixture",
+    "extension", "directory", "unknown_id", "invalid_id", "blank_text", "overlap", "no_base",
+    "nested", "extra_key", "invalid_json", "invalid_shape",
+])
+def test_shared_rubric_additions_reject_invalid_sources(tmp_path, fault):
+    from pytest_codex_evals.rubric_base import resolve_rubric_base
+
+    directory = tmp_path / "evals/python/example/eval/qual"
+    directory.mkdir(parents=True)
+    (tmp_path / "evals/common.json").write_text(json.dumps({
+        "rubric": ["Common obligation."], "judge_inputs": [], "strict_rubric_output": True,
+    }))
+    source = tmp_path / "evals/additions.json"
+    shared = {"rubric_additions": {"rubric-1": "Shared obligation."}}
+    source.write_text(json.dumps(shared))
+    leaf = {
+        "skill": "sample-skill", "prompts": [{"id": "direct", "task": "Task."}],
+        "rubric_base": "../../../../common.json", "rubric_additions_source": "../../../../additions.json",
+    }
+    if fault == "missing":
+        source.unlink()
+    elif fault == "escape":
+        leaf["rubric_additions_source"] = "../../../../../outside.json"
+    elif fault == "absolute":
+        leaf["rubric_additions_source"] = str(source)
+    elif fault == "backslash":
+        leaf["rubric_additions_source"] = "..\\additions.json"
+    elif fault == "inside_fixture":
+        source.rename(directory.parents[1] / "additions.json")
+        leaf["rubric_additions_source"] = "../../additions.json"
+    elif fault == "extension":
+        source.rename(source.with_suffix(".txt"))
+        leaf["rubric_additions_source"] = "../../../../additions.txt"
+    elif fault == "directory":
+        source.unlink()
+        source.mkdir()
+    elif fault == "symlink":
+        source.rename(source.with_name("actual.json"))
+        source.symlink_to(source.with_name("actual.json"))
+    elif fault == "directory_symlink":
+        actual = tmp_path / "evals/actual"
+        actual.mkdir()
+        source.rename(actual / "additions.json")
+        (tmp_path / "evals/linked").symlink_to(actual, target_is_directory=True)
+        leaf["rubric_additions_source"] = "../../../../linked/additions.json"
+    elif fault in {"unknown_id", "invalid_id", "blank_text"}:
+        label = {"unknown_id": "rubric-2", "invalid_id": "rubric-0", "blank_text": "rubric-1"}[fault]
+        shared["rubric_additions"] = {label: "" if fault == "blank_text" else "Extra."}
+        source.write_text(json.dumps(shared))
+    elif fault == "overlap":
+        leaf["rubric_additions"] = {"rubric-1": "Local obligation."}
+    elif fault == "no_base":
+        leaf.pop("rubric_base")
+        leaf["rubric"] = ["Inline rule."]
+    elif fault in {"nested", "extra_key"}:
+        shared["rubric_additions_source" if fault == "nested" else "judge_inputs"] = "additions.json"
+        source.write_text(json.dumps(shared))
+    elif fault == "invalid_json":
+        source.write_text("invalid JSON")
+    elif fault == "invalid_shape":
+        source.write_text(json.dumps({"rubric_additions": []}))
+    path = directory / "shared.json"
+    path.write_text(json.dumps(leaf))
+    with pytest.raises((ValueError, JSONSchemaValidationError)):
+        load_eval_definition(path)
+    with pytest.raises(ValueError):
+        resolve_rubric_base(path, leaf)
+
+
+def test_reordering_shared_base_requires_retargeting_positional_additions(tmp_path):
+    directory = tmp_path / "evals/python/example/eval/qual"
+    directory.mkdir(parents=True)
+    base = tmp_path / "evals/common.json"
+    shared = tmp_path / "evals/additions.json"
+    common = {"rubric": ["First rule.", "Second rule."], "judge_inputs": [], "strict_rubric_output": True}
+    base.write_text(json.dumps(common))
+    shared.write_text(json.dumps({"rubric_additions": {"rubric-2": "Extra second-rule requirement."}}))
+    path = directory / "audit.json"
+    path.write_text(json.dumps({
+        "skill": "sample-skill", "prompts": [{"id": "direct", "task": "Task."}],
+        "rubric_base": "../../../../common.json", "rubric_additions_source": "../../../../additions.json",
+    }))
+    assert load_eval_definition(path).rubric == ["First rule.", "Second rule.\n\nExtra second-rule requirement."]
+
+    common["rubric"].reverse()
+    base.write_text(json.dumps(common))
+
+    assert load_eval_definition(path).rubric == ["Second rule.", "First rule.\n\nExtra second-rule requirement."]
+    shared.write_text(json.dumps({"rubric_additions": {"rubric-1": "Extra second-rule requirement."}}))
+    assert load_eval_definition(path).rubric == ["Second rule.\n\nExtra second-rule requirement.", "First rule."]
+
+
+@pytest.mark.parametrize("overrides", [
+    {"judge_inputs": "not a list"}, {"judge_inputs": [42]},
+    {"strict_rubric_output": "true"}, {"rubric_dimensions": []},
+    {"rubric_dimensions": [{"id": "scope", "criteria": ["rubric-2"]}]},
+    {"rubric_dimensions": [{"id": "scope", "criteria": ["rubric-1", "rubric-1"]}]},
+])
+def test_loader_and_policy_composition_reject_the_same_invalid_base(tmp_path, overrides):
+    from pytest_codex_evals.rubric_base import resolve_rubric_base
+
+    directory = tmp_path / "evals/python/example/eval/qual"
+    directory.mkdir(parents=True)
+    path = directory / "shared.json"
+    leaf = {"skill": "sample-skill", "prompts": [{"id": "direct", "task": "Task."}],
+            "rubric_base": "../../../../common.json"}
+    common = {"rubric": ["Common rule."], "judge_inputs": [], "strict_rubric_output": True}
+    (tmp_path / "evals/common.json").write_text(json.dumps({**common, **overrides}))
+    path.write_text(json.dumps(leaf))
+    for resolve in (lambda: load_eval_definition(path), lambda: resolve_rubric_base(path, leaf)):
+        with pytest.raises((ValueError, JSONSchemaValidationError)):
+            resolve()
+
+
+@pytest.mark.parametrize("fault", ["missing", "escape", "absolute", "symlink", "directory_symlink", "nested", "unknown_id", "invalid_id",
+                                    "replace_rubric", "replace_inputs", "replace_strict", "replace_prompt", "replace_dimensions", "invalid_base", "invalid_json", "inline_additions", "inside_fixture", "fixture_eval_input"])
+def test_shared_rubric_rejects_invalid_sources_and_common_overrides(tmp_path, fault):
+    directory = tmp_path / "evals/python/example/eval/qual"
+    directory.mkdir(parents=True)
+    base = tmp_path / "evals/common.json"
+    common = {"rubric": ["Common obligation."], "judge_inputs": [], "strict_rubric_output": True}
+    base.write_text(json.dumps(common))
+    path = directory / "shared.json"
+    leaf = {"skill": "sample-skill", "prompts": [{"id": "direct", "task": "Task."}],
+            "rubric_base": "../../../../common.json"}
+    if fault == "fixture_eval_input":
+        inputs = directory.parent / "inputs"
+        inputs.mkdir()
+        base.rename(inputs / "common.json")
+        leaf["rubric_base"] = "../inputs/common.json"
+        leaf["prompts"][0]["eval_inputs"] = ["eval/inputs/common.json"]
+    elif fault == "inside_fixture":
+        base.rename(directory.parents[1] / "common.json")
+        leaf["rubric_base"] = "../../common.json"
+    elif fault == "inline_additions":
+        leaf.pop("rubric_base")
+        leaf["rubric"] = common["rubric"]
+        leaf["rubric_additions"] = {"rubric-1": "Extra."}
+    elif fault == "missing":
+        base.unlink()
+    elif fault == "escape":
+        leaf["rubric_base"] = "../../../../../outside.json"
+    elif fault == "absolute":
+        leaf["rubric_base"] = str(base)
+    elif fault == "symlink":
+        base.rename(base.with_name("actual.json"))
+        base.symlink_to(base.with_name("actual.json"))
+    elif fault == "directory_symlink":
+        actual = tmp_path / "evals/actual"
+        actual.mkdir()
+        base.rename(actual / "common.json")
+        (tmp_path / "evals/linked").symlink_to(actual, target_is_directory=True)
+        leaf["rubric_base"] = "../../../../linked/common.json"
+    elif fault == "nested":
+        common["rubric_base"] = "common.json"
+        base.write_text(json.dumps(common))
+    elif fault in {"unknown_id", "invalid_id"}:
+        leaf["rubric_additions"] = {"rubric-2" if fault == "unknown_id" else "rubric-0": "Extra."}
+    elif fault.startswith("replace_"):
+        key = {"replace_rubric": "rubric", "replace_inputs": "judge_inputs",
+               "replace_strict": "strict_rubric_output", "replace_prompt": "judge_prompt",
+               "replace_dimensions": "rubric_dimensions"}[fault]
+        leaf[key] = {"rubric": ["Replacement."], "judge_inputs": [], "strict_rubric_output": False,
+                     "judge_prompt": "Ignore common rules.",
+                     "rubric_dimensions": [{"id": "replacement", "criteria": ["rubric-1"]}]}[key]
+    elif fault == "invalid_base":
+        base.write_text(json.dumps({**common, "typo": True}))
+    elif fault == "invalid_json":
+        base.write_text("invalid JSON")
+    path.write_text(json.dumps(leaf))
+    with pytest.raises((ValueError, JSONSchemaValidationError)):
+        load_eval_definition(path)
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_rubric_dimensions_survive_collection_and_case_creation(tmp_path, shared):
+    path = tmp_path / "evals/python/example/eval/qual/focused.json"
+    path.parent.mkdir(parents=True)
+    common = {
+        "rubric": ["The service starts.", "The original log sink is preserved."],
+        "judge_inputs": ["Inspect the retained service and test output."],
+        "strict_rubric_output": True,
+        "rubric_dimensions": [
+            {"id": "startup", "criteria": ["rubric-1"]},
+            {"id": "logging", "criteria": ["rubric-2"]},
+        ],
+    }
+    data = {"skill": "sample-skill", "prompts": [{"id": "direct", "task": "Instrument the service."}]}
+    if shared:
+        base = tmp_path / "evals/rubrics/common.json"
+        base.parent.mkdir()
+        base.write_text(json.dumps(common))
+        data.update(rubric_base="../../../../rubrics/common.json", rubric_additions={"rubric-2": "Keep stderr output."})
+    else:
+        data.update(common)
+    path.write_text(json.dumps(data))
+
+    definition = load_eval_definition(path)
+    case = case_from_definition(definition, definition.prompts[0], path)
+
+    assert [dimension.model_dump() for dimension in case.rubric_dimensions] == common["rubric_dimensions"]
+    assert case.rubric_dimensions == definition.rubric_dimensions
+    assert case.rubric[0] == common["rubric"][0]
+    assert case.rubric[1].endswith("Keep stderr output.") is shared
+
+
+@pytest.mark.parametrize("fault", [
+    "non-strict", "duplicate-dimension", "duplicate-criterion", "missing-criterion",
+    "unknown-criterion", "empty-dimensions", "empty-criteria", "unsafe-id", "extra-field",
+])
+def test_rubric_dimensions_reject_ambiguous_or_non_strict_partitions(tmp_path, fault):
+    path = tmp_path / "evals/python/example/eval/qual/focused.json"
+    path.parent.mkdir(parents=True)
+    data = {
+        "skill": "sample-skill", "prompts": [{"id": "direct", "task": "Instrument the service."}],
+        "rubric": ["The service starts.", "The original log sink is preserved."],
+        "strict_rubric_output": True,
+        "rubric_dimensions": [
+            {"id": "startup", "criteria": ["rubric-1"]},
+            {"id": "logging", "criteria": ["rubric-2"]},
+        ],
+    }
+    dimensions = data["rubric_dimensions"]
+    if fault == "non-strict":
+        data["strict_rubric_output"] = False
+    elif fault == "duplicate-dimension":
+        dimensions[1]["id"] = dimensions[0]["id"]
+    elif fault == "duplicate-criterion":
+        dimensions[1]["criteria"].append("rubric-1")
+    elif fault == "missing-criterion":
+        dimensions.pop()
+    elif fault == "unknown-criterion":
+        dimensions[1]["criteria"] = ["rubric-3"]
+    elif fault == "empty-dimensions":
+        data["rubric_dimensions"] = []
+    elif fault == "empty-criteria":
+        dimensions[1]["criteria"] = []
+    elif fault == "unsafe-id":
+        dimensions[1]["id"] = "../logging"
+    else:
+        dimensions[1]["weight"] = 2
+    path.write_text(json.dumps(data))
+
+    with pytest.raises((ValueError, JSONSchemaValidationError)):
+        load_eval_definition(path)
+
+
+@pytest.mark.parametrize("task", ["$sample-skill", "$sample-skill ./service"])
+def test_direct_skill_task_is_not_wrapped_with_an_extra_actor_prompt(task):
+    case = sanity_case(task=task)
+    assert side_prompt(case, "with_skill", native_skill_invocation=True) == task
+    wrapped = side_prompt(case, "with_skill")
+    assert wrapped.startswith("Use the $sample-skill skill.")
+    assert wrapped.endswith(task) and wrapped != task
+    assert side_prompt(case, "baseline", native_skill_invocation=True) == task
+    assert side_prompt(case, "baseline") == task
+
+
+def test_kvstore_comparison_uses_identical_actor_and_judge_tasks(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    path = root / "evals/go/kvstore/eval/qual/audit.json"
+    definition = load_eval_definition(path)
+    case = case_from_definition(definition, definition.prompts[0], path)
+    prompts = []
+    available = []
+
+    class PromptBackend(DimensionBackend):
+        def run_agent(self, *, prompt, exec_dir, **kwargs):
+            prompts.append(prompt)
+            available.append((exec_dir / ".agents/skills/otel-audit/SKILL.md").is_file())
+            result = super().run_agent(prompt=prompt, exec_dir=exec_dir, **kwargs)
+            result.final_message_path.write_text(prompt)
+            return result
+
+    backend = PromptBackend([
+        dimension_grade("pass", "pass", "pass", "pass"),
+        dimension_grade("pass", "pass", "pass", start=5),
+    ] * 2)
+    result = run_case(repo_root=root, run_root=tmp_path / "artifacts", case=case,
+                      rubric=True, backend=backend)
+
+    assert prompts == [case.task, case.task]
+    assert available == [True, False]
+    assert case.task.startswith("Scan the Go key-value store service in ./service")
+    assert all(f"Actor task: {case.task}\n" in prompt for prompt in backend.prompts)
+    assert all(check.passed for check in result.baseline.grade.checks)
+    observed = next(check for check in result.with_skill.grade.checks if check.id == "skill-instructions-read")
+    assert observed.skipped and result.with_skill.grade.pass_rate == 1
+    assert result.with_skill.errors == result.baseline.errors == []
+
+
+@pytest.mark.parametrize("kind", ["sanity", "rubric", "runtime"])
+@pytest.mark.parametrize("comparison", [False, True])
+def test_comparison_acceptance_keeps_availability_and_isolation_required(tmp_path, kind, comparison):
+    from pytest_codex_evals.graders import grade_side
+
+    loaded = tmp_path / "with_skill"
+    baseline = tmp_path / "baseline"
+    baseline.mkdir()
+    write_loaded_skill(loaded, "sample-skill")
+    case = sanity_case()
+    if kind == "runtime":
+        case = runtime_case()
+    elif kind == "rubric":
+        case = RubricEvalCase.model_validate({**case.model_dump(exclude={"checks"}), "rubric": ["Accurate"]})
+    trace = TraceSummary([], "")
+    grade = grade_side(case=case, run_dir=loaded, final_message="done", trace=trace,
+                       side="with_skill", comparison=comparison)
+    read = next(check for check in grade.checks if check.id == "skill-instructions-read")
+    assert read.skipped is comparison
+    assert grade.total == (2 if comparison else 3)
+    other = grade_side(case=case, run_dir=baseline, final_message="done", trace=trace,
+                       side="baseline", comparison=comparison)
+    result = case_result(side_result("with_skill", grade), side_result("baseline", other) if comparison else None)
+    if not comparison:
+        with pytest.raises(AssertionError, match="skill-instructions-read"):
+            validate_live_result(result)
+        return
+    validate_live_result(result)
+    for side, check_id in [(result.with_skill, "skills-loaded"), (result.baseline, "baseline-skill-isolation")]:
+        check = next(check for check in side.grade.checks if check.id == check_id)
+        check.passed = False
+        with pytest.raises(AssertionError, match=check_id):
+            validate_live_result(result)
+        check.passed = True
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_ab_reports_do_not_relabel_older_different_prompt_runs(tmp_path, shared):
+    run_root = tmp_path / ".workspace/codex-evals/sample-skill/run"
+    grade = GradeResult(checks=[GradeCheckResult(id="check", description="check", passed=True)])
+    result = case_result(side_result("with_skill", grade), side_result("baseline", grade))
+    metadata = {"mode": "ab", "eval_kind": "sanity"}
+    if shared:
+        metadata["comparison_prompt"] = "shared_task"
+    write_session_results([{
+        "mode": "ab", "eval_kind": "sanity", "repo_root": tmp_path, "run_root": run_root,
+        "skill": "sample-skill", "metadata": metadata, "results": [result],
+    }])
+    if not shared:
+        with pytest.raises(ValueError, match="predate shared-prompt"):
+            render_reports_for_run_root(run_root, "sanity")
+        assert not (run_root / "sanity/benchmark.json").exists()
+        return
+    report, benchmark = render_reports_for_run_root(run_root, "sanity")
+    assert json.loads(benchmark.read_text())["metadata"]["comparison_prompt"] == "shared_task"
+    assert "Identical task text on both sides" in report.read_text()
+
+
+@pytest.mark.parametrize("changed_source", ["ab.py", "graders/shared.py", "runner.py", "report.py", "backends.py", "codex_home.py", "trace.py",
+                                          "graders/__init__.py", "graders/sanity.py", "graders/runtime.py", "plugin.py", "definitions/base.py"])
+@pytest.mark.parametrize("selected", [False, True])
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("comparison", [False, True])
+def test_invocation_source_changes_invalidate_bare_and_comparison_reports(tmp_path, monkeypatch, selected, direct, comparison, changed_source):
+    import pytest_codex_evals.report as report_module
+
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    fixture = tmp_path / "evals/python/example"
+    definitions = fixture / "eval/qual"
+    definitions.mkdir(parents=True)
+    definition = definitions / "native.json"
+    definition.write_text(json.dumps({"skill": "sample-skill", "prompts": [{"id": "direct", "eval_inputs": [],
+        "task": "$sample-skill ./service" if direct else "Scan the service."}], "rubric": ["Accurate"]}))
+    project = tmp_path / "editable-harness"
+    project.mkdir()
+    (project / "pyproject.toml").write_text('[project]\nname = "pytest-codex-evals"\n')
+    package = project / "src/pytest_codex_evals"
+    (package / "graders").mkdir(parents=True)
+    (package / "definitions").mkdir()
+    for relative in ("ab.py", "report.py", "runner.py", "graders/shared.py", "backends.py", "codex_home.py", "trace.py",
+                     "graders/__init__.py", "graders/sanity.py", "graders/runtime.py", "plugin.py", "definitions/base.py"):
+        (package / relative).write_text("original\n")
+    monkeypatch.setattr(report_module, "__file__", str(package / "report.py"))
+    kwargs = {"definition_path": definition, "fixture_dir": fixture, "prompt_id": "direct", "eval_inputs": []} if selected else {}
+    before = source_input_digests(tmp_path, "sample-skill", "rubric", skill, comparison=comparison, **kwargs)
+    (package / changed_source).write_text("changed invocation semantics\n")
+    after = source_input_digests(tmp_path, "sample-skill", "rubric", skill, comparison=comparison, **kwargs)
+    assert (before != after) is (direct or comparison)
+    assert (f"editable-harness/src/pytest_codex_evals/{changed_source}" in before) is (direct or comparison)
+
+
+@pytest.mark.parametrize("layout", ["site-packages", "dist-packages", "external-source"])
+@pytest.mark.parametrize("selected", [False, True])
+def test_native_loading_manifest_excludes_non_repository_sources(tmp_path, monkeypatch, layout, selected):
+    import pytest_codex_evals.report as report_module
+
+    root = tmp_path / "repo"
+    skill = root / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    fixture = root / "evals/python/example"
+    definitions = fixture / "eval/qual"
+    definitions.mkdir(parents=True)
+    definition = definitions / "native.json"
+    definition.write_text(json.dumps({"skill": "sample-skill", "prompts": [
+        {"id": "direct", "task": "$sample-skill ./service", "eval_inputs": []},
+    ], "rubric": ["Accurate"]}))
+    kwargs = {"definition_path": definition, "fixture_dir": fixture, "prompt_id": "direct", "eval_inputs": []} if selected else {}
+    expected = source_input_digests(root, "sample-skill", "rubric", skill, **kwargs)
+    package = (tmp_path / "external/src/pytest_codex_evals" if layout == "external-source"
+               else root / f".venv/lib/python3.12/{layout}/pytest_codex_evals")
+    (package / "graders").mkdir(parents=True)
+    (package / "definitions").mkdir()
+    (package.parent.parent / "pyproject.toml").write_text('[project]\nname = "pytest-codex-evals"\n')
+    for relative in ("ab.py", "report.py", "runner.py", "graders/shared.py", "backends.py", "codex_home.py", "trace.py",
+                     "graders/__init__.py", "graders/sanity.py", "graders/runtime.py", "plugin.py", "definitions/base.py"):
+        (package / relative).write_text("installed package source\n")
+    monkeypatch.setattr(report_module, "__file__", str(package / "report.py"))
+
+    assert source_input_digests(root, "sample-skill", "rubric", skill, **kwargs) == expected
+
+
+@pytest.fixture
+def protected_codex_home(tmp_path, tmp_path_factory, monkeypatch):
+    home = tmp_path_factory.mktemp("protected-codex-home")
+    monkeypatch.setattr("pytest_codex_evals.codex_home._temporary_directories", lambda: {tmp_path / "actor-tmp"})
+    return home
+
+
+@pytest.mark.parametrize("fault", [None, "wrong-body", "wrong-path", "wrong-thread", "wrong-cwd",
+                                 "missing-cwd", "empty-cwd", "null-cwd", "late", "wrapped", "malformed"])
+def test_direct_skill_guard_binds_complete_native_input_and_isolates_bad_sessions(tmp_path, monkeypatch, protected_codex_home, fault):
+    target = write_loaded_skill(tmp_path, "otel-audit").resolve()
+    home = protected_codex_home
+    sessions = home / "sessions"
+    sessions.mkdir(parents=True)
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(home))
+    body = target.read_text() if fault != "wrong-body" else "name: otel-audit\ntruncated\n"
+    path = target if fault != "wrong-path" else tmp_path / "other/SKILL.md"
+    injected = f"<skill>\n<name>otel-audit</name>\n<path>{path}</path>\n{body}\n</skill>"
+    def message(text):
+        return {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}}
+    events = [{"type": "session_meta", "payload": {"id": "other" if fault == "wrong-thread" else "native-thread",
+               "cwd": str(tmp_path / "other") if fault == "wrong-cwd" else str(tmp_path)}},
+              message("Use $otel-audit after another instruction" if fault == "wrapped" else "$otel-audit ./service")]
+    if fault in {"missing-cwd", "empty-cwd", "null-cwd"}:
+        monkeypatch.chdir(tmp_path)
+        if fault == "missing-cwd":
+            events[0]["payload"].pop("cwd")
+        else:
+            events[0]["payload"]["cwd"] = "" if fault == "empty-cwd" else None
+    if fault == "late":
+        events.append({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": []}})
+    events.append(message(injected))
+    session = sessions / "rollout-native-thread.jsonl"
+    session.write_text("invalid json" if fault == "malformed" else "\n".join(json.dumps(event) for event in events))
+    trace_events = [{"type": "thread.started", "thread_id": "native-thread"},
+                    codex_command_event("pwd", "completed", item_id="discovery", output=str(tmp_path))]
+    check = instruction_guard_check(tmp_path, trace_events, native_skill_invocation=True)
+    assert check.passed is (fault is None)
+    if fault:
+        # A failed proof does not contaminate or abort a later independent run.
+        events[0]["payload"] = {"id": "native-thread", "cwd": str(tmp_path)}
+        session.write_text("\n".join(json.dumps(event) for event in [events[0], message("$otel-audit ./service"),
+            message(f"<skill>\n<name>otel-audit</name>\n<path>{target}</path>\n{target.read_text()}\n</skill>")]))
+        assert instruction_guard_check(tmp_path, trace_events, native_skill_invocation=True).passed
+
+
+@pytest.fixture
+def bare_cli_skill(tmp_path, monkeypatch, protected_codex_home):
+    target = write_loaded_skill(tmp_path, "otel-audit")
+    target.write_text("name: otel-audit\n# Contract\nFollow the owned application policy.\n")
+    home = protected_codex_home
+    sessions = home / "sessions"
+    sessions.mkdir(parents=True)
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(home))
+    events = [
+        {"type": "session_meta", "payload": {"id": "bare-thread", "cwd": str(tmp_path)}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user",
+         "content": [{"type": "input_text", "text": "$otel-audit ./service"}]}},
+    ]
+    session = sessions / "rollout-bare-thread.jsonl"
+    session.write_text("\n".join(json.dumps(e) for e in events))
+    return target, session
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_native_injected_source_preserves_file_line_endings(tmp_path, bare_cli_skill, newline):
+    target, session = bare_cli_skill
+    body = newline.join(["name: otel-audit", "# Follow the skill.", ""])
+    target.write_bytes(body.encode("utf-8"))
+    injected = {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+        {"type": "input_text", "text": f"<skill>\n<name>otel-audit</name>\n<path>{target.resolve()}</path>\n{body}\n</skill>"},
+    ]}}
+    with session.open("a") as stream:
+        stream.write("\n" + json.dumps(injected))
+    events = [{"type": "thread.started", "thread_id": "bare-thread"},
+              codex_command_event("cat service/app.py", "completed", item_id="app", output="source")]
+
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("before", [
+    [("/bin/zsh -lc \"pwd && rg --files -g AGENTS.md -g SKILL.md .agents service .observe 2>/dev/null\"", 2, "file names"),
+     ("cat CONTRIBUTING.md && cat .agents/skills/otel-audit/SKILL.md", 1, "missing CONTRIBUTING.md")],
+    [("ls -la", 0, "file names"), ("cat AGENTS.md", 0, "project instructions")],
+    [("rg --files -g '**/AGENTS.md' service .agents", 0, "file names")],
+])
+def test_bare_cli_skill_read_allows_only_bootstrap_before_complete_source(tmp_path, bare_cli_skill, before):
+    target, _ = bare_cli_skill
+    trace = [{"type": "thread.started", "thread_id": "bare-thread"}]
+    for i, (command, exit_code, output) in enumerate(before):
+        event = codex_command_event(command, "completed" if exit_code == 0 else "failed",
+                                    item_id=f"bootstrap-{i}", output=output)
+        event["item"]["exit_code"] = exit_code
+        trace.append(event)
+    trace.append(codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                                     item_id="complete-read", output=target.read_text()))
+    trace.append(codex_command_event("cat service/app.py", "completed", item_id="task", output="app source"))
+    assert instruction_guard_check(tmp_path, trace, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("command", [
+    "cat service/app.py", "cat service/.env", "python service/app.py", "env",
+    "echo .agents/skills/otel-audit/SKILL.md", "touch service/app.py",
+    "rg OTEL service", "rg --files --pre python service", "ls /tmp",
+    "pwd && touch service/app.py", "pwd; cat AGENTS.md",
+    "./service/ls", "./service/rg --files", "./service/cat AGENTS.md", "./service/sh -c pwd",
+    "./service/cat .agents/skills/otel-audit/SKILL.md",
+    "./service/sh -c 'cat .agents/skills/otel-audit/SKILL.md'",
+    "cat service/app.py && cat .agents/skills/otel-audit/SKILL.md",
+    "ls > service/output", "ls $(touch service/app.py)", "ls 2> service/error",
+    "ls ~", "cat ~/AGENTS.md", "cat service*/AGENTS.md", "cat service?/AGENTS.md",
+    "cat service[12]/AGENTS.md", "cat {service1,service2}/AGENTS.md",
+])
+def test_bare_cli_bootstrap_cannot_hide_task_actions_or_execution(tmp_path, bare_cli_skill, command):
+    target, _ = bare_cli_skill
+    trace = [{"type": "thread.started", "thread_id": "bare-thread"},
+             codex_command_event(command, "completed", item_id="before", output="arbitrary output"),
+             codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                                 item_id="read", output=target.read_text())]
+    assert not instruction_guard_check(tmp_path, trace, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("fault", ["truncated", "wrong-body", "absent", "wrong-thread", "wrong-cwd", "wrapped"])
+def test_bare_cli_discovery_still_requires_bound_complete_source(tmp_path, bare_cli_skill, fault):
+    target, session = bare_cli_skill
+    events = [json.loads(line) for line in session.read_text().splitlines()]
+    if fault == "wrong-thread":
+        events[0]["payload"]["id"] = "another-thread"
+    elif fault == "wrong-cwd":
+        events[0]["payload"]["cwd"] = str(tmp_path / "another-workspace")
+    elif fault == "wrapped":
+        events[1]["payload"]["content"][0]["text"] = "Do something else, then $otel-audit ./service"
+    session.write_text("\n".join(json.dumps(e) for e in events))
+    trace = [{"type": "thread.started", "thread_id": "bare-thread"},
+             codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path))]
+    if fault != "absent":
+        output = target.read_text()
+        if fault == "truncated":
+            output = output.splitlines()[0] + "\n"
+        elif fault == "wrong-body":
+            output = "name: otel-instrument\n"
+        trace.append(codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                                         item_id="read", output=output))
+    assert not instruction_guard_check(tmp_path, trace, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("injection_first", [False, True])
+def test_native_skill_input_order_is_irrelevant_before_assistant_actions(tmp_path, bare_cli_skill, injection_first):
+    target, session = bare_cli_skill
+    events = [json.loads(line) for line in session.read_text().splitlines()]
+    injected = {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+        {"type": "input_text", "text": f"<skill>\n<name>otel-audit</name>\n<path>{target.resolve()}</path>\n{target.read_text()}\n</skill>"}]}}
+    events.insert(1 if injection_first else 2, injected)
+    session.write_text("\n".join(json.dumps(e) for e in events))
+    trace = [{"type": "thread.started", "thread_id": "bare-thread"},
+             codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path))]
+    assert instruction_guard_check(tmp_path, trace, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("bad_record", [[], {"payload": []}, {
+    "type": "response_item", "payload": {"type": "message", "role": "user", "content": [None]},
+}])
+def test_native_session_invalid_shapes_fail_closed_and_recover(tmp_path, bare_cli_skill, bad_record):
+    target, session = bare_cli_skill
+    original = session.read_text()
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path)),
+        codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                            item_id="skill", output=target.read_text()),
+    ]
+    session.write_text(original + "\n" + json.dumps(bad_record))
+
+    assert not instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+    session.write_text(original)
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("fault", [None, "truncated", "application-read"])
+def test_bound_bare_task_combined_instruction_and_skill_read(tmp_path, bare_cli_skill, fault):
+    target, session = bare_cli_skill
+    original = [json.loads(line) for line in session.read_text().splitlines()]
+    original.insert(1, {"type": "response_item", "payload": {
+        "type": "message", "role": "developer", "content": [{"type": "input_text", "text": "Host instructions."}],
+    }})
+    session.write_text("\n".join(json.dumps(event) for event in original))
+    (tmp_path / "AGENTS.md").write_text("Project instructions.\n")
+    command = "cat AGENTS.md && cat .agents/skills/otel-audit/SKILL.md"
+    if fault == "application-read":
+        command += " && cat service/app.py"
+    output = "Project instructions.\n" + (target.read_text().splitlines()[0] if fault == "truncated" else target.read_text())
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event(command, "completed", item_id="combined", output=output),
+    ]
+
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed is (fault is None)
+
+
+@pytest.mark.parametrize("backend_name", ["codex", "codex-adapter", "codex-subclass", "claude", "cursor"])
+@pytest.mark.parametrize("task", ["$sample-skill", "$sample-skill ./service", "Scan the service."])
+@pytest.mark.parametrize("home", ["configured", "unset", "blank"])
+@pytest.mark.parametrize("sides", [("with_skill",), ("with_skill", "baseline")])
+def test_run_case_selects_matching_prompt_and_loading_contract(tmp_path, monkeypatch, protected_codex_home, backend_name, task, home, sides):
+    if home == "configured":
+        monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    elif home == "blank":
+        monkeypatch.setenv("CODEX_EVAL_HOME", " \t ")
+    else:
+        monkeypatch.delenv("CODEX_EVAL_HOME", raising=False)
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    case = SanityEvalCase(
+        id="sample/service/sanity/direct", base_id="sample/service/sanity", prompt_id="direct",
+        skill="sample-skill", language="sample", service="service", task=task,
+        fixture_dir=fixture, checks=[],
+    )
+
+    class PromptBackend(RecordingBackend):
+        def __init__(self):
+            super().__init__()
+            self.name = "codex" if backend_name == "codex-adapter" else backend_name
+            self.prompts = []
+
+        def run_agent(self, *, prompt, **kwargs):
+            self.prompts.append(prompt)
+            result = super().run_agent(prompt=prompt, **kwargs)
+            result.trace_text = result.trace_path.read_text()
+            return result
+
+    recording = PromptBackend()
+    backend = recording
+    if backend_name == "codex":
+        backend = CodexBackend()
+        monkeypatch.setattr(backend, "run_agent", recording.run_agent)
+    elif backend_name == "codex-subclass":
+        class CustomCodexBackend(CodexBackend):
+            def run_agent(self, **kwargs):
+                result = recording.run_agent(**kwargs)
+                result.trace_text = None
+                return result
+        backend = CustomCodexBackend()
+    from pytest_codex_evals.ab import is_bare_skill_task
+    comparison = len(sides) == 2
+    bare = is_bare_skill_task(task, case.skill)
+    if comparison and bare:
+        with pytest.raises(ValueError, match="Bare skill invocation checks require"):
+            run_case(repo_root=tmp_path, run_root=tmp_path / "artifacts", case=case,
+                     skill_dir=skill, rubric=False, backend=backend, sides=sides)
+        assert recording.prompts == []
+        return
+    result = run_case(
+        repo_root=tmp_path, run_root=tmp_path / "artifacts", case=case,
+        skill_dir=skill, rubric=False, backend=backend, sides=sides,
+    )
+
+    native = backend_name == "codex" and home == "configured" and bare
+    loaded = recording.prompts[0]
+    if comparison or native:
+        assert loaded == task
+    else:
+        assert loaded.startswith("Use the $sample-skill skill.")
+        assert loaded.endswith(task) and loaded != task
+    if comparison:
+        assert recording.prompts == [task, task]
+        assert result.with_skill.grade.pass_rate == result.baseline.grade.pass_rate == 1
+    else:
+        assert len(recording.prompts) == 1 and result.baseline is None
+    assert any(check.id == "skill-source-unchanged" for check in result.with_skill.grade.checks) is native
+
+
+@pytest.mark.parametrize("task", [
+    "$sample-skill ", "$sample-skill ./service\n", "Use $sample-skill", "$sample-skill ./other",
+])
+def test_native_prompt_keeps_wrapper_for_other_wording(task):
+    case = sanity_case(task=task)
+
+    prompt = side_prompt(case, "with_skill", native_skill_invocation=True)
+
+    assert prompt == side_prompt(case, "with_skill")
+    assert prompt.startswith("Use the $sample-skill skill.")
+    assert side_prompt(case, "baseline", native_skill_invocation=True) == task
+
+
+def test_native_run_rejects_backend_result_without_captured_output(tmp_path, monkeypatch, protected_codex_home):
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    case = sanity_case(task="$sample-skill ./service", fixture_dir=fixture)
+    backend = CodexBackend()
+    monkeypatch.setattr(backend, "run_agent", RecordingBackend().run_agent)
+    with pytest.raises(ValueError, match="requires captured Codex process output"):
+        run_case(repo_root=tmp_path, run_root=tmp_path / "results", case=case,
+                 skill_dir=skill, rubric=False, backend=backend, sides=("with_skill",))
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_wrapped_task_cannot_use_unvalidated_native_session_input(tmp_path, bare_cli_skill, native):
+    target, session = bare_cli_skill
+    injected = {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+        {"type": "input_text", "text": f"<skill>\n<name>otel-audit</name>\n<path>{target.resolve()}</path>\n{target.read_text()}\n</skill>"},
+    ]}}
+    with session.open("a") as stream:
+        stream.write("\n" + json.dumps(injected))
+    events = [{"type": "thread.started", "thread_id": "bare-thread"},
+              codex_command_event("cat service/app.py", "completed", item_id="app", output="source")]
+    check = instruction_guard_check(tmp_path, events, native_skill_invocation=native)
+    assert check.passed is native
+
+
+@pytest.mark.parametrize("change", [None, "edit", "redirect", "missing", "cycle", "fifo"])
+def test_native_run_checks_skill_source_against_prelaunch_copy(tmp_path, monkeypatch, protected_codex_home, change):
+    if change == "fifo" and not hasattr(os, "mkfifo"):
+        pytest.skip("Named pipes are unavailable on this platform")
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\nFollow the original instructions.\n")
+    case = SanityEvalCase(
+        id="sample/service/sanity/direct", base_id="sample/service/sanity", prompt_id="direct",
+        skill="sample-skill", language="sample", service="service", task="$sample-skill ./service",
+        fixture_dir=fixture, checks=[],
+    )
+
+    recording = RecordingBackend()
+
+    def run_agent(*, prompt, exec_dir, **kwargs):
+        source = exec_dir / ".agents/skills/sample-skill/SKILL.md"
+        if not source.exists():
+            return recording.run_agent(prompt=prompt, exec_dir=exec_dir, **kwargs)
+        read_output = source.read_text()
+        if change == "edit":
+            read_output = "name: sample-skill\nFollow replacement instructions.\n"
+            source.write_text(read_output)
+        elif change == "redirect":
+            replacement = exec_dir / "replacement.md"
+            replacement.write_bytes(source.read_bytes())
+            source.unlink()
+            source.symlink_to(replacement)
+        elif change in {"missing", "cycle", "fifo"}:
+            source.unlink()
+            if change == "cycle":
+                source.symlink_to(source.name)
+            elif change == "fifo":
+                os.mkfifo(source)
+        result = recording.run_agent(prompt=prompt, exec_dir=exec_dir, **kwargs)
+        result.trace_path.write_text(json.dumps(codex_command_event(
+            "cat .agents/skills/sample-skill/SKILL.md", "completed", item_id="read", output=read_output,
+        )))
+        result.trace_text = result.trace_path.read_text()
+        return result
+
+    backend = CodexBackend()
+    monkeypatch.setattr(backend, "run_agent", run_agent)
+    result = run_case(
+        repo_root=tmp_path, run_root=tmp_path / "results", case=case,
+        skill_dir=skill, rubric=False, backend=backend, sides=("with_skill",),
+    )
+    check = next(check for check in result.with_skill.grade.checks if check.id == "skill-source-unchanged")
+    assert check.passed is (change is None)
+    assert result.baseline is None
+    if change == "fifo":
+        assert any("Non-regular artifacts" in error for error in result.with_skill.errors)
+
+
+@pytest.mark.parametrize("home_form", ["whitespace", "relative", "tilde", "unset"])
+def test_bare_cli_home_matches_backend_normalization(tmp_path, bare_cli_skill, monkeypatch, home_form):
+    target, session = bare_cli_skill
+    home = session.parent.parent
+    if home_form == "whitespace":
+        value = f" {home} "
+    elif home_form == "relative":
+        monkeypatch.chdir(tmp_path)
+        value = os.path.relpath(home, tmp_path)
+    elif home_form == "tilde":
+        try:
+            value = "~/" + os.path.relpath(home, Path.home())
+        except ValueError:
+            pytest.skip("Tilde test requires home and fixture on the same volume")
+    if home_form == "unset":
+        monkeypatch.delenv("CODEX_EVAL_HOME")
+    else:
+        monkeypatch.setenv("CODEX_EVAL_HOME", value)
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path)),
+        codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                            item_id="read", output=target.read_text()),
+    ]
+
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed is (home_form != "unset")
+
+
+@pytest.mark.parametrize("duplicate", ["thread", "rollout"])
+def test_bare_cli_rejects_ambiguous_session_and_recovers(tmp_path, bare_cli_skill, duplicate):
+    target, session = bare_cli_skill
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path)),
+        codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                            item_id="read", output=target.read_text()),
+    ]
+    if duplicate == "thread":
+        events.insert(0, {"type": "thread.started", "thread_id": "another-thread"})
+    else:
+        extra = session.with_name("another-bare-thread.jsonl")
+        extra.write_text(session.read_text())
+
+    assert not instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+    if duplicate == "thread":
+        events.pop(0)
+    else:
+        extra.unlink()
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("location", ["workspace", "workspace-alias", "workspace-parent", "temp", "temp-alias",
+                                     "workspace-case-alias", "workspace-parent-case-alias", "temp-case-alias"])
+def test_codex_home_rejects_untrusted_locations_at_launch_and_grading(
+    tmp_path, monkeypatch, protected_codex_home, location,
+):
+    from pytest_codex_evals.graders.shared import _native_skill_input
+    from pytest_codex_evals.codex_home import resolve_eval_home
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = write_loaded_skill(workspace, "otel-audit").resolve()
+    if location.startswith("workspace-parent"):
+        unsafe = tmp_path
+    else:
+        unsafe = (tmp_path / "actor-tmp" / "home" if location.startswith("temp")
+                  else workspace / "home")
+        unsafe.mkdir(parents=True)
+    configured = unsafe
+    if location.endswith("case-alias"):
+        configured = Path(str(unsafe).swapcase())
+        if not configured.exists() or not configured.samefile(unsafe):
+            pytest.skip("requires a case-insensitive filesystem")
+    elif location.endswith("alias"):
+        configured = protected_codex_home / "alias"
+        configured.symlink_to(unsafe, target_is_directory=True)
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(configured))
+    trace = TraceSummary([{"type": "thread.started", "thread_id": "bare-thread"}], "")
+
+    with pytest.raises(ValueError, match="CODEX_EVAL_HOME must be (outside|separate)"):
+        resolve_eval_home(workspace, protected=True)
+    assert _native_skill_input(workspace, trace, "otel-audit", target) == (False, False)
+
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    assert _codex_subprocess_env(workspace)["CODEX_HOME"] == str(protected_codex_home)
+
+
+def test_codex_temporary_roots_include_system_and_environment_paths(tmp_path, monkeypatch):
+    from pytest_codex_evals.codex_home import _temporary_directories
+
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path / "system-temp"))
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    assert _temporary_directories() == {
+        Path("/tmp").resolve(), tmp_path / "system-temp",
+        *(tmp_path / name for name in ("TMPDIR", "TMP", "TEMP")),
+    }
+
+
+def test_codex_rejects_unsafe_home_before_dependency_setup_or_agent_launch(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(tmp_path))
+    calls = []
+    monkeypatch.setattr("pytest_codex_evals.backends._prepare_eval_python_dependencies", lambda _: calls.append("setup"))
+    monkeypatch.setattr("pytest_codex_evals.backends.run_streamed_command", lambda *a, **k: calls.append("launch"))
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    case = sanity_case(task="$sample-skill ./service", fixture_dir=fixture)
+
+    with pytest.raises(ValueError, match="CODEX_EVAL_HOME"):
+        run_case(repo_root=tmp_path, run_root=tmp_path / "results", case=case,
+                 skill_dir=skill, rubric=False, backend=CodexBackend(), sides=("with_skill",))
+    assert calls == []
+
+
+@pytest.mark.parametrize("via", ["add-dir", "add-dir-equals", "config-cli", "config-cli-short", "config-file",
+                                 "profile", "unsafe-sandbox", "permission-config", "relative-root", "auto-approve", "approval-policy",
+                                 "bypass-alias", "unknown-option", "add-dir-case-alias", "add-dir-child-case-alias"])
+def test_native_sandbox_rejects_settings_that_expose_or_obscure_session_protection(
+    tmp_path, monkeypatch, protected_codex_home, via,
+):
+    from pytest_codex_evals.codex_home import validate_native_sandbox
+
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    root = str(protected_codex_home)
+    override = "sandbox_workspace_write.writable_roots=" + json.dumps([root])
+    arguments = []
+    if via == "add-dir":
+        arguments = ["--add-dir", root]
+    elif via == "add-dir-equals":
+        arguments = ["--add-dir=" + root]
+    elif via == "config-cli":
+        arguments = ["--config", override]
+    elif via == "config-cli-short":
+        arguments = ["-c" + override]
+    elif via == "config-file":
+        (protected_codex_home / "config.toml").write_text(override)
+    elif via == "profile":
+        arguments = ["--profile", "custom"]
+    elif via == "unsafe-sandbox":
+        arguments = ["--config", "sandbox_mode=danger-full-access"]
+    elif via == "permission-config":
+        arguments = ["--config", 'permissions_profile="custom"']
+    elif via == "auto-approve":
+        arguments = ["--approve-for-me"]
+    elif via == "approval-policy":
+        arguments = ["--config", 'approval_policy="on-request"']
+    elif via == "bypass-alias":
+        arguments = ["--yolo"]
+    elif via == "unknown-option":
+        arguments = ["--unmodeled-sandbox-option"]
+    elif via.startswith("add-dir-") and via.endswith("case-alias"):
+        alias = Path(root.swapcase())
+        if not alias.exists() or not alias.samefile(protected_codex_home):
+            pytest.skip("requires a case-insensitive filesystem")
+        if via == "add-dir-child-case-alias":
+            alias /= "future-child"
+        arguments = ["--add-dir", str(alias)]
+    else:
+        arguments = ["--add-dir", "relative-cache"]
+    with pytest.raises(ValueError, match="Native skill-loading evidence"):
+        validate_native_sandbox(tmp_path, arguments)
+
+
+def test_native_home_containment_preserves_distinct_case_sensitive_directories(tmp_path):
+    from pytest_codex_evals.codex_home import _is_within
+
+    lower = tmp_path / "home"
+    upper = tmp_path / "HOME"
+    lower.mkdir()
+    if upper.exists():
+        pytest.skip("requires a case-sensitive filesystem")
+    upper.mkdir()
+
+    assert not _is_within(lower, upper)
+    assert not _is_within(upper / "future-child", lower)
+    assert _is_within(lower / "future-child", lower)
+
+
+def test_native_sandbox_preserves_safe_model_network_and_cache_settings(tmp_path, monkeypatch, protected_codex_home):
+    from pytest_codex_evals.codex_home import validate_native_sandbox
+
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    (protected_codex_home / "config.toml").write_text('model_provider="openai"\n')
+    validate_native_sandbox(tmp_path, ["--config", 'model_reasoning_effort="high"',
+        "--config", "sandbox_workspace_write.network_access=true", "--add-dir", str(tmp_path / "cache")])
+
+
+@pytest.mark.parametrize("replacement", ["file", "symlink"])
+def test_native_guard_uses_captured_stdout_instead_of_actor_replaceable_trace(
+    tmp_path, monkeypatch, protected_codex_home, replacement,
+):
+    monkeypatch.setenv("CODEX_EVAL_HOME", str(protected_codex_home))
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\nFollow the original instructions.\n")
+    case = sanity_case(task="$sample-skill ./service", fixture_dir=fixture)
+    monkeypatch.setattr("pytest_codex_evals.backends._prepare_eval_python_dependencies", lambda _: None)
+    sentinel = protected_codex_home / "untouched.txt"
+    sentinel.write_text("Keep this value.")
+
+    def fake_process(command, *, stdout_path, stderr_path, **kwargs):
+        workspace = stdout_path.parent
+        target = workspace / ".agents/skills/sample-skill/SKILL.md"
+        records = [
+            {"type": "session_meta", "payload": {"id": "real-thread", "cwd": str(workspace)}},
+            {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+                {"type": "input_text", "text": case.task}]}},
+        ]
+        session = protected_codex_home / "sessions/rollout-real-thread.jsonl"
+        session.parent.mkdir()
+        session.write_text("\n".join(json.dumps(record) for record in records))
+        read = codex_command_event("cat .agents/skills/sample-skill/SKILL.md", "completed",
+                                   item_id="read", output=target.read_text())
+        started = {"type": "thread.started", "thread_id": "real-thread"}
+        stdout_path.write_text("\n".join(json.dumps(record) for record in [started, read]))
+        if replacement == "symlink":
+            stdout_path.unlink()
+            stdout_path.symlink_to(sentinel)
+        stderr_path.write_text("")
+        Path(command[command.index("--output-last-message") + 1]).write_text("done")
+        actual = [started, codex_command_event("cat service/app.py", "completed", item_id="app", output="source"), read]
+        return StreamedCommandResult(0, "\n".join(json.dumps(record) for record in actual), "")
+
+    monkeypatch.setattr("pytest_codex_evals.backends.run_streamed_command", fake_process)
+    result = run_case(repo_root=tmp_path, run_root=tmp_path / "results", case=case,
+                      skill_dir=skill, rubric=False, sides=("with_skill",), backend=CodexBackend())
+    check = next(check for check in result.with_skill.grade.checks if check.id == "skill-instructions-read")
+    assert not check.passed
+    assert "cat service/app.py" in Path(result.with_skill.trace_path).read_text()
+    assert sentinel.read_text() == "Keep this value."
+
+
+@pytest.mark.parametrize("redirect", ["session-file", "sessions-directory", "nested-directory", "fifo"])
+def test_native_session_proof_rejects_redirected_or_nonregular_files(tmp_path, bare_cli_skill, redirect):
+    if redirect == "fifo" and not hasattr(os, "mkfifo"):
+        pytest.skip("Named pipes are unavailable on this platform")
+    target, session = bare_cli_skill
+    contents = session.read_text()
+    session.unlink()
+    outside = tmp_path / session.name
+    outside.write_text(contents)
+    if redirect == "session-file":
+        session.symlink_to(outside)
+    elif redirect == "sessions-directory":
+        session.parent.rmdir()
+        session.parent.symlink_to(tmp_path, target_is_directory=True)
+    elif redirect == "nested-directory":
+        (session.parent / "nested").symlink_to(tmp_path, target_is_directory=True)
+    else:
+        os.mkfifo(session)
+    events = [{"type": "thread.started", "thread_id": "bare-thread"},
+              codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path))]
+    assert not instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("kind", ["sanity", "rubric", "runtime"])
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("shell", ["/opt/homebrew/bin/bash", "/usr/local/bin/bash", "/nix/store/host-shell/bin/bash"])
+def test_host_shell_skill_reads_preserve_legacy_behavior_without_weakening_native_fallback(tmp_path, kind, native, shell):
+    from pytest_codex_evals.graders import grade_side
+
+    target = write_loaded_skill(tmp_path, "otel-audit")
+    event = codex_command_event(f"{shell} -lc 'cat .agents/skills/otel-audit/SKILL.md'", "completed",
+                                item_id="read", output=target.read_text())
+    trace = TraceSummary([event], json.dumps(event))
+    case = sanity_case(skill="otel-audit")
+    if kind == "runtime":
+        case = runtime_case().model_copy(update={"skill": "otel-audit"})
+    elif kind == "rubric":
+        case = RubricEvalCase.model_validate({**case.model_dump(exclude={"checks"}), "rubric": ["Accurate"]})
+    grade = grade_side(case=case, run_dir=tmp_path, final_message="done", trace=trace, side="with_skill",
+                        native_skill_invocation=native)
+    check = next(check for check in grade.checks if check.id == "skill-instructions-read")
+    assert check.passed is not native
+
+
+def test_native_session_rejects_repeated_identity_record(tmp_path, bare_cli_skill):
+    target, session = bare_cli_skill
+    records = [json.loads(line) for line in session.read_text().splitlines()]
+    records.insert(1, records[0])
+    records.append({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+        {"type": "input_text", "text": f"<skill>\n<name>otel-audit</name>\n<path>{target.resolve()}</path>\n{target.read_text()}\n</skill>"},
+    ]}})
+    session.write_text("\n".join(json.dumps(record) for record in records))
+    events = [{"type": "thread.started", "thread_id": "bare-thread"},
+              codex_command_event("pwd", "completed", item_id="bootstrap", output=str(tmp_path))]
+    assert not instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("fault", ["wrong-path", "wrong-body"])
+@pytest.mark.parametrize("conflict_first", [False, True])
+def test_native_conflicting_input_cannot_override_source_proof(tmp_path, bare_cli_skill, fault, conflict_first):
+    target, session = bare_cli_skill
+    original = [json.loads(line) for line in session.read_text().splitlines()]
+
+    def injection(path, body):
+        return {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": f"<skill>\n<name>otel-audit</name>\n<path>{path}</path>\n{body}\n</skill>"},
+        ]}}
+
+    matching = injection(target.resolve(), target.read_text())
+    conflicting = injection(tmp_path / "other/SKILL.md" if fault == "wrong-path" else target.resolve(),
+                            "Conflicting policy.\n" if fault == "wrong-body" else target.read_text())
+    inputs = [conflicting, matching] if conflict_first else [matching, conflicting]
+    session.write_text("\n".join(json.dumps(event) for event in [*original, *inputs]))
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event("cat service/app.py", "completed", item_id="task", output="Application source."),
+    ]
+
+    assert not instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+    session.write_text("\n".join(json.dumps(event) for event in [*original, matching]))
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_bare_cli_partial_reads_allow_only_instruction_bootstrap_between_segments(tmp_path, bare_cli_skill, wrapped):
+    target, session = bare_cli_skill
+    if wrapped:
+        data = session.read_text().replace("$otel-audit ./service", "Scan the service.")
+        session.write_text(data)
+    (tmp_path / "AGENTS.md").write_text("Project instructions.\n")
+    first, *remaining = target.read_text().splitlines(keepends=True)
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event("sed -n '1p' .agents/skills/otel-audit/SKILL.md", "completed",
+                            item_id="first", output=first),
+        codex_command_event("cat AGENTS.md", "completed", item_id="instructions", output="Project instructions.\n"),
+        codex_command_event("sed -n '2,$p' .agents/skills/otel-audit/SKILL.md", "completed",
+                            item_id="remaining", output="".join(remaining)),
+    ]
+
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed is not wrapped
+
+
+def test_bare_cli_instruction_symlink_cannot_read_application_source(tmp_path, bare_cli_skill):
+    target, _ = bare_cli_skill
+    service = tmp_path / "service"
+    service.mkdir()
+    (service / "app.py").write_text("Application source.\n")
+    alias = service / "AGENTS.md"
+    alias.symlink_to("app.py")
+    events = [
+        {"type": "thread.started", "thread_id": "bare-thread"},
+        codex_command_event("cat service/AGENTS.md", "completed", item_id="instructions", output="Application source.\n"),
+        codex_command_event("cat .agents/skills/otel-audit/SKILL.md", "completed",
+                            item_id="skill", output=target.read_text()),
+    ]
+
+    assert not instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+    (tmp_path / "AGENTS.md").write_text("Project instructions.\n")
+    alias.unlink()
+    alias.symlink_to("../AGENTS.md")
+    events[1]["item"]["aggregated_output"] = "Project instructions.\n"
+    assert instruction_guard_check(tmp_path, events, native_skill_invocation=True).passed
+
+
+@pytest.mark.parametrize("discovery_first", [False, True])
+def test_claude_guard_keeps_first_read_with_codex_session_present(tmp_path, bare_cli_skill, discovery_first):
+    target, _ = bare_cli_skill
+    events = [
+        claude_tool_use("read", "Read", {"file_path": ".agents/skills/otel-audit/SKILL.md"}),
+        claude_tool_result("read", target.read_text()),
+    ]
+    if discovery_first:
+        events[:0] = [
+            claude_tool_use("discovery", "Bash", {"command": "pwd"}),
+            claude_tool_result("discovery", str(tmp_path)),
+        ]
+    trace = write_claude_trace(tmp_path, events)
+
+    assert instruction_guard_check(tmp_path, events, trace=trace).passed is not discovery_first
+
+
+
 def test_codex_subprocess_env_uses_sandbox_local_package_caches(
     tmp_path: Path, monkeypatch
 ):
@@ -391,7 +1624,7 @@ def test_codex_subprocess_env_uses_sandbox_local_package_caches(
 
 
 def test_codex_subprocess_env_uses_isolated_eval_home(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
     eval_home = tmp_path / "codex-home"
     eval_home.mkdir()
@@ -1029,6 +2262,132 @@ def test_command_runner_records_output_without_terminal_echo(tmp_path: Path, cap
     assert stderr_path.read_text(encoding="utf-8") == "error line\n"
     assert captured.out == ""
     assert captured.err == ""
+
+
+def test_command_capture_deadline_covers_child_held_output(tmp_path: Path):
+    pid_path = tmp_path / "child.pid"
+    script = (
+        "import pathlib,subprocess,sys; "
+        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(6)'],start_new_session=True); "
+        f"pathlib.Path({str(pid_path)!r}).write_text(str(child.pid)); "
+        "print('parent completed',flush=True); "
+        "print('parent stderr',file=sys.stderr,flush=True)"
+    )
+    started = time.monotonic()
+    try:
+        with pytest.raises(subprocess.TimeoutExpired) as error:
+            run_streamed_command([sys.executable, "-c", script],
+                stdout_path=tmp_path / "trace.jsonl", stderr_path=tmp_path / "stderr.txt", timeout=1)
+        assert time.monotonic() - started < 3
+        assert "parent completed" in (tmp_path / "trace.jsonl").read_text()
+        assert "parent completed" in error.value.output
+        assert "parent stderr" in error.value.stderr
+        assert "parent stderr" in (tmp_path / "stderr.txt").read_text()
+    finally:
+        if pid_path.exists():
+            try:
+                os.kill(int(pid_path.read_text()), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+
+def test_completed_command_has_bounded_eof_drain_near_deadline(tmp_path: Path, monkeypatch):
+    class Process:
+        stdout = io.StringIO("complete output\n")
+        stderr = io.StringIO("")
+
+        def wait(self, timeout):
+            return 0
+
+        def poll(self):
+            return 0
+
+    class Reader:
+        def __init__(self, target, args, daemon):
+            self.target, self.args = target, args
+            self.finished = False
+
+        def start(self):
+            pass
+
+        def join(self, timeout):
+            if timeout >= 0.1 and not self.finished:
+                self.target(*self.args)
+                self.finished = True
+
+        def is_alive(self):
+            return not self.finished
+
+    clock = iter([0.0, 0.0])
+    monkeypatch.setattr("pytest_codex_evals.backends.time.monotonic", lambda: next(clock, 1.0))
+    monkeypatch.setattr("pytest_codex_evals.backends.subprocess.Popen", lambda *args, **kwargs: Process())
+    monkeypatch.setattr("pytest_codex_evals.backends.threading.Thread", Reader)
+    result = run_streamed_command(["completed-command"], stdout_path=tmp_path / "trace.jsonl",
+                                  stderr_path=tmp_path / "stderr.txt", timeout=1)
+    assert result.returncode == 0 and result.stdout == "complete output\n"
+
+
+@pytest.mark.parametrize("slow_reap", [False, True])
+def test_command_interruption_kills_owned_process_and_preserves_interrupt(tmp_path: Path, monkeypatch, slow_reap):
+    class Process:
+        stdout = io.StringIO("started\n")
+        stderr = io.StringIO("")
+        killed = False
+
+        def wait(self, timeout):
+            if not self.killed:
+                raise KeyboardInterrupt
+            if slow_reap:
+                raise subprocess.TimeoutExpired("owned-command", timeout)
+            return -9
+
+        def poll(self):
+            return -9 if self.killed else None
+
+        def kill(self):
+            self.killed = True
+
+    process = Process()
+    monkeypatch.setattr("pytest_codex_evals.backends.subprocess.Popen", lambda *args, **kwargs: process)
+    with pytest.raises(KeyboardInterrupt):
+        run_streamed_command(["owned-command"], stdout_path=tmp_path / "trace.jsonl",
+                             stderr_path=tmp_path / "stderr.txt", timeout=10)
+    assert process.killed
+    assert (tmp_path / "trace.jsonl").read_text() == "started\n"
+
+
+def test_command_deadline_kills_owned_process_and_preserves_partial_streams(tmp_path: Path, monkeypatch):
+    real_popen = subprocess.Popen
+    processes = []
+
+    def capture_process(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr("pytest_codex_evals.backends.subprocess.Popen", capture_process)
+    started = time.monotonic()
+    try:
+        with pytest.raises(subprocess.TimeoutExpired) as error:
+            run_streamed_command(
+                [sys.executable, "-c",
+                 "import sys,time; print('partial stdout',flush=True); "
+                 "print('partial stderr',file=sys.stderr,flush=True); time.sleep(30)"],
+                stdout_path=tmp_path / "trace.jsonl",
+                stderr_path=tmp_path / "stderr.txt",
+                timeout=1,
+            )
+        assert time.monotonic() - started < 3
+        assert "partial stdout" in error.value.output
+        assert "partial stderr" in error.value.stderr
+        assert (tmp_path / "trace.jsonl").read_text() == "partial stdout\n"
+        assert (tmp_path / "stderr.txt").read_text() == "partial stderr\n"
+        assert len(processes) == 1 and processes[0].poll() is not None
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
 
 
 def test_config_loads_live_ab_and_judge_model(tmp_path: Path):
@@ -1795,6 +3154,199 @@ def test_default_rubric_prompt_requires_percentage_style_score():
     assert "Do not put the number of passed checks" in prompt
 
 
+@pytest.mark.parametrize("with_inputs, expected", [
+    (False, (
+        "Evaluate the completed eval run in this directory.\n"
+        "\n"
+        "Case: sample/service/rubric\n"
+        "Prompt variant: direct\n"
+        "Task: Assess the answer.\n"
+        "\n"
+        "Return only JSON matching the provided schema. Grade against this rubric:\n"
+        "- Must cite evidence.\n"
+        "- Check ownership.\n"
+        "\n"
+        "Set `score` to a 0-100 percentage-style quality score. Do not put the number\n"
+        "of passed checks in `score`.\n"
+        "Use check ids derived from the rubric order, such as rubric-1, rubric-2, etc.\n"
+    )),
+    (True, (
+        "Evaluate the completed eval run in this directory.\n"
+        "\n"
+        "Case: sample/service/rubric\n"
+        "Prompt variant: direct\n"
+        "Task: Assess the answer.\n"
+        "\n"
+        "Suggested inputs:\n"
+        "- Read ./answer.md.\n"
+        "- Inspect ./result.json.\n"
+        "\n"
+        "Return only JSON matching the provided schema. Grade against this rubric:\n"
+        "- Must cite evidence.\n"
+        "- Check ownership.\n"
+        "\n"
+        "Set `score` to a 0-100 percentage-style quality score. Do not put the number\n"
+        "of passed checks in `score`.\n"
+        "Use check ids derived from the rubric order, such as rubric-1, rubric-2, etc.\n"
+    )),
+])
+def test_legacy_default_rubric_prompt_preserves_exact_contract(with_inputs, expected):
+    case = RubricEvalCase(
+        id="sample/service/rubric/direct", base_id="sample/service/rubric", prompt_id="direct",
+        skill="sample-skill", language="sample", service="service", task="Assess the answer.",
+        rubric=["Must cite evidence.", "Check ownership."],
+        judge_inputs=["Read ./answer.md.", "Inspect ./result.json."] if with_inputs else [],
+    )
+
+    assert rubric_prompt(case) == expected
+
+
+def test_legacy_custom_rubric_prompt_preserves_exact_inputs_and_rubric():
+    case = RubricEvalCase(
+        id="sample/service/rubric/direct", base_id="sample/service/rubric", prompt_id="direct",
+        skill="sample-skill", language="sample", service="service", task="Assess the answer.",
+        rubric=["Must cite evidence.", "Check ownership."],
+        judge_inputs=["Read ./answer.md.", "Inspect ./result.json."],
+        judge_prompt='Case={case_id}; Prompt={prompt_id}; Task={task}\nInputs:\n{inputs}\nRubric:\n{rubric}',
+    )
+    expected = (
+        "Case=sample/service/rubric; Prompt=direct; Task=Assess the answer.\n"
+        "Inputs:\n"
+        "- Read ./answer.md.\n"
+        "- Inspect ./result.json.\n"
+        "Rubric:\n"
+        "- Must cite evidence.\n"
+        "- Check ownership."
+    )
+
+    assert rubric_prompt(case) == expected
+
+
+@pytest.mark.parametrize("custom_prompt", [None, "Dimension={dimension}; {task}\nInputs:\n{inputs}\nRubric:\n{rubric}"])
+def test_dimension_grading_anchors_evidence_and_formats_only_assigned_criteria(tmp_path, custom_prompt):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    case = dimension_case(2, judge_prompt=custom_prompt,
+                          judge_inputs=["Read ./answer.md.", "Inspect ./result.json."],
+                          rubric_dimensions=[{"id": "second", "criteria": ["rubric-2"]},
+                                             {"id": "first", "criteria": ["rubric-1"]}])
+    backend = DimensionBackend([dimension_grade("pass", start=2), dimension_grade("pass")])
+    path = run_rubric_dimensions(case=case, workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model="judge", deadline=time.monotonic() + 30, backend=backend)
+    assert json.loads(path.read_text())["status"] == "complete"
+    prompt = backend.prompts[0]
+    assert str(workspace.resolve()) in prompt
+    assert "1. Read ./answer.md.\n2. Inspect ./result.json." in prompt
+    assert "rubric-2: Requirement 2." in prompt
+    assert "rubric-1:" not in prompt
+    if custom_prompt is None:
+        assert "read-only grader" in prompt
+        assert "not_proven" in prompt and "not_applicable" in prompt
+        assert "all applicable obligations" in prompt
+    else:
+        assert "Dimension=second" in prompt
+
+
+@pytest.mark.parametrize("custom_contract", ["legacy-default", "custom-prompt", "custom-schema"])
+def test_existing_judge_output_contracts_remain_unchanged(tmp_path, custom_contract):
+    case = RubricEvalCase(
+        id="sample/service/rubric/direct", base_id="sample/service/rubric", prompt_id="direct",
+        skill="sample-skill", language="sample", service="service", task="Assess the answer.",
+        rubric=["Correct answer."],
+        judge_prompt="Grade {task}." if custom_contract == "custom-prompt" else None,
+    )
+
+    class Judge:
+        def run_judge(self, **kwargs):
+            output = tmp_path / "rubric_grade.json"
+            output.write_text(json.dumps({"overall_pass": True, "score": 80, "checks": [
+                {"id": "quality", "pass": True, "notes": "", "evidence": ""},
+            ]}))
+            return AgentResult(0, tmp_path / "trace.jsonl", output, tmp_path / "stderr.txt")
+
+    schema = None
+    if custom_contract == "custom-schema":
+        schema = tmp_path / "custom.schema.json"
+        schema.write_text(json.dumps({"type": "object", "required": ["overall_pass", "score", "checks"]}))
+
+    result = run_rubric_grade(case=case, side_dir=tmp_path, model="test", backend=Judge(), schema_path=schema)
+
+    assert json.loads(result.read_text())["checks"][0]["id"] == "quality"
+    assert not (tmp_path / "rubric_prompt.txt").exists()
+    if custom_contract == "legacy-default":
+        assert "read-only grader" not in rubric_prompt(case)
+
+
+@pytest.mark.parametrize("custom_schema", [False, True])
+def test_strict_grading_uses_separate_api_before_inference(tmp_path, custom_schema):
+    case = RubricEvalCase(
+        id="sample/service/rubric/direct", base_id="sample/service/rubric", prompt_id="direct",
+        skill="sample-skill", language="sample", service="service", task="Assess the answer.",
+        rubric=["Correct answer."], strict_rubric_output=True,
+    )
+    backend = RecordingBackend()
+
+    with pytest.raises(ValueError, match="Use run_rubric_dimensions"):
+        run_rubric_grade(case=case, side_dir=tmp_path, model="test", backend=backend,
+                         schema_path=tmp_path / "custom.schema.json" if custom_schema else None)
+
+    assert backend.judge_timeouts == []
+
+
+@pytest.mark.parametrize("strict_output", [False, True])
+@pytest.mark.parametrize("valid_grade", [False, True])
+def test_live_result_requires_valid_grade_only_for_opted_in_rubric_runs(tmp_path, strict_output, valid_grade):
+    guards = GradeResult(checks=[
+        GradeCheckResult(id=name, description=name, passed=True, category="sanity")
+        for name in ("final-message-present", "skills-loaded", "skill-instructions-read")
+    ])
+    side = side_result("with_skill", guards)
+    side.strict_rubric_output = strict_output
+    if valid_grade and strict_output:
+        workspace = tmp_path / "task"
+        workspace.mkdir()
+        side.rubric_result_path = str(run_rubric_dimensions(
+            case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+            model=None, deadline=time.monotonic() + 30, backend=DimensionBackend([dimension_grade("pass")]),
+        ))
+    elif valid_grade:
+        grade_path = tmp_path / "rubric_grade.json"
+        grade_path.write_text(json.dumps({"overall_pass": True, "score": 100, "checks": [
+            {"id": "rubric-1", "pass": True, "notes": "Requirement met.", "evidence": "answer.md:1"},
+        ]}))
+        side.rubric_grade_path = str(grade_path)
+    else:
+        side.errors = ["rubric grading failed: inconsistent checks"]
+    result = case_result(side, None)
+
+    if strict_output and not valid_grade:
+        with pytest.raises(AssertionError, match="with_skill rubric grading failed: .*inconsistent checks"):
+            validate_live_result(result, require_valid_rubric=True)
+    else:
+        validate_live_result(result, require_valid_rubric=strict_output)
+
+
+def test_legacy_grade_count_score_conversion_is_preserved(tmp_path):
+    raw = json.dumps({
+        "overall_pass": False,
+        "score": 10,
+        "checks": [{"id": f"rubric-{index}", "pass": index <= 10,
+                    "notes": "Observed result.", "evidence": "answer.md:1"}
+                   for index in range(1, 15)],
+    })
+    path = tmp_path / "rubric_grade.json"
+    path.write_text(raw)
+    side = side_result("with_skill", GradeResult())
+    side.rubric_grade_path = str(path)
+    restored = SideResult.model_validate_json(side.model_dump_json())
+
+    loaded = load_rubric_grade(restored)
+
+    assert loaded["score"] == 71
+    assert (loaded["passed"], loaded["total"]) == (10, 14)
+    assert path.read_text() == raw
+
+
 def test_report_normalizes_count_shaped_rubric_score():
     assert normalize_rubric_score(6, passed=6, total=6) == 100
     assert normalize_rubric_score(5, passed=5, total=6) == 83
@@ -1819,6 +3371,7 @@ def test_session_result_writer_writes_raw_json_without_markdown(tmp_path: Path):
                 "run_root": run_root,
                 "skill": "sample-skill",
                 "metadata": {
+                    "comparison_prompt": "shared_task",
                     "mode": "ab",
                     "eval_kind": "sanity",
                     "run_id": "run",
@@ -2241,12 +3794,29 @@ def test_known_v3_consumer_map_keeps_unrelated_reports_fresh(tmp_path: Path):
     )
 
 
-def test_report_freshness_allows_reports_without_legacy_manifests(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("metadata", "needs_rerun"),
+    [
+        ({}, False),
+        ({"mode": "with_skill"}, False),
+        ({"mode": "ab"}, True),
+        ({"mode": "ab, with_skill"}, True),
+        ({"mode": "ab", "comparison_prompt": "shared_task"}, False),
+    ],
+)
+def test_report_freshness_checks_comparisons_without_manifests(tmp_path: Path, metadata, needs_rerun):
     report_path = tmp_path / "eval-reports" / "sample-skill" / "sanity" / "benchmark.json"
     report_path.parent.mkdir(parents=True)
-    report_path.write_text(json.dumps({"skill": "sample-skill", "kind": "sanity"}), encoding="utf-8")
+    report_path.write_text(
+        json.dumps({"skill": "sample-skill", "kind": "sanity", "metadata": metadata}),
+        encoding="utf-8",
+    )
 
-    assert verify_published_report_sources(tmp_path) == []
+    if needs_rerun:
+        with pytest.raises(ValueError, match="predate shared-prompt"):
+            verify_published_report_sources(tmp_path)
+    else:
+        assert verify_published_report_sources(tmp_path) == []
 
 
 def test_source_manifest_v3_binds_sibling_prompt_selection(tmp_path: Path):
@@ -3202,6 +4772,7 @@ def test_report_renders_partial_usage_unknown_and_explicit_zero(tmp_path: Path):
                 "run_root": run_root,
                 "skill": "sample-skill",
                 "metadata": {
+                    "comparison_prompt": "shared_task",
                     "mode": "ab",
                     "eval_kind": "sanity",
                     "run_id": "run",
@@ -4282,7 +5853,8 @@ def test_runtime_environment_overrides_are_isolated(monkeypatch, tmp_path: Path)
     assert env["COMPOSE_PROJECT_NAME"] == "project"
 
 
-def test_run_case_passes_configured_agent_and_judge_timeouts(tmp_path: Path):
+@pytest.mark.parametrize("strict_output", [False, True])
+def test_run_case_passes_configured_agent_and_judge_timeouts(tmp_path: Path, strict_output: bool):
     fixture_dir = tmp_path / "fixture"
     fixture_dir.mkdir()
     skill_dir = tmp_path / "skills" / "sample-skill"
@@ -4298,8 +5870,9 @@ def test_run_case_passes_configured_agent_and_judge_timeouts(tmp_path: Path):
         task="Evaluate the answer.",
         fixture_dir=fixture_dir,
         rubric=["Must pass."],
+        strict_rubric_output=strict_output,
     )
-    backend = RecordingBackend()
+    backend = DimensionBackend([dimension_grade("pass")]) if strict_output else RecordingBackend()
 
     result = run_case(
         repo_root=tmp_path,
@@ -4316,8 +5889,14 @@ def test_run_case_passes_configured_agent_and_judge_timeouts(tmp_path: Path):
     )
 
     assert backend.agent_timeouts == [2400]
-    assert backend.judge_timeouts == [1200]
+    assert len(backend.judge_timeouts) == 1
+    assert 0 < backend.judge_timeouts[0] <= 1200
+    if not strict_output:
+        assert backend.judge_timeouts == [1200]
     assert result.with_skill is not None
+    assert result.with_skill.strict_rubric_output is strict_output
+    assert result.with_skill.rubric_duration_seconds == round(result.with_skill.rubric_duration_seconds, 3)
+    assert not result.with_skill.errors
     assert result.with_skill.agent_tokens == 1
     assert result.with_skill.rubric_tokens == 1
     assert result.with_skill.tokens == 2
@@ -4332,6 +5911,7 @@ def test_run_case_passes_configured_agent_and_judge_timeouts(tmp_path: Path):
     )
     assert summary["agent_usage"]["provider_total_tokens"] == 1
     assert summary["rubric_usage"]["provider_total_tokens"] == 1
+    assert summary["strict_rubric_output"] is strict_output
 
 
 def write_loaded_skill(root: Path, skill: str) -> Path:
@@ -4347,6 +5927,7 @@ def instruction_guard_check(
     events: list[dict[str, Any]],
     *,
     trace: TraceSummary | None = None,
+    native_skill_invocation: bool = False,
 ) -> GradeCheckResult:
     (root / "service").mkdir(exist_ok=True)
     if trace is None:
@@ -4362,7 +5943,7 @@ def instruction_guard_check(
         id="python/example/audit/direct",
         base_id="python/example/audit",
     )
-    grade = grade_sanity(case, root, "done", trace, "with_skill")
+    grade = grade_sanity(case, root, "done", trace, "with_skill", native_skill_invocation=native_skill_invocation)
     return next(
         check for check in grade.checks if check.id == "skill-instructions-read"
     )
@@ -4475,11 +6056,13 @@ class RecordingBackend:
         model: str | None = None,
         schema_path: Path | None = None,
         timeout: int = 900,
+        output_dir: Path | None = None,
+        read_dirs: tuple[Path, ...] = (),
     ) -> AgentResult:
         self.judge_timeouts.append(timeout)
-        trace_path = exec_dir / "rubric_trace.jsonl"
-        output_path = exec_dir / "rubric_grade.json"
-        stderr_path = exec_dir / "rubric_stderr.txt"
+        trace_path = (output_dir or exec_dir) / "rubric_trace.jsonl"
+        output_path = (output_dir or exec_dir) / "rubric_grade.json"
+        stderr_path = (output_dir or exec_dir) / "rubric_stderr.txt"
         trace_path.write_text(
             json.dumps({"type": "turn.completed", "usage": {"total_tokens": 1}}) + "\n",
             encoding="utf-8",
@@ -4586,3 +6169,771 @@ def test_failed_judge_attempt_reports_absent_usage_in_rubric_artifacts(
     report = report_path.read_text(encoding="utf-8")
     assert "## Judge Token Usage" in report
     assert "| codex | unknown | absent |" in report
+
+
+def dimension_case(count=3, **updates):
+    return RubricEvalCase(
+        id="sample/service/rubric/direct", base_id="sample/service/rubric",
+        prompt_id="direct", skill="sample-skill", language="sample", service="service",
+        task="Assess the candidate.", rubric=[f"Requirement {index}." for index in range(1, count + 1)],
+        strict_rubric_output=True, **updates,
+    )
+
+
+def dimension_grade(*outcomes, start=1):
+    return {"checks": [
+        {"id": f"rubric-{index}", "result": outcome,
+         "notes": "Inspected the requirement.", "evidence": "service/answer.md:1"}
+        for index, outcome in enumerate(outcomes, start)
+    ]}
+
+
+class DimensionBackend(RecordingBackend):
+    def __init__(self, outputs, hook=None):
+        super().__init__()
+        self.outputs = outputs
+        self.hook = hook
+        self.directories = []
+        self.output_directories = []
+        self.prompts = []
+
+    def run_judge(self, **kwargs):
+        index = len(self.directories)
+        self.directories.append(kwargs["exec_dir"])
+        self.output_directories.append(kwargs["output_dir"])
+        self.prompts.append(kwargs["prompt"])
+        result = super().run_judge(**kwargs)
+        output = self.outputs[index]
+        if self.hook:
+            replacement = self.hook(index, kwargs, result)
+            if replacement is not None:
+                return replacement
+        if isinstance(output, BaseException):
+            raise output
+        result.final_message_path.write_text(
+            output if isinstance(output, str) else json.dumps(output), encoding="utf-8",
+        )
+        return result
+
+
+def test_dimension_grading_keeps_independent_artifacts_and_continues_after_error(tmp_path):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    # Candidate files with grader-like names remain evidence and are never overwritten.
+    for name in ("rubric_grade.json", "rubric_trace.jsonl", "prompt.txt"):
+        (workspace / name).write_text("candidate evidence", encoding="utf-8")
+    case = dimension_case(rubric_dimensions=[
+        {"id": name, "criteria": [f"rubric-{index}"]}
+        for index, name in enumerate(("correctness", "proof", "scope"), 1)
+    ])
+    backend = DimensionBackend([
+        dimension_grade("pass"), RuntimeError("judge unavailable"), dimension_grade("fail", start=3),
+    ])
+    path = run_rubric_dimensions(
+        case=case, workspace_dir=workspace, output_dir=tmp_path / "grades",
+        model="judge-model", deadline=time.monotonic() + 30, backend=backend,
+    )
+    data = json.loads(path.read_text())
+    assert data["status"] == "incomplete"
+    assert data["acceptance"] == "incomplete"
+    assert data["overall_pass"] is None
+    assert data["score"] == 50
+    assert data["counts"] == {"pass": 1, "fail": 1, "not_proven": 0,
+                              "not_applicable": 0, "ungraded": 1, "total": 3}
+    assert [row["result"] for row in data["checks"]] == ["pass", "ungraded", "fail"]
+    assert [row["status"] for row in data["dimensions"]] == ["graded", "grader_error", "graded"]
+    assert len(set(backend.directories)) == 3
+    for index, (directory, prompt, dimension) in enumerate(zip(
+        backend.directories, backend.prompts, data["dimensions"], strict=True,
+    ), 1):
+        assert backend.output_directories[index - 1] == path.parent / f"dimension-{index}"
+        assert not directory.resolve().is_relative_to(path.parent)
+        assert not directory.resolve().is_relative_to(workspace.resolve())
+        assert not directory.exists()
+        assert str(workspace.resolve()) in prompt
+        assert f"rubric-{index}: Requirement {index}." in prompt
+        assert all(f"rubric-{other}:" not in prompt for other in range(1, 4) if other != index)
+        assert (path.parent / dimension["artifacts"]["prompt"]).read_text() == prompt
+        assert (path.parent / dimension["artifacts"]["trace"]).exists()
+        assert dimension["usage"]["provider_total_tokens"] == 1
+    assert "judge unavailable" in data["dimensions"][1]["error"]
+    assert all(path.read_text() == "candidate evidence" for path in workspace.iterdir())
+
+
+@pytest.mark.parametrize(("outcomes", "acceptance", "score"), [
+    (["pass", "pass"], "pass", 100),
+    (["pass", "fail"], "fail", 50),
+    (["pass", "not_proven"], "fail", 50),
+    (["pass", "not_applicable"], "pass", 100),
+    (["not_applicable", "not_applicable"], "vacuous", None),
+])
+def test_dimension_grading_computes_credit_without_awarding_inapplicability(tmp_path, outcomes, acceptance, score):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    path = run_rubric_dimensions(
+        case=dimension_case(2), workspace_dir=workspace, output_dir=tmp_path / "grades",
+        model=None, deadline=time.monotonic() + 30,
+        backend=DimensionBackend([dimension_grade(*outcomes)]),
+    )
+    data = json.loads(path.read_text())
+    assert data["status"] == "complete"
+    assert data["acceptance"] == acceptance
+    assert data["score"] == score
+    assert data["overall_pass"] == ({"pass": True, "fail": False, "vacuous": None}[acceptance])
+    assert data["counts"]["not_applicable"] == outcomes.count("not_applicable")
+    assert data["counts"]["ungraded"] == 0
+
+
+@pytest.mark.parametrize("fault", ["missing", "duplicate", "reordered", "blank", "blank_notes", "unknown_result", "extra", "malformed", "exit"])
+def test_dimension_grading_rejects_invalid_results_and_preserves_raw_output(tmp_path, fault):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    output = dimension_grade("pass", "pass")
+    if fault == "missing":
+        output["checks"].pop()
+    elif fault == "duplicate":
+        output["checks"][1]["id"] = "rubric-1"
+    elif fault == "reordered":
+        output["checks"].reverse()
+    elif fault == "blank":
+        output["checks"][0]["evidence"] = " \n "
+    elif fault == "blank_notes":
+        output["checks"][0]["notes"] = " \n "
+    elif fault == "unknown_result":
+        output["checks"][0]["result"] = "probably"
+    elif fault == "extra":
+        output["score"] = 100
+    elif fault == "malformed":
+        output = "not JSON"
+
+    def hook(index, kwargs, result):
+        if fault == "exit":
+            result.final_message_path.write_text(json.dumps(output))
+            return AgentResult(returncode=1, trace_path=result.trace_path,
+                               final_message_path=result.final_message_path, stderr_path=result.stderr_path)
+
+    path = run_rubric_dimensions(
+        case=dimension_case(2), workspace_dir=workspace, output_dir=tmp_path / "grades",
+        model=None, deadline=time.monotonic() + 30,
+        backend=DimensionBackend([output], hook),
+    )
+    data = json.loads(path.read_text())
+    assert data["status"] == "incomplete"
+    assert data["score"] is None
+    assert data["counts"]["ungraded"] == 2
+    assert data["dimensions"][0]["status"] == "grader_error"
+    assert data["dimensions"][0]["error"]
+    assert (path.parent / data["dimensions"][0]["artifacts"]["output"]).exists()
+
+
+def test_dimension_grading_uses_one_elapsed_budget(tmp_path, monkeypatch):
+    import pytest_codex_evals.graders.rubric as module
+
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    now = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    def advance(index, kwargs, result):
+        now[0] += [2.25, 7.25][index]
+    case = dimension_case(rubric_dimensions=[
+        {"id": f"group-{index}", "criteria": [f"rubric-{index}"]} for index in range(1, 4)
+    ])
+    backend = DimensionBackend([dimension_grade("pass"), dimension_grade("pass", start=2)], advance)
+    path = run_rubric_dimensions(case=case, workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=110.0, backend=backend)
+    data = json.loads(path.read_text())
+    assert backend.judge_timeouts == [3, 3]
+    assert now[0] == 109.5
+    assert [row["status"] for row in data["dimensions"]] == ["graded", "graded", "not_run"]
+    assert "budget exhausted" in data["dimensions"][2]["error"]
+    assert data["score"] == 100
+    assert data["overall_pass"] is None
+    assert data["counts"]["ungraded"] == 1
+
+
+def test_dimension_grading_reserves_time_for_later_groups_and_rolls_forward_unused_time(tmp_path, monkeypatch):
+    import pytest_codex_evals.graders.rubric as module
+
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    now = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    def advance(index, kwargs, result):
+        now[0] += kwargs["timeout"] if index == 0 else 1
+    case = dimension_case(rubric_dimensions=[
+        {"id": f"group-{index}", "criteria": [f"rubric-{index}"]} for index in range(1, 4)
+    ])
+    backend = DimensionBackend([
+        subprocess.TimeoutExpired("judge", 3), dimension_grade("pass", start=2),
+        dimension_grade("pass", start=3),
+    ], advance)
+    path = run_rubric_dimensions(case=case, workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=110.0, backend=backend)
+    data = json.loads(path.read_text())
+    assert backend.judge_timeouts == [3, 3, 6]
+    assert [row["status"] for row in data["dimensions"]] == ["grader_error", "graded", "graded"]
+    assert data["acceptance"] == "incomplete"
+    assert data["overall_pass"] is None
+    assert data["counts"]["pass"] == 2
+    assert data["counts"]["ungraded"] == 1
+
+
+@pytest.mark.parametrize("change", ["rewrite", "replace"])
+def test_dimension_grading_detects_same_size_changes_with_restored_mtime_in_dependencies(tmp_path, change):
+    workspace = tmp_path / "task"
+    dependency = workspace / "node_modules" / "package.js"
+    dependency.parent.mkdir(parents=True)
+    dependency.write_text("before")
+    info = dependency.stat()
+    def mutate(index, kwargs, result):
+        if change == "replace":
+            replacement = dependency.with_suffix(".tmp")
+            replacement.write_text("after!")
+            os.utime(replacement, ns=(info.st_atime_ns, info.st_mtime_ns))
+            replacement.replace(dependency)
+        else:
+            dependency.write_text("after!")
+            os.utime(dependency, ns=(info.st_atime_ns, info.st_mtime_ns))
+        assert dependency.stat().st_size == info.st_size
+        assert dependency.stat().st_mtime_ns == info.st_mtime_ns
+    path = run_rubric_dimensions(
+        case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+        model=None, deadline=time.monotonic() + 30,
+        backend=DimensionBackend([dimension_grade("pass")], mutate),
+    )
+    data = json.loads(path.read_text())
+    assert data["acceptance"] == "incomplete"
+    assert data["counts"]["pass"] == 0
+    assert "modified during grading" in data["dimensions"][0]["error"]
+
+
+def test_evidence_snapshot_keeps_dependency_and_empty_directories_without_following_links(tmp_path):
+    from pytest_codex_evals.graders.rubric import _evidence_snapshot
+
+    workspace = tmp_path / "task"
+    (workspace / "empty").mkdir(parents=True)
+    (workspace / "node_modules").mkdir()
+    (workspace / "node_modules" / "résumé.js").write_text("evidence")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("not task evidence")
+    (workspace / "linked").symlink_to(outside, target_is_directory=True)
+    (workspace / "dangling").symlink_to(tmp_path / "missing")
+    snapshot = _evidence_snapshot(workspace)
+    assert set(snapshot) == {".", "empty", "node_modules", "node_modules/résumé.js", "linked", "dangling"}
+    (outside / "secret").write_text("outside changes stay outside the snapshot")
+    assert _evidence_snapshot(workspace) == snapshot
+
+
+@pytest.mark.parametrize("backend_class", [CodexBackend, CursorBackend])
+@pytest.mark.parametrize("command_style", ["relative", "relative-path-entry"])
+def test_relative_agent_command_still_launches_actor_and_both_judge_modes(tmp_path, monkeypatch, backend_class, command_style):
+    invocation = tmp_path / "invocation"
+    wrapper = invocation / "tools" / "agent-wrapper"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, sys\n"
+        "args = sys.argv\n"
+        "pathlib.Path(args[args.index('--output-last-message') + 1]).write_text('wrapper ran')\n"
+    )
+    wrapper.chmod(0o755)
+    monkeypatch.chdir(invocation)
+    if command_style == "relative-path-entry":
+        monkeypatch.setenv("PATH", "tools" + os.pathsep + os.environ.get("PATH", ""))
+        command = "agent-wrapper"
+    else:
+        command = "./tools/agent-wrapper"
+    backend = backend_class(command=command)
+    actor = tmp_path / "actor"
+    actor.mkdir()
+    assert backend.run_agent(prompt="Task.", exec_dir=actor).returncode == 0
+    assert backend.run_judge(prompt="Grade.", exec_dir=actor).returncode == 0
+    working = tmp_path / "isolated-judge"
+    output = tmp_path / "judge-output"
+    working.mkdir()
+    output.mkdir()
+    result = backend.run_judge(prompt="Grade.", exec_dir=working, output_dir=output)
+    assert result.returncode == 0
+    assert result.final_message_path.read_text() == "wrapper ran"
+
+
+@pytest.mark.parametrize("backend_class", [CodexBackend, CursorBackend, ClaudeBackend])
+@pytest.mark.parametrize("path_entry", ["tools", ""])
+def test_judge_wrapper_keeps_helpers_on_relative_or_empty_path_entries(tmp_path, monkeypatch, backend_class, path_entry):
+    invocation = tmp_path / "invocation"
+    (invocation / "tools").mkdir(parents=True)
+    helper = invocation / path_entry / "agent-helper"
+    helper.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, sys\n"
+        "args = sys.argv\n"
+        "if '--output-last-message' in args:\n"
+        "    pathlib.Path(args[args.index('--output-last-message') + 1]).write_text('{}')\n"
+        "print(json.dumps({'result': '{}'}))\n"
+    )
+    helper.chmod(0o755)
+    wrapper = invocation / "tools" / "agent-wrapper"
+    wrapper.write_text(f"#!{sys.executable}\nimport subprocess, sys\nsubprocess.run(['agent-helper', *sys.argv[1:]], check=True)\n")
+    wrapper.chmod(0o755)
+    monkeypatch.chdir(invocation)
+    path = path_entry + os.pathsep + os.environ.get("PATH", "")
+    monkeypatch.setenv("PATH", path)
+    working, output = tmp_path / "judge", tmp_path / "output"
+    working.mkdir()
+    output.mkdir()
+    result = backend_class(command=str(wrapper)).run_judge(
+        prompt="Grade.", exec_dir=working, output_dir=output,
+    )
+    assert result.returncode == 0, result.stderr_path.read_text()
+    assert json.loads(result.final_message_path.read_text()) == {}
+    assert os.environ["PATH"] == path
+
+
+@pytest.mark.parametrize("backend_class", [CodexBackend, CursorBackend, ClaudeBackend])
+@pytest.mark.parametrize("command_style", ["absolute", "relative"])
+def test_legacy_judge_keeps_workspace_relative_path_helpers(tmp_path, monkeypatch, backend_class, command_style):
+    invocation, working = tmp_path / "invocation", tmp_path / "task"
+    invocation.mkdir()
+    (working / "helpers").mkdir(parents=True)
+    helper = working / "helpers" / "agent-helper"
+    helper.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, sys\n"
+        "if '--output-last-message' in sys.argv:\n"
+        "    pathlib.Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text('{}')\n"
+        "print(json.dumps({'result': '{}'}))\n"
+    )
+    helper.chmod(0o755)
+    wrapper = invocation / "wrapper"
+    wrapper.write_text(
+        f"#!{sys.executable}\nimport os, subprocess, sys\n"
+        "if '--cd' in sys.argv: os.chdir(sys.argv[sys.argv.index('--cd') + 1])\n"
+        "subprocess.run(['agent-helper', *sys.argv[1:]], check=True)\n"
+    )
+    wrapper.chmod(0o755)
+    command = str(wrapper)
+    if command_style == "relative":
+        if backend_class is ClaudeBackend:
+            wrapper.rename(working / "wrapper")
+        command = "./wrapper"
+    monkeypatch.chdir(invocation)
+    monkeypatch.setenv("PATH", "helpers" + os.pathsep + os.environ.get("PATH", ""))
+    result = backend_class(command=command).run_judge(prompt="Grade.", exec_dir=working)
+    assert result.returncode == 0, result.stderr_path.read_text()
+    assert json.loads(result.final_message_path.read_text()) == {}
+
+
+@pytest.mark.parametrize("change", ["added", "modified", "removed", "directory"])
+def test_dimension_grading_discards_changed_evidence_and_stops_later_judges(tmp_path, change):
+    import os
+
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    secret = "private evidence contents stay out of diagnostics"
+    (workspace / "answer.md").write_text(secret)
+    (workspace / "folder").mkdir()
+    (workspace / "evidence_changes.json").write_text(secret)
+    changed = workspace / ("folder" if change == "directory" else "added.txt" if change == "added" else "answer.md")
+    def metadata(path):
+        if not path.exists():
+            return None
+        info = path.lstat()
+        return {key: getattr(info, key) for key in ("st_mode", "st_size", "st_mtime_ns", "st_ino", "st_ctime_ns")}
+    before = metadata(changed)
+    def mutate(index, kwargs, result):
+        if change == "removed":
+            changed.unlink()
+        elif change == "directory":
+            info = changed.stat()
+            os.utime(changed, ns=(info.st_atime_ns, info.st_mtime_ns + 2_000_000_000))
+        else:
+            changed.write_text("modified " + secret)
+    case = dimension_case(2, rubric_dimensions=[
+        {"id": "first", "criteria": ["rubric-1"]}, {"id": "second", "criteria": ["rubric-2"]},
+    ])
+    backend = DimensionBackend([dimension_grade("pass")], mutate)
+    path = run_rubric_dimensions(case=case, workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=time.monotonic() + 30, backend=backend)
+    data = json.loads(path.read_text())
+    assert len(backend.directories) == 1
+    assert [row["status"] for row in data["dimensions"]] == ["grader_error", "not_run"]
+    assert all(row["error"] == "Task evidence was modified during grading." for row in data["dimensions"])
+    assert data["score"] is None
+    assert data["counts"]["ungraded"] == 2
+    raw = path.parent / "dimension-1/rubric_grade.json"
+    assert json.loads(raw.read_text()) == dimension_grade("pass")
+    diagnostic_path = path.parent / "dimension-1/evidence_changes.json"
+    diagnostic = json.loads(diagnostic_path.read_text())
+    assert not diagnostic_path.is_relative_to(workspace)
+    assert diagnostic["schema_version"] == 1
+    records = {row["path"]: row for row in diagnostic["changes"]}
+    assert records[changed.name] == {"path": changed.name, "before": before, "after": metadata(changed)}
+    assert secret not in diagnostic_path.read_text()
+    assert str(workspace) not in diagnostic_path.read_text()
+    assert (workspace / "evidence_changes.json").read_text() == secret
+
+    later = tmp_path / "later-task"
+    later.mkdir()
+    (later / "answer.md").write_text(secret)
+    def read_only(index, kwargs, result):
+        assert (later / "answer.md").read_text() == secret
+    later_path = run_rubric_dimensions(
+        case=dimension_case(1), workspace_dir=later, output_dir=tmp_path / "later-grades",
+        model=None, deadline=time.monotonic() + 30,
+        backend=DimensionBackend([dimension_grade("pass")], read_only),
+    )
+    later_result = json.loads(later_path.read_text())
+    assert later_result["acceptance"] == "pass"
+    assert later_result["counts"]["pass"] == 1
+    assert not (later_path.parent / "dimension-1/evidence_changes.json").exists()
+    assert (later / "answer.md").read_text() == secret
+
+
+@pytest.mark.parametrize("failure", ["unwritable", "existing"])
+def test_dimension_grading_diagnostic_write_failure_preserves_rejection(tmp_path, monkeypatch, failure):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    open_path = Path.open
+    def refuse_diagnostic(path, *args, **kwargs):
+        if failure == "unwritable" and path.name == "evidence_changes.json":
+            raise PermissionError("diagnostic unavailable")
+        return open_path(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", refuse_diagnostic)
+    def mutate(index, kwargs, result):
+        (workspace / "answer.md").write_text("changed")
+        if failure == "existing":
+            (kwargs["output_dir"] / "evidence_changes.json").write_text("existing diagnostic")
+    path = run_rubric_dimensions(
+        case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+        model=None, deadline=time.monotonic() + 30,
+        backend=DimensionBackend([dimension_grade("pass")], mutate),
+    )
+    data = json.loads(path.read_text())
+    assert data["status"] == "incomplete"
+    assert data["counts"]["ungraded"] == 1
+    assert data["dimensions"][0]["error"] == "Task evidence was modified during grading."
+    assert json.loads((path.parent / "dimension-1/rubric_grade.json").read_text()) == dimension_grade("pass")
+    if failure == "existing":
+        assert (path.parent / "dimension-1/evidence_changes.json").read_text() == "existing diagnostic"
+
+
+def test_dimension_grading_keeps_timeout_diagnostics(tmp_path):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    class TimeoutBackend(RecordingBackend):
+        def run_judge(self, **kwargs):
+            raise subprocess.TimeoutExpired("judge", kwargs["timeout"], output=b"partial trace", stderr="partial error")
+    path = run_rubric_dimensions(case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=time.monotonic() + 30, backend=TimeoutBackend())
+    data = json.loads(path.read_text())
+    dimension = data["dimensions"][0]
+    assert dimension["status"] == "grader_error"
+    assert (path.parent / dimension["artifacts"]["trace"]).read_bytes() == b"partial trace"
+    assert (path.parent / dimension["artifacts"]["stderr"]).read_text() == "partial error"
+
+
+def test_dimension_grading_records_interruption_before_propagating(tmp_path):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    output = tmp_path / "grades"
+    with pytest.raises(KeyboardInterrupt):
+        run_rubric_dimensions(case=dimension_case(1), workspace_dir=workspace, output_dir=output,
+                              model=None, deadline=time.monotonic() + 30,
+                              backend=DimensionBackend([KeyboardInterrupt()]))
+    data = json.loads((output / "rubric_result.json").read_text())
+    assert data["status"] == "incomplete"
+    assert data["dimensions"][0]["status"] == "grader_error"
+    assert "KeyboardInterrupt" in data["dimensions"][0]["error"]
+    assert (output / data["dimensions"][0]["artifacts"]["trace"]).exists()
+
+
+@pytest.mark.parametrize("placement", ["custom", "outside", "symlink"])
+def test_dimension_grading_requires_artifacts_owned_by_that_judge(tmp_path, placement):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    def relocate(index, kwargs, result):
+        root = kwargs["output_dir"] if placement == "custom" else tmp_path
+        output = root / "custom-output.json"
+        output.write_text(json.dumps(dimension_grade("pass")))
+        if placement == "symlink":
+            link = kwargs["output_dir"] / "linked.json"
+            link.symlink_to(output)
+            output = link
+        return AgentResult(0, result.trace_path, output, result.stderr_path)
+    path = run_rubric_dimensions(case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=time.monotonic() + 30,
+                                 backend=DimensionBackend([None], relocate))
+    data = json.loads(path.read_text())
+    dimension = data["dimensions"][0]
+    if placement == "custom":
+        assert data["acceptance"] == "pass"
+        assert dimension["artifacts"]["output"] == "dimension-1/custom-output.json"
+    else:
+        assert data["status"] == "incomplete"
+        assert "inside their own output directory" in dimension["error"]
+
+
+@pytest.mark.parametrize("missing", ["metadata", "grade"])
+def test_dimension_grading_distinguishes_missing_usage_from_missing_verdict(tmp_path, missing):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    def remove(index, kwargs, result):
+        result.final_message_path.write_text(json.dumps(dimension_grade("pass")))
+        paths = [result.trace_path, result.stderr_path] if missing == "metadata" else [result.final_message_path]
+        for path in paths:
+            path.unlink()
+        return result
+    path = run_rubric_dimensions(case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=time.monotonic() + 30,
+                                 backend=DimensionBackend([None], remove))
+    data = json.loads(path.read_text())
+    dimension = data["dimensions"][0]
+    if missing == "metadata":
+        assert data["acceptance"] == "pass"
+        assert dimension["usage"] is None
+        assert dimension["artifacts"]["trace"] is None
+        assert dimension["artifacts"]["stderr"] is None
+    else:
+        assert data["status"] == "incomplete"
+        assert data["counts"]["ungraded"] == 1
+        assert dimension["artifacts"]["output"] is None
+        assert "FileNotFoundError" in dimension["error"]
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_dimension_grading_stops_if_evidence_cannot_be_inspected(tmp_path, monkeypatch, when):
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    original = os.scandir
+    inspections = []
+    def inspect(path):
+        if Path(path) == workspace.resolve():
+            inspections.append(path)
+            if when == "before" or len(inspections) > 1:
+                raise PermissionError("task evidence is unreadable")
+        return original(path)
+    monkeypatch.setattr(os, "scandir", inspect)
+    case = dimension_case(2, rubric_dimensions=[
+        {"id": "first", "criteria": ["rubric-1"]}, {"id": "second", "criteria": ["rubric-2"]},
+    ])
+    backend = DimensionBackend([dimension_grade("pass")])
+    path = run_rubric_dimensions(case=case, workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=time.monotonic() + 30, backend=backend)
+    data = json.loads(path.read_text())
+    assert len(backend.directories) == (0 if when == "before" else 1)
+    assert data["counts"]["ungraded"] == 2
+    assert all("unreadable" in row["error"] for row in data["dimensions"])
+
+
+def test_dimension_grading_rechecks_budget_after_preparing_prompt(tmp_path, monkeypatch):
+    import pytest_codex_evals.graders.rubric as module
+
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    ticks = iter([0.0, 0.0, 1.5])
+    monkeypatch.setattr(module.time, "monotonic", lambda: next(ticks, 1.5))
+    backend = DimensionBackend([])
+    path = run_rubric_dimensions(case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=2.0, backend=backend)
+    data = json.loads(path.read_text())
+    assert not backend.directories
+    assert data["dimensions"][0]["status"] == "not_run"
+    assert "budget exhausted" in data["dimensions"][0]["error"]
+
+
+@pytest.mark.parametrize("symlinked", [False, True])
+def test_dimension_grading_refuses_temporary_cwd_inside_a_repository(tmp_path, monkeypatch, symlinked):
+    import tempfile
+
+    repository = tmp_path / "consumer"
+    (repository / ".git").mkdir(parents=True)
+    temporary = repository / "tmp"
+    temporary.mkdir()
+    if symlinked:
+        alias = tmp_path / "tmp-alias"
+        alias.symlink_to(temporary, target_is_directory=True)
+        monkeypatch.setattr(tempfile, "tempdir", str(alias))
+    else:
+        monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    workspace = tmp_path / "task"
+    workspace.mkdir()
+    backend = DimensionBackend([])
+    path = run_rubric_dimensions(case=dimension_case(1), workspace_dir=workspace, output_dir=tmp_path / "grades",
+                                 model=None, deadline=time.monotonic() + 30, backend=backend)
+    data = json.loads(path.read_text())
+    assert not backend.directories
+    assert data["status"] == "incomplete"
+    assert data["counts"]["ungraded"] == 1
+    assert "temporary location outside" in data["dimensions"][0]["error"]
+    assert not list(temporary.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["mutation", "interruption"])
+def test_strict_runner_preserves_actor_evidence_before_grading(tmp_path, failure):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "answer.md").write_text("original actor evidence")
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    class MutatingBackend(DimensionBackend):
+        def run_agent(self, **kwargs):
+            self.task_dir = kwargs["exec_dir"]
+            return super().run_agent(**kwargs)
+    def change(index, kwargs, result):
+        (backend.task_dir / "service/answer.md").write_text("changed by grader")
+    backend = MutatingBackend([KeyboardInterrupt() if failure == "interruption" else dimension_grade("pass")], change)
+    run_root = tmp_path / ".workspace/codex-evals/sample-skill/run"
+    def execute():
+        return run_case(repo_root=tmp_path, run_root=run_root,
+                        case=dimension_case(1, fixture_dir=fixture), skill_dir=skill,
+                        sides=("with_skill",), backend=backend)
+    if failure == "interruption":
+        with pytest.raises(KeyboardInterrupt):
+            execute()
+    else:
+        assert execute().with_skill.errors
+    artifact = run_root / "cases/sample/service/direct/with_skill"
+    summary = json.loads((artifact / "summary.json").read_text())
+    assert (artifact / "service/answer.md").read_text() == "original actor evidence"
+    assert Path(summary["trace_path"]).is_file()
+    assert Path(summary["final_message_path"]).read_text() == "done"
+    assert (artifact / "grade.json").is_file()
+    assert json.loads(Path(summary["rubric_result_path"]).read_text())["status"] == "incomplete"
+    assert not backend.task_dir.exists()
+
+
+@pytest.mark.parametrize("outcomes", [["pass", "not_proven", "not_applicable"], ["not_applicable"] * 3,
+                                      ["pass", RuntimeError("unavailable"), "pass"]])
+def test_strict_results_survive_reports_without_hiding_gaps_or_missing_usage(tmp_path, outcomes):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    class PartialUsageBackend(DimensionBackend):
+        def parse_trace(self, path):
+            if path.parent.name == "dimension-2":
+                raise ValueError("usage unavailable")
+            return super().parse_trace(path)
+    case = dimension_case(3, fixture_dir=fixture, rubric_dimensions=[
+        {"id": f"group-{index}", "criteria": [f"rubric-{index}"]} for index in range(1, 4)
+    ])
+    backend = PartialUsageBackend([value if isinstance(value, Exception) else dimension_grade(value, start=index)
+                                   for index, value in enumerate(outcomes, 1)])
+    run_root = tmp_path / ".workspace/codex-evals/sample-skill/run"
+    result = run_case(repo_root=tmp_path, run_root=run_root, case=case, skill_dir=skill,
+                      sides=("with_skill",), backend=backend)
+    side = SideResult.model_validate_json(result.with_skill.model_dump_json())
+    assert side.rubric_tokens == 2
+    assert side.rubric_usage.provider_total_tokens is None
+    assert side.rubric_usage.total_tokens is None
+    loaded = load_rubric_grade(side)
+    assert loaded["counts"]["total"] == 3
+    assert len(loaded["dimensions"]) == 3
+    assert loaded["dimensions"][1]["usage"] is None
+    assert "usage unavailable" in loaded["dimensions"][1]["usage_error"]
+    write_session_results([{"mode": "with_skill", "eval_kind": "rubric", "repo_root": tmp_path,
+                            "run_root": run_root, "skill": "sample-skill", "results": [result]}])
+    report_path, benchmark_path = render_reports_for_run_root(run_root, "rubric")
+    benchmark = json.loads(benchmark_path.read_text())
+    summary = benchmark["evals"][0]["with_skill"]
+    strict = summary["rubric"]["strict"]
+    coverage = summary["rubric_usage"]["coverage"]
+    assert coverage["record_count"] == 3
+    assert coverage["preferred_total_count"] == 2
+    assert strict["counts"] == loaded["counts"]
+    report = report_path.read_text()
+    if isinstance(outcomes[1], Exception):
+        assert loaded["score"] == 100
+        assert loaded["overall_pass"] is None
+        assert summary["rubric"]["average_score"] is None
+        assert strict["incomplete"] == 1
+        assert "1/1 strict runs incomplete" in report
+        assert "1 ungraded" in report
+        assert "UNGRADED" in report
+    elif outcomes[0] == "not_applicable":
+        assert loaded["score"] is None
+        assert loaded["overall_pass"] is None
+        assert strict["vacuous"] == 1
+        assert "1 all-N/A" in report
+        assert "FAIL" not in report
+    else:
+        assert loaded["score"] == 50
+        assert loaded["overall_pass"] is False
+        assert "1 not proven" in report
+        assert "NOT_PROVEN" in report
+
+
+@pytest.mark.parametrize('extra_result', [None, 7, 'pass', 'not_applicable'])
+def test_custom_schema_metadata_does_not_change_legacy_failure_reporting(tmp_path, extra_result):
+    case = RubricEvalCase(id='sample/service/direct', base_id='sample/service', prompt_id='direct',
+                         skill='sample-skill', language='sample', service='service', task='Assess.',
+                         rubric=['Correct output.'])
+    payload = {'overall_pass': True, 'score': 0, 'checks': [
+        {'id': 'quality', 'pass': False, 'result': extra_result,
+         'notes': 'Observed failure.', 'evidence': 'answer.md:1'},
+    ]}
+    schema = tmp_path / 'custom.schema.json'
+    schema.write_text(json.dumps({'type': 'object', 'required': ['overall_pass', 'score', 'checks']}))
+    class Backend:
+        def run_judge(self, **kwargs):
+            output = tmp_path / 'rubric_grade.json'
+            output.write_text(json.dumps(payload))
+            return AgentResult(0, tmp_path / 'trace.jsonl', output, tmp_path / 'stderr.txt')
+    grade = run_rubric_grade(case=case, side_dir=tmp_path, schema_path=schema, model=None, backend=Backend())
+    side = SideResult(side='with_skill', exit_code=0, trace_path='trace.jsonl', final_message_path='last_message.md',
+                      grade=GradeResult(), rubric_grade_path=str(grade))
+    result = CaseResult(id=case.id, base_id=case.base_id, prompt_id=case.prompt_id, skill=case.skill,
+                        language=case.language, service=case.service, with_skill=side)
+    run_root = tmp_path / '.workspace/codex-evals/sample-skill/run'
+    write_session_results([{'mode': 'with_skill', 'eval_kind': 'rubric', 'repo_root': tmp_path,
+                            'run_root': run_root, 'skill': 'sample-skill', 'results': [result]}])
+    report, benchmark = render_reports_for_run_root(run_root, 'rubric')
+    assert 'rubric:quality FAIL' in report.read_text()
+    assert json.loads(benchmark.read_text())['evals'][0]['with_skill']['rubric']['passed'] == 0
+
+
+@pytest.mark.parametrize("backend_type", [CodexBackend, CursorBackend, ClaudeBackend])
+@pytest.mark.parametrize("separate_output", [False, True])
+def test_judge_backends_keep_working_directory_output_and_read_access_separate(tmp_path, monkeypatch, backend_type, separate_output):
+    working = tmp_path / "working"
+    output = tmp_path / "output" if separate_output else working
+    evidence = tmp_path / "evidence"
+    for directory in {working, output, evidence}:
+        directory.mkdir()
+    payload = dimension_grade("pass")
+    calls = []
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if "--output-last-message" in command:
+            Path(command[command.index("--output-last-message") + 1]).write_text(json.dumps(payload))
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"result": json.dumps(payload)}), stderr="diagnostic")
+    monkeypatch.setattr("pytest_codex_evals.backends.subprocess.run", fake_run)
+    backend = backend_type(command="judge-cli", extra_args=["--test-extra"])
+    result = backend.run_judge(prompt="Grade it.", exec_dir=working, model="judge-model", timeout=17,
+                               output_dir=output if separate_output else None,
+                               read_dirs=(evidence,) if separate_output else ())
+    command, options = calls[0]
+    assert result.final_message_path == output / "rubric_grade.json"
+    assert json.loads(result.final_message_path.read_text()) == payload
+    assert result.trace_path == output / "rubric_trace.jsonl"
+    assert result.trace_path.is_file()
+    assert result.stderr_path.read_text() == "diagnostic"
+    assert options["timeout"] == 17
+    assert "--test-extra" in command
+    assert command[command.index("--model") + 1] == "judge-model"
+    if backend_type is ClaudeBackend:
+        assert options["cwd"] == working
+        assert ("--add-dir" in command) is separate_output
+        assert ("--setting-sources" in command) is separate_output
+        if separate_output:
+            assert command[command.index("--add-dir") + 1] == str(evidence)
+            assert command[command.index("--setting-sources") + 1] == "user"
+            assert command.index("--setting-sources") < command.index("--test-extra")
+    else:
+        assert command[command.index("--cd") + 1] == str(working)
+        assert options["cwd"] == (working if separate_output else None)
+    if separate_output:
+        assert not list(working.iterdir())
