@@ -44,15 +44,15 @@
   "routes": [
     {
       "method": "GET",
-      "path": "/kv/{key}"
+      "path": "/kv/"
     },
     {
       "method": "PUT",
-      "path": "/kv/{key}"
+      "path": "/kv/"
     },
     {
       "method": "DELETE",
-      "path": "/kv/{key}"
+      "path": "/kv/"
     },
     {
       "method": "GET",

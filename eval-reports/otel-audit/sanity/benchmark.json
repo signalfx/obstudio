@@ -7,7 +7,7 @@
     "mode": "with_skill",
     "eval_kind": "sanity",
     "skill": "otel-audit",
-    "run_id": "collection-node-console-de3-native-403",
+    "run_id": "20261203T064231764870Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "-",
     "rubric_enabled": false,
@@ -16,16 +16,16 @@
     "config_path": "evals/codex-evals.logging.toml"
   },
   "summary": {
-    "eval_count": 2,
+    "eval_count": 1,
     "prompt_count": 2,
     "failure_count": 0,
     "with_skill": {
       "prompt_count": 2,
       "command_count": 2,
-      "duration_seconds": 18.134,
-      "agent_duration_seconds": 17.984,
-      "tokens": 172478,
-      "agent_tokens": 172478,
+      "duration_seconds": 19.037,
+      "agent_duration_seconds": 18.621,
+      "tokens": 189885,
+      "agent_tokens": 189885,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
@@ -33,14 +33,14 @@
         "observed": true,
         "usage_record_count": 2,
         "selected_record_count": 2,
-        "input_tokens": 172310,
-        "cached_input_tokens": 76800,
+        "input_tokens": 189712,
+        "cached_input_tokens": 109952,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 168,
-        "reasoning_output_tokens": 55,
+        "output_tokens": 173,
+        "reasoning_output_tokens": 66,
         "provider_total_tokens": null,
-        "derived_total_tokens": 172478,
-        "effective_total_tokens": 172478,
+        "derived_total_tokens": 189885,
+        "effective_total_tokens": 189885,
         "coverage": {
           "record_count": 2,
           "modeled_count": 2,
@@ -72,130 +72,69 @@
       "case": "sanity/skill-smoke",
       "language": "sanity",
       "service": "skill-smoke",
-      "prompt_count": 1,
+      "prompt_count": 2,
       "prompts": [
-        "direct"
-      ],
-      "with_skill": {
-        "prompt_count": 1,
-        "command_count": 1,
-        "duration_seconds": 9.442,
-        "agent_duration_seconds": 9.368,
-        "tokens": 86212,
-        "agent_tokens": 86212,
-        "error_count": 0,
-        "agent_usage": {
-          "provider": "codex",
-          "source": "cumulative",
-          "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 86126,
-          "cached_input_tokens": 38400,
-          "cache_creation_input_tokens": 0,
-          "output_tokens": 86,
-          "reasoning_output_tokens": 29,
-          "provider_total_tokens": null,
-          "derived_total_tokens": 86212,
-          "effective_total_tokens": 86212,
-          "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
-            "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
-              "provider_total_tokens": 0,
-              "derived_total_tokens": 1
-            }
-          }
-        },
-        "checks": {
-          "passed": 3,
-          "total": 3,
-          "skipped": 0
-        }
-      },
-      "with_baseline": null,
-      "mode": "with_skill",
-      "result_paths": {
-        "eval": ".workspace/codex-evals/otel-audit/20261118T161755819233Z/results/sanity/skill-smoke/sanity-audit/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-audit/20261118T161755819233Z/results/sanity/skill-smoke/sanity-audit/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-audit/20261118T161755819233Z/results/sanity/skill-smoke/sanity-audit/with_baseline.json"
-      }
-    },
-    {
-      "id": "sanity/skill-smoke/sanity/audit",
-      "case": "sanity/skill-smoke",
-      "language": "sanity",
-      "service": "skill-smoke",
-      "prompt_count": 1,
-      "prompts": [
+        "direct",
         "readiness-review"
       ],
       "with_skill": {
-        "prompt_count": 1,
-        "command_count": 1,
-        "duration_seconds": 8.692,
-        "agent_duration_seconds": 8.616,
-        "tokens": 86266,
-        "agent_tokens": 86266,
+        "prompt_count": 2,
+        "command_count": 2,
+        "duration_seconds": 19.037,
+        "agent_duration_seconds": 18.621,
+        "tokens": 189885,
+        "agent_tokens": 189885,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 86184,
-          "cached_input_tokens": 38400,
+          "usage_record_count": 2,
+          "selected_record_count": 2,
+          "input_tokens": 189712,
+          "cached_input_tokens": 109952,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 82,
-          "reasoning_output_tokens": 26,
+          "output_tokens": 173,
+          "reasoning_output_tokens": 66,
           "provider_total_tokens": null,
-          "derived_total_tokens": 86266,
-          "effective_total_tokens": 86266,
+          "derived_total_tokens": 189885,
+          "effective_total_tokens": 189885,
           "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
+            "record_count": 2,
+            "modeled_count": 2,
+            "observed_count": 2,
+            "recognized_count": 2,
+            "preferred_total_count": 2,
             "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
+              "input_tokens": 2,
+              "cached_input_tokens": 2,
+              "cache_creation_input_tokens": 2,
+              "output_tokens": 2,
+              "reasoning_output_tokens": 2,
               "provider_total_tokens": 0,
-              "derived_total_tokens": 1
+              "derived_total_tokens": 2
             }
           }
         },
         "checks": {
-          "passed": 3,
-          "total": 3,
+          "passed": 6,
+          "total": 6,
           "skipped": 0
         }
       },
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-audit/20261118T161806572646Z/results/sanity/skill-smoke/sanity-audit/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-audit/20261118T161806572646Z/results/sanity/skill-smoke/sanity-audit/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-audit/20261118T161806572646Z/results/sanity/skill-smoke/sanity-audit/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-audit/20261203T064231764870Z/results/sanity/skill-smoke/sanity-audit/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-audit/20261203T064231764870Z/results/sanity/skill-smoke/sanity-audit/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-audit/20261203T064231764870Z/results/sanity/skill-smoke/sanity-audit/with_baseline.json"
       }
     }
   ],
   "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "6f79c1947f737c71899ecf502d49d0fcaf07ed9201e36936d16dc80703504d13",
+    "digest": "c7f1f1cd417b044a4d5329bb165e3cc5f70948e62ec7bfefbbc5c1a39e7b4faf",
     "eval_kinds": [
       "sanity"
     ],
@@ -204,7 +143,7 @@
       "evals/codex-evals.logging.toml": "d01d8212065f4a38e97980f1d8f75f7d6dd47d5ea8a79fb3efac1d370fb88382",
       "evals/sanity/skill-smoke/eval/sanity/audit.json": "c4cff2ee3e25984e1a0ffb60052dce0a2cf3c44fd9b3d1d06fb49851d4abd44b",
       "evals/sanity/skill-smoke/service.txt": "f12a15fa6558c9a6bffef960c13d4e59bfa029470fe42c81b9c3491b5e4368e9",
-      "skills/otel-audit/SKILL.md": "e95527c15dd20fbe7e4c0c9d3c4d4150f31118e11661d55fb57bd984e1ebe6e7",
+      "skills/otel-audit/SKILL.md": "6e880fd49233f51d9c182f76353d6f9372e3c9c852436993fcd5e35c8a213eab",
       "skills/otel-audit/scripts/observe_report.py": "b9f2ff513850d2b6405f47000cd0b6fe8697fd35d47a15e9adaee5fa10094f4d",
       "skills/otel-audit/scripts/scan_python_otel_topology.py": "dc16553cdd3f89052bd4f8ececeaaacdce398c93dad3d6914cfa05f5d64f0fc0",
       "skills/otel-audit/tests/test_scan_python_otel_topology.py": "cf430e62143ef17b693555383cafef06f056c582f9c586ab23b9a4bf401a073e",
@@ -228,11 +167,11 @@
       "skills/references/splunk-agent-observability.md": "819faa9e9f27d2b1b41c13980809801fa242c9b6309eb4eae854688a538f4bf4",
       "skills/references/splunk-api.md": "9e1c638466c7b7ec168f68c7700821a1311e89e0db15d87bf49322d95df010cb",
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
-      "skills/references/tests/observe_report_fixtures.py": "58440bbebb543612a46b7dd63b7a35db7c530e6ea5cb20eb8bda109a3dfe08ed",
+      "skills/references/tests/observe_report_fixtures.py": "8ccd71d395b44d0d64c77607c19ede63bb275b153dbab4766450b7be990ef493",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
       "skills/references/tests/test_observe_report_flow.py": "a895ca4165a196ff8ab0ffb73a1c6dcf859d27cf59cd5f335ce4fe1c9ca7392e",
-      "skills/references/tests/test_observe_report_html.py": "e9f9d025f0b8d86dbedb0325e9ec6c2b19e06957857cee43ea95324072a40d0b",
-      "skills/references/tests/test_observe_report_selection.py": "744beaa95d5f6bb5a6045fd7f6f5de96b08085af0f74f8c9de6c3d3b5eada59c"
+      "skills/references/tests/test_observe_report_html.py": "409cf8d297b93b07b820302b5f3daff7654266bafbb18763abc8400a3f43bdc5",
+      "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac"
     },
     "skill_path": "skills/otel-audit",
     "shared_reference_consumers": [
