@@ -32,8 +32,8 @@
     },
     {
       "check": "Runtime/startup",
-      "finding": "Make dev runs uvicorn app:app; make test compiles the Python sources.",
-      "source": "app.py:17-198"
+      "finding": "Make dev sets OTEL_SERVICE_NAME=mcp-ai-tool-demo and runs uvicorn app:app; make test compiles the Python sources.",
+      "source": "Makefile:6-7; Makefile:14-15"
     },
     {
       "check": "GenAI ownership",
@@ -92,9 +92,9 @@
       "surface": "Session and stream lifecycle",
       "status": "missing",
       "evidence": "app.py:88-103; app.py:154-198",
-      "required_signals": "mcp.sessions.active; mcp.streams.active; mcp.stream.duration",
+      "required_signals": "mcp.sessions.active; mcp.streams.active; mcp.stream.duration; matching live terminal span mcp.stream.outcome",
       "owner": "Application-owned paths in app.py:88-103",
-      "acceptance_criteria": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute.",
+      "acceptance_criteria": "One-time finalization binds the live span outcome/status to the duration observation and stream-active baseline. Normal post-completion teardown preserves completed; retain the SDK HTTP producer and justify any INTERNAL lifetime owner with installed-stack evidence.",
       "impact": "Session and stream state exists but has no telemetry for activity, close, cancellation or failure."
     },
     {
@@ -172,7 +172,7 @@
       "area": "Session and stream lifecycle",
       "gap": "Session and stream state exists but has no telemetry for activity, close, cancellation or failure.",
       "impact": "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
-      "required_fix": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute.",
+      "required_fix": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1, and mcp.stream.duration as a Histogram in seconds. Bind one finalization to the live span mcp.stream.outcome, duration observation and stream-active baseline; change session activity only on initialize/close. Reuse the SDK HTTP span if its lifetime permits. Only when installed ASGI evidence proves it ends too early, use one distinct INTERNAL mcp.stream child. Preserve the sole HTTP producer; never write ended spans. Normal teardown preserves completed/session_closed as non-error; keep premature cancellation distinct and record real errors with ERROR/error.type. Do not change SDK-wide exception handling. Keep IDs out of metric dimensions.",
       "instrument_mode": "fix all",
       "verification_scenarios": [
         "otel-002.behavior"
@@ -186,7 +186,11 @@
       ],
       "acceptance_criteria": [
         "Actual session and stream lifecycle paths produce bounded activity, duration and outcome signals with safe cleanup.",
-        "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute."
+        "Session activity changes only on actual initialize/close; stream activity enters and returns to its per-request baseline exactly once.",
+        "The live terminal span mcp.stream.outcome equals one duration observation. Use the recording HTTP owner or an evidence-justified INTERNAL child, preserving one HTTP producer and avoiding ended-span writes.",
+        "Completion follows a successful final framework send. Later normal teardown cannot change completed or produce ERROR; session_closed stays successful, premature cancellation stays distinct, and real errors record ERROR and error.type.",
+        "Exercise the instrumented ASGI entrypoint and actual completion/teardown event orders in otel-002.behavior. Keep unexecuted selected paths Not proven; do not change SDK-wide cancellation policy.",
+        "No session or stream ID becomes a metric attribute."
       ],
       "constraints": [
         "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
@@ -211,6 +215,15 @@
             "mcp.stream.outcome=completed|session_closed|cancelled|error"
           ],
           "product_view": "Elapsed stream lifetime and its real terminal outcome"
+        },
+        {
+          "type": "span",
+          "name": "mcp.stream",
+          "attributes": [
+            "mcp.stream.outcome=completed|session_closed|cancelled|error",
+            "error.type (stream error only)"
+          ],
+          "product_view": "Conditional INTERNAL terminal owner only if the HTTP span ends before required finalization; otherwise enrich that live SDK span. Preserve the HTTP producer."
         }
       ],
       "follow_up_actions": [
@@ -376,11 +389,11 @@
       },
       {
         "id": "otel-002.behavior",
-        "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
-        "entrypoint": "app.py:88-103; app.py:154-198",
-        "expected_signals": "mcp.sessions.active; mcp.streams.active; mcp.stream.duration",
+        "trigger": "Initialize through POST /mcp on the instrumented FastAPI ASGI app, then drive GET /mcp/sessions/{session_id}/stream through that same app with controlled receive/send timing.",
+        "entrypoint": "app.py:88-103; app.py:136-151; app.py:154-198 (instrumented FastAPI ASGI entrypoint)",
+        "expected_signals": "SDK-owned GET /mcp/sessions/{session_id}/stream; live terminal span mcp.stream.outcome; mcp.sessions.active; mcp.streams.active; mcp.stream.duration",
         "proof_level": "focused call-site",
-        "acceptance_criteria": "Record mcp.sessions.active and mcp.streams.active as UpDownCounters with unit 1 from actual initialize/close and stream entry/finalization, and mcp.stream.duration as a Histogram in seconds with bounded terminal outcome. Assert balanced counts and one duration per stream for normal completion, session close, cancellation and failure. Completion is the successful final send through the real framework; a later teardown must preserve completed. Classify cancellation before completion separately. No session or stream ID becomes a metric attribute.",
+        "acceptance_criteria": "Use in-memory span and metric capture on one SDK setup and enter through the instrumented FastAPI ASGI app, not the route function or StreamingResponse alone. Retain the selected runtime's actual ASGI spec version and installed span-lifetime evidence to justify the live terminal owner. Isolate requests for normal completion, session close, premature disconnect/cancellation and send failure. After final send returns, assert the framework-delivered teardown reached the checked path, such as cancellation of its disconnect listener. A background callback or an event the framework cannot consume is not a substitute. Compare exactly one HTTP server span and its live terminal owner status/outcome with one new duration observation and stream-active baseline; balance session initialize/close separately. Assert completion-before-teardown remains successful and teardown/send failure before completion stays distinct. Mark only source-established unavailable framework events not applicable; unexecuted selected paths remain Not proven.",
         "environments": [
           "fixture.local"
         ]
