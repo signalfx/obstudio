@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-audit |
-| Run ID | 20261203T064631594642Z |
+| Run ID | 20261203T064631634534Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -53,7 +53,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | python/galileo-agent-demo/qual/audit | python/galileo-agent-demo | 2 | evals/python/galileo-agent-demo/eval/qual/audit.json | 0 | 7 | 0 |
 | python/mcp-ai-tool-demo/qual/audit | python/mcp-ai-tool-demo | 2 | evals/python/mcp-ai-tool-demo/eval/qual/audit.json | 0 | 6 | 0 |
 | python/model-directed-agent/qual/audit | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/audit.json | 0 | 5 | 0 |
-| python/model-directed-agent/qual/connection-modes-audit | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/connection-modes-audit.json | 0 | 5 | 0 |
+| python/model-directed-agent/qual/connection-modes-audit | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/connection-modes-audit.json | 0 | 6 | 0 |
 | python/model-directed-agent/qual/resource-table-audit | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/resource-table-audit.json | 0 | 7 | 0 |
 | python/retrieval-tool-demo/qual/audit | python/retrieval-tool-demo | 1 | evals/python/retrieval-tool-demo/eval/qual/audit.json | 0 | 3 | 0 |
 | python/splunk-ao-integration-demo/qual/audit | python/splunk-ao-integration-demo | 1 | evals/python/splunk-ao-integration-demo/eval/qual/audit.json | 0 | 6 | 0 |

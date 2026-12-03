@@ -3460,6 +3460,7 @@ def test_report_renderer_writes_kind_specific_outputs(tmp_path: Path):
         "duration_seconds",
     }
     assert "repo_root" not in benchmark["metadata"]
+    assert "execution_note" not in benchmark["metadata"]
     assert "rubric" not in benchmark["evals"][0]["with_skill"]
     assert "runtime" not in benchmark["evals"][0]["with_skill"]
     assert benchmark["failures"][0]["result"] == "sanity:check FAIL"
@@ -3469,6 +3470,7 @@ def test_report_renderer_writes_kind_specific_outputs(tmp_path: Path):
         in report
     )
     assert "sanity:check FAIL" in report
+    assert "Execution note:" not in report
 
 
 def _write_validation_manifest_fixture(
@@ -4983,6 +4985,114 @@ def test_disabled_rubric_report_does_not_claim_configured_judge(tmp_path: Path):
     )
 
     assert metadata["judge_model"] == "-"
+
+
+@pytest.mark.parametrize("kind", ["sanity", "rubric", "runtime"])
+def test_execution_note_survives_raw_writer_and_report_renderer(tmp_path: Path, kind: str):
+    run_root = tmp_path / ".workspace" / "codex-evals" / "sample-skill" / "run"
+    notes = ["  Original actor retained.\nOnly grading was replayed.  ", "Additional actor completed."]
+    runs = []
+    for mode, note in zip(("with_skill", "with_baseline"), notes):
+        side = side_result("with_skill" if mode == "with_skill" else "baseline", GradeResult())
+        result = case_result(side, None) if mode == "with_skill" else case_result(None, side)
+        runs.append({
+            "mode": mode, "eval_kind": kind, "repo_root": tmp_path,
+            "run_root": run_root, "skill": "sample-skill",
+            "metadata": {"execution_note": note}, "results": [result],
+        })
+    write_session_results(runs)
+    raw_files = {path: path.read_bytes() for path in (run_root / "runs").glob("*.json")}
+    assert {json.loads(data)["metadata"]["execution_note"] for data in raw_files.values()} == set(notes)
+
+    report_path, benchmark_path = render_reports_for_run_root(run_root, kind)
+
+    expected = " ".join(sorted(note.strip() for note in notes))
+    benchmark = json.loads(benchmark_path.read_text(encoding="utf-8"))
+    assert benchmark["metadata"]["execution_note"] == expected
+    environment = report_path.read_text(encoding="utf-8").split("## Environment\n", 1)[1].split("\n## ", 1)[0]
+    assert f"\n\nExecution note: {' '.join(expected.split())}\n" in environment
+    assert "| Execution note" not in environment
+    published = tmp_path / "eval-reports" / "sample-skill" / kind
+    assert (published / "benchmark.json").read_bytes() == benchmark_path.read_bytes()
+    assert (published / "report.md").read_bytes() == report_path.read_bytes()
+    assert {path: path.read_bytes() for path in raw_files} == raw_files
+
+
+def test_execution_note_merges_nonblank_metadata_deterministically(tmp_path: Path):
+    sources = [{"execution_note": value} for value in ("Z note.", " A note. ", "Z note.", " \n\t")]
+
+    metadata = kind_report_metadata("sample-skill", tmp_path, "rubric", sources)
+    reversed_metadata = kind_report_metadata("sample-skill", tmp_path, "rubric", list(reversed(sources)))
+
+    assert metadata["execution_note"] == reversed_metadata["execution_note"] == "A note. Z note."
+    assert "execution_note" not in kind_report_metadata(
+        "sample-skill", tmp_path, "rubric", [{"execution_note": " \n\t"}]
+    )
+    assert sources[1]["execution_note"] == " A note. "
+
+
+def test_execution_note_stays_with_its_run_and_skill(tmp_path: Path):
+    cases = [
+        ("sample-skill", "first", "Original actor; grading replay only."),
+        ("sample-skill", "second", None),
+        ("other-skill", "first", "Independent actor run."),
+        ("other-skill", "second", None),
+    ]
+    for skill, run_id, note in cases:
+        run_root = tmp_path / ".workspace" / "codex-evals" / skill / run_id
+        result = case_result(side_result("with_skill", GradeResult()), None).model_copy(
+            update={"skill": skill, "id": f"sample/service/{skill}/direct", "base_id": f"sample/service/{skill}"}
+        )
+        write_session_results([{
+            "mode": "with_skill", "eval_kind": "sanity", "repo_root": tmp_path,
+            "run_root": run_root, "skill": skill, "results": [result],
+            "metadata": {} if note is None else {"execution_note": note},
+        }])
+        render_reports_for_run_root(run_root, "sanity", skill=skill)
+
+    for skill, run_id, note in cases:
+        directory = tmp_path / ".workspace" / "codex-evals" / skill / run_id / "sanity"
+        benchmark = json.loads((directory / "benchmark.json").read_text(encoding="utf-8"))
+        report = (directory / "report.md").read_text(encoding="utf-8")
+        assert benchmark["metadata"].get("execution_note") == note
+        if note:
+            assert f"Execution note: {note}" in report
+        else:
+            assert "Execution note:" not in report
+    for skill in ("sample-skill", "other-skill"):
+        published = tmp_path / "eval-reports" / skill / "sanity"
+        assert "execution_note" not in json.loads((published / "benchmark.json").read_text())["metadata"]
+        assert "Execution note:" not in (published / "report.md").read_text()
+
+
+@pytest.mark.parametrize("value", [None, True, 7, ["note"], {"note": "text"}])
+def test_execution_note_rejects_malformed_metadata_without_publishing(tmp_path: Path, value):
+    run_root = tmp_path / ".workspace" / "codex-evals" / "sample-skill" / "run"
+    write_session_results([{
+        "mode": "with_skill", "eval_kind": "sanity", "repo_root": tmp_path,
+        "run_root": run_root, "skill": "sample-skill", "metadata": {"execution_note": value},
+        "results": [case_result(side_result("with_skill", GradeResult()), None)],
+    }])
+    raw_path = run_root / "runs" / "sanity-with_skill.json"
+    original_raw = raw_path.read_bytes()
+
+    with pytest.raises(ValueError, match="execution_note metadata must be a string"):
+        render_reports_for_run_root(run_root, "sanity")
+
+    assert raw_path.read_bytes() == original_raw
+    assert not (run_root / "sanity").exists()
+    assert not (tmp_path / "eval-reports").exists()
+
+    healthy_root = run_root.with_name("healthy")
+    write_session_results([{
+        "mode": "with_skill", "eval_kind": "sanity", "repo_root": tmp_path,
+        "run_root": healthy_root, "skill": "sample-skill",
+        "results": [case_result(side_result("with_skill", GradeResult()), None)],
+        "metadata": {"execution_note": "Fresh actor run."},
+    }])
+    report_path, _ = render_reports_for_run_root(healthy_root, "sanity")
+    assert "Execution note: Fresh actor run." in report_path.read_text(encoding="utf-8")
+    assert raw_path.read_bytes() == original_raw
 
 
 @pytest.mark.parametrize(
@@ -6801,7 +6911,149 @@ def test_strict_runner_preserves_actor_evidence_before_grading(tmp_path, failure
     assert Path(summary["final_message_path"]).read_text() == "done"
     assert (artifact / "grade.json").is_file()
     assert json.loads(Path(summary["rubric_result_path"]).read_text())["status"] == "incomplete"
+    if failure == "interruption":
+        failed = list(artifact.parent.glob("with_skill.failed-*"))
+        assert len(failed) == 1
+        assert (failed[0] / "service/answer.md").read_text() == "changed by grader"
     assert not backend.task_dir.exists()
+
+
+@pytest.fixture
+def failure_retention_inputs(tmp_path):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "app.py").write_text("print('original')\n")
+    skill = tmp_path / "skills/sample-skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("name: sample-skill\n")
+    return fixture, skill, tmp_path / "artifacts"
+
+
+def partial_actor_files(exec_dir):
+    files = {
+        "trace.jsonl": '{"type":"item.started","item":',
+        "stderr.txt": "actor stopped before completion\n",
+        "service/app.py": "print('partially modified')\n",
+        "service/.observe/otel-verify.md": "Result: Partial; unfinished evidence\n",
+    }
+    for name, contents in files.items():
+        path = exec_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents)
+    return files
+
+
+@pytest.mark.parametrize("failure_kind", ["timeout", "interrupt", "backend"])
+def test_run_case_retains_failed_actor_before_cleanup(tmp_path, failure_retention_inputs, failure_kind):
+    fixture, skill, run_root = failure_retention_inputs
+    failure = (subprocess.TimeoutExpired("actor", 1, output=b"partial stdout", stderr=b"partial stderr")
+               if failure_kind == "timeout" else KeyboardInterrupt() if failure_kind == "interrupt"
+               else RuntimeError("backend failed"))
+
+    class FailingActor(RecordingBackend):
+        def run_agent(self, *, exec_dir, **kwargs):
+            self.exec_dir = exec_dir
+            self.files = partial_actor_files(exec_dir)
+            raise failure
+
+    backend = FailingActor()
+    with pytest.raises(type(failure)) as caught:
+        run_case(repo_root=tmp_path, run_root=run_root, case=sanity_case(fixture_dir=fixture),
+                 skill_dir=skill, sides=("with_skill",), backend=backend)
+
+    assert caught.value is failure
+    artifact = run_root / "cases/sample/service/direct/with_skill"
+    for name, contents in backend.files.items():
+        assert (artifact / name).read_text() == contents
+    assert not (artifact / "grade.json").exists()
+    assert not (artifact / "summary.json").exists()
+    assert not backend.judge_timeouts
+    assert not backend.exec_dir.parent.exists()
+    assert str(artifact) in "\n".join(failure.__notes__)
+    if failure_kind == "timeout":
+        assert (failure.output, failure.stderr) == (b"partial stdout", b"partial stderr")
+
+
+def test_run_case_retains_failed_baseline_without_replacing_completed_side(tmp_path, failure_retention_inputs):
+    fixture, skill, run_root = failure_retention_inputs
+    case_root = run_root / "cases/sample/service/direct"
+    failure = subprocess.TimeoutExpired("baseline actor", 1)
+
+    class BaselineFailure(DimensionBackend):
+        def run_agent(self, *, exec_dir, **kwargs):
+            if exec_dir.name == "with_skill":
+                return super().run_agent(exec_dir=exec_dir, **kwargs)
+            self.completed = {path: path.read_bytes() for path in case_root.rglob("*") if path.is_file()}
+            self.exec_dir = exec_dir
+            self.files = partial_actor_files(exec_dir)
+            raise failure
+
+    backend = BaselineFailure([dimension_grade("pass")])
+    with pytest.raises(subprocess.TimeoutExpired) as caught:
+        run_case(repo_root=tmp_path, run_root=run_root, case=dimension_case(1, fixture_dir=fixture),
+                 skill_dir=skill, backend=backend)
+
+    assert caught.value is failure
+    assert (case_root / "with_skill/summary.json").is_file()
+    assert (case_root / "with_skill.rubric/rubric_result.json").is_file()
+    assert backend.completed
+    assert {path: path.read_bytes() for path in backend.completed} == backend.completed
+    for name, contents in backend.files.items():
+        assert (case_root / "baseline" / name).read_text() == contents
+    assert not (case_root / "baseline/summary.json").exists()
+    assert len(backend.judge_timeouts) == 1
+    assert not backend.exec_dir.parent.exists()
+
+
+@pytest.mark.parametrize("fault", ["copy", "source-stat", "destination-stat"])
+def test_run_case_keeps_original_workspace_when_failure_retention_fails(tmp_path, monkeypatch, failure_retention_inputs, fault):
+    fixture, skill, run_root = failure_retention_inputs
+    execution_root = tmp_path / "execution"
+    execution_root.mkdir()
+    monkeypatch.setattr("pytest_codex_evals.runner.tempfile.mkdtemp", lambda **kwargs: str(execution_root))
+    failure = subprocess.TimeoutExpired("actor", 1)
+    copy_error = OSError("disk full while archiving") if fault == "copy" else PermissionError(f"{fault} denied")
+    artifact_dir = run_root / "cases/sample/service/direct/with_skill"
+    original_lstat, original_exists = Path.lstat, Path.exists
+
+    def fail_retention(*args, **kwargs):
+        raise copy_error
+
+    def source_stat(path, *args, **kwargs):
+        if path == execution_root / "with_skill/trace.jsonl":
+            raise copy_error
+        return original_lstat(path, *args, **kwargs)
+
+    def destination_stat(path):
+        if path == artifact_dir:
+            raise copy_error
+        return original_exists(path)
+
+    class FailingActor(RecordingBackend):
+        def run_agent(self, *, exec_dir, **kwargs):
+            self.files = partial_actor_files(exec_dir)
+            if fault == "copy":
+                monkeypatch.setattr("pytest_codex_evals.runner.retain_side_workspace", fail_retention)
+            elif fault == "source-stat":
+                monkeypatch.setattr(Path, "lstat", source_stat)
+            else:
+                monkeypatch.setattr(Path, "exists", destination_stat)
+            raise failure
+
+    backend = FailingActor()
+    with pytest.raises(subprocess.TimeoutExpired) as caught:
+        run_case(repo_root=tmp_path, run_root=run_root, case=sanity_case(fixture_dir=fixture),
+                 skill_dir=skill, sides=("with_skill",), backend=backend)
+
+    assert caught.value is failure
+    for name, contents in backend.files.items():
+        assert (execution_root / "with_skill" / name).read_text() == contents
+    notes = "\n".join(failure.__notes__)
+    assert str(execution_root) in notes
+    assert str(execution_root / "with_skill") in notes
+    assert str(run_root / "cases/sample/service/direct/with_skill") in notes
+    assert f"{type(copy_error).__name__}: {copy_error}" in notes
+    assert not backend.judge_timeouts
 
 
 @pytest.mark.parametrize("outcomes", [["pass", "not_proven", "not_applicable"], ["not_applicable"] * 3,
