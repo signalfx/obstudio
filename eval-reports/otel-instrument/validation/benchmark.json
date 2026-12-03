@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261203T051822120301Z",
+    "run_id": "20261203T054944433882Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -18,8 +18,7 @@
     "rubric_enabled": false,
     "runtime_enabled": false,
     "workers": "1",
-    "validation_scope": "full",
-    "execution_note": "Validation report assembly retains93 rows from full collection 20261203T045949597152Z; only MCP is replaced by its actual fresh collection 20261203T051202819323Z. Original raw rows/maps remain unchanged. No actor or model execution is represented."
+    "validation_scope": "full"
   },
   "evals": [
     {
@@ -1027,7 +1026,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "1b4a3a59df9e2e73bca8495ce96846b4bed5b61dc3f185242e61e512dd75c97d",
+    "digest": "843ed2d46735dc1e2a4fe115a4f04353ec3cf464ff8016ad8ec2f994b1c55432",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1438,7 +1437,7 @@
       "evals/go/kvstore/kvstore/store.go": "eb8c09d0220e8816f3f6bb8a6fae9c86c44823048065ed12cf56cf9f6e6b98fd",
       "evals/go/kvstore/kvstore/store_test.go": "23532aff7f33ce9ce0937e10b915c0b3e136b6382c98c16aada5fcf711b0c96b",
       "evals/go/kvstore/spec.md": "4eb0f6f554cb707e1a3290b6b76a1f5e74af5100d2938fb2734e079798d29c7a",
-      "evals/go/kvstore/eval/inputs/otel-audit.json": "147874b394da715f2fc7d89afe1cf5fec2c96398bfaebb50cdb03b3879c8e4d5",
+      "evals/go/kvstore/eval/inputs/otel-audit.json": "927b723faf017844b8604a48f62eba7a3351a35d5056355599780a1c6aa84fa0",
       "evals/go/kvstore/eval/qual/incident-readiness.json": "528e4258800b4f152cc6f2cc367bf160b06815bda2e98ddbfe63e3df19e00ac0",
       "evals/go/kvstore/eval/qual/instrument.json": "424f3713773685fb1947c36602206747299c662631731a134ce03e324a7d2738",
       "evals/go/kvstore/eval/runtime/App.Dockerfile": "a5fd8ddcda7b4d4aa9345c8b1f906ed8455a7e6b542731dd41ffad176f573d43",
@@ -1665,7 +1664,7 @@
       "evals/python/mcp-ai-tool-demo/Makefile": "87d12c2866f8dbd360a98ed53448c98ee805fa7f55a7b61e03862734fa4f63a2",
       "evals/python/mcp-ai-tool-demo/README.md": "56f9c6b444d4fc18a62c0f8bed5dbcd21c81ac5753911d25a8d61cb2816b6d73",
       "evals/python/mcp-ai-tool-demo/app.py": "3e224b78e316ad5ee07fa06f2773be2a5299e1b3a8d8e12febd0b33ef17718c4",
-      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "20ae8469059d3181e53a298d19bace5870b2343cb6a56ba822307d64bdb0a39d",
+      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "40a3292d43d12c863957b4ef6082a0aa84899dabf230d9b37cef76a45c506387",
       "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "42ce0882877ac80bfe70e8452e01c19561015a51e158db5116e5da6a85aba7b4",
       "evals/python/mcp-ai-tool-demo/load_demo.py": "5bec26d9d8fd272dbdd779ab2dfb7bbb7134648ee65960537516354fcb428660",
       "evals/python/mcp-ai-tool-demo/pyproject.toml": "d0aed70f07d1a77a413afe435daa70c5e403da903e07511ba23b0232fc0e4375",

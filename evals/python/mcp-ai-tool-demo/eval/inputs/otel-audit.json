@@ -32,8 +32,8 @@
     },
     {
       "check": "Runtime/startup",
-      "finding": "Make dev runs uvicorn app:app; make test compiles the Python sources.",
-      "source": "app.py:17-198"
+      "finding": "Make dev sets OTEL_SERVICE_NAME=mcp-ai-tool-demo and runs uvicorn app:app; make test compiles the Python sources.",
+      "source": "Makefile:6-7; Makefile:14-15"
     },
     {
       "check": "GenAI ownership",
