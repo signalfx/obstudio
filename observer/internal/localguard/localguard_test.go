@@ -125,3 +125,42 @@ func TestMiddlewareAllowAnyHost(t *testing.T) {
 		})
 	}
 }
+
+func TestMiddlewareCrossSiteNavigation(t *testing.T) {
+	handler := Middleware(Options{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	tests := []struct {
+		name, method, path, mode, dest string
+		want                           int
+	}{
+		{"link to UI root", http.MethodGet, "/", "navigate", "document", http.StatusOK},
+		{"link to cloud tab", http.MethodGet, "/?tab=cloud", "navigate", "document", http.StatusOK},
+		{"link to UI asset path", http.MethodGet, "/assets/main.js", "navigate", "document", http.StatusOK},
+		{"HEAD navigation", http.MethodHead, "/", "navigate", "document", http.StatusOK},
+		{"navigation to API", http.MethodGet, "/api/query/stats", "navigate", "document", http.StatusForbidden},
+		{"navigation to MCP", http.MethodGet, "/mcp", "navigate", "document", http.StatusForbidden},
+		{"navigation to otel", http.MethodGet, "/otel/v1/traces", "navigate", "document", http.StatusForbidden},
+		{"iframe navigation", http.MethodGet, "/", "navigate", "iframe", http.StatusForbidden},
+		{"fetch to UI root", http.MethodGet, "/", "cors", "empty", http.StatusForbidden},
+		{"image load of UI root", http.MethodGet, "/", "no-cors", "image", http.StatusForbidden},
+		{"POST navigation", http.MethodPost, "/", "navigate", "document", http.StatusForbidden},
+		{"missing mode and dest", http.MethodGet, "/", "", "", http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Host = "127.0.0.1:17900"
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+			if tc.mode != "" {
+				req.Header.Set("Sec-Fetch-Mode", tc.mode)
+			}
+			if tc.dest != "" {
+				req.Header.Set("Sec-Fetch-Dest", tc.dest)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("%s %s mode=%q dest=%q: got %d, want %d", tc.method, tc.path, tc.mode, tc.dest, rec.Code, tc.want)
+			}
+		})
+	}
+}

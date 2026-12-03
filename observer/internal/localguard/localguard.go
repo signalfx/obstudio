@@ -58,14 +58,41 @@ func Middleware(opts Options, next http.Handler) http.Handler {
 // no-cors GETs (img, script, navigation) that carry no Origin header and whose
 // responses the page cannot read but whose side effects would still run.
 // "same-origin" and "none" (user typed the URL) pass, as do clients that send
-// no header at all (MCP clients, curl, Node).
+// no header at all (MCP clients, curl, Node). A cross-site top-level page load
+// of the UI is also allowed, so a plain link such as
+// http://127.0.0.1:17900/?tab=cloud works from any web page.
 func FetchSiteAllowed(r *http.Request) bool {
 	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
 	case "cross-site", "same-site":
-		return false
+		return isUIPageNavigation(r)
 	default:
 		return true
 	}
+}
+
+// nonUIPrefixes are routes that are never a page a person navigates to.
+var nonUIPrefixes = []string{"/api/", "/mcp", "/otel/", "/v2/"}
+
+// isUIPageNavigation reports whether r is a top-level browser navigation (a
+// link click or redirect) to a UI page. Framing is excluded by requiring the
+// document destination, and the response is not readable by the linking page.
+func isUIPageNavigation(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+
+	if !strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") ||
+		!strings.EqualFold(r.Header.Get("Sec-Fetch-Dest"), "document") {
+		return false
+	}
+
+	for _, prefix := range nonUIPrefixes {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // HostAllowed reports whether a Host header names a loopback host, on any port.
