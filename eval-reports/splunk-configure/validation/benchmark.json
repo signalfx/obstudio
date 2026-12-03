@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "splunk-configure",
-    "run_id": "20261105T170440974321Z",
+    "run_id": "20261201T194310826053Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -58,15 +58,16 @@
       "case": "python/ai-assistant-demo",
       "language": "python",
       "service": "ai-assistant-demo",
-      "prompt_count": 1,
+      "prompt_count": 2,
       "prompts": [
-        "finding-group-configure"
+        "finding-group-configure",
+        "terraform-bypass-consent"
       ],
       "definition_path": "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json",
       "eval_dir": "evals/python/ai-assistant-demo",
       "skill_path": "skills/splunk-configure",
       "sanity_check_count": 0,
-      "rubric_check_count": 7,
+      "rubric_check_count": 8,
       "runtime_check_count": 0
     },
     {
@@ -89,15 +90,15 @@
   ],
   "summary": {
     "eval_count": 4,
-    "case_count": 5,
-    "prompt_count": 5,
+    "case_count": 6,
+    "prompt_count": 6,
     "sanity_check_count": 0,
-    "rubric_check_count": 22,
+    "rubric_check_count": 31,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "bc9dd0b722d36ae22ade8ebd5555cdc0e9e8c483ca307c075a33008830afc6d1",
+    "digest": "e7fa66368e7cfe049a015d97d0f6a118733d8b09970ba74ff6a4b6f82258ea75",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -112,7 +113,7 @@
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
-      "skills/references/ledger-template.md": "0db4852ae8e977c86eb65d9ec5fd3ee0373e89bbb94d2eb4e6e88ef3909b8cbc",
+      "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/report-flow-contract.md": "d00ca857d4a875dcdb8a699cbf82eda612f42a4f88152ff7a83b4a74eb1b4d0f",
       "skills/references/scripts/observe_report.py": "3c1dc1386357e2cc9dc4f2d0f183cc8f4d0c7f45bb064de15196d071212be8cc",
@@ -127,7 +128,7 @@
       "skills/references/tests/test_observe_report_flow.py": "a895ca4165a196ff8ab0ffb73a1c6dcf859d27cf59cd5f335ce4fe1c9ca7392e",
       "skills/references/tests/test_observe_report_html.py": "32183996d90eb073b9ece7bcd05613ea3552512af7f6f8acfc7171d45eaf2382",
       "skills/references/tests/test_observe_report_selection.py": "c2a441002d8392b9ea5cfdb52cee7e0b75000542334c2a3eb3bc8cff48a0d7c7",
-      "skills/splunk-configure/SKILL.md": "3b37e54a8c6adae72b3bfab041f0ce5fefdc8d2a90a6099d80a9b96dc3afd635",
+      "skills/splunk-configure/SKILL.md": "2e45e0647e0dbf8a9bbbd6d42310b7a0edc37056eb9df89fcdce20d5373aa1d0",
       "skills/splunk-configure/references/detector-classification.md": "c389dc47e64719b46fe0ee8674231e6dc8f61c27d59d828c2bc10b5032971295",
       "skills/splunk-configure/references/terraform-templates.md": "68dabdd5c40321baf57522de55cfa9c182557ed7791475998d814f004da835fc",
       "skills/splunk-configure/scripts/validate_configure_output.py": "21e9f845308434499c6ae19d7d9043e5fcca01ae8840d6a68cc782e82c9fc09e",
@@ -141,7 +142,7 @@
       "evals/python/ai-assistant-demo/eval_runner.py": "6b685cf5472871a9b227e652e47fd23a68b5ffe38021d4b6f3802236be65e2c8",
       "evals/python/ai-assistant-demo/load_demo.py": "a33aef8a368b24c3351f46722f2caab5ecf4b2791a998b058d7c4a458ff8f2e0",
       "evals/python/ai-assistant-demo/pyproject.toml": "90be0bda1c6147fc324325b0f8a65a82499d65840df190a76b633c992e511f00",
-      "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json": "53578b85f2053a0f828247ebf676c234b57f0f568325741f08fb3054587255da",
+      "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json": "2cbee6e06c6d5936a0e46d180b1a8d5a1ca8bc4de1f8812d358ecc16704ca3c6",
       "evals/sanity/skill-smoke/eval/sanity/configure.json": "4bcf81ab14664c2959d686bafe5dd567da44255e148ae0ec41a1ec6561113037",
       "evals/sanity/skill-smoke/service.txt": "f12a15fa6558c9a6bffef960c13d4e59bfa029470fe42c81b9c3491b5e4368e9"
     },
@@ -176,6 +177,13 @@
         "eval_inputs": [
           "eval/inputs/finding-group-snapshot.json"
         ]
+      },
+      {
+        "definition_path": "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json",
+        "fixture_dir": "evals/python/ai-assistant-demo",
+        "prompt_id": "terraform-bypass-consent",
+        "eval_kind": "rubric",
+        "eval_inputs": []
       },
       {
         "definition_path": "evals/sanity/skill-smoke/eval/sanity/configure.json",

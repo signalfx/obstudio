@@ -73,14 +73,18 @@ Also read `.observe/dashboards.md` if present for the panel rationale that helps
 resolve ambiguous UNCERTAIN cases.
 
 Also read `.observe/dashboard-sync.md` (the ledger from any prior run) if it
-exists. Collect any chart IDs listed under **Orphan charts** — these are charts
+exists. Collect any chart IDs listed under **Orphan charts** (skip rows whose
+Outcome is `deleted` or `reused`). These are charts
 that were successfully POSTed in a previous run but whose dashboard POST/PUT
 failed, leaving them unreferenced. Before classifying any panel as GAP and
 creating a new chart, check whether a matching orphan ID exists (match by
 `name`, `programText` fingerprint, or metric+filter+type). If a match is found,
 reuse the orphan chart ID instead of creating a duplicate, then clear it from
-the orphan list. After the full run, explicitly delete any remaining unmatched
-orphan chart IDs via `DELETE /v2/chart/{id}` so they do not accumulate.
+the orphan list. Never delete a remaining unmatched orphan on your own: list
+each one in the Step 5 confirmation diff under "Orphan charts to delete" and
+call `DELETE /v2/chart/{id}` only for the orphans the user confirmed there.
+Orphans the user declines, or does not answer for, are kept and stay in the
+ledger.
 
 ### Step 2 -- Parse Local Specs
 
@@ -154,8 +158,9 @@ diff and describe the creation plan you would execute. Explicitly state:
    must precede the dashboard that belongs to it.
 2. Orphan-chart recovery — if the dashboard POST fails after charts were
    already created, those charts exist but reference nothing; record their IDs
-   in the ledger so a re-run can reuse or delete them via `DELETE /v2/chart/{id}`
-   before recreating, never silently leaving orphans.
+   in the ledger so a re-run can reuse them, or offer to delete them (only after
+   the user confirms each one in the diff) via `DELETE /v2/chart/{id}`, never
+   silently leaving or silently deleting orphans.
 
 ```
 ## Dashboard Publish Diff — <service-name>
@@ -175,13 +180,35 @@ diff and describe the creation plan you would execute. Explicitly state:
 |-------------|--------|------|--------|--------|
 | p99_latency | http.server.request.duration | time_series | GAP | no live chart with metric=http.server.request.duration + filter service.name=<svc> + type time_series in dashboard |
 
+### Orphan charts to delete (only if the ledger lists unmatched orphans)
+| Chart ID | Name | Why it is an orphan |
+|----------|------|---------------------|
+| <chart-id> | p99_latency | created by a prior run (<ledger date>), dashboard POST/PUT failed, no local spec matches it |
+
 ---
 N groups, N dashboards, N charts will be created. N UNCERTAIN need manual review.
-Confirm? (yes/no)
+Confirm creation? (yes/no)
+N orphan charts are listed for deletion. Delete which? (all / list of chart IDs / none)
 ```
 
-If there are zero GAPs and zero UNCERTAINs, report all-COVERED, skip to Step 7,
-and write the ledger.
+Ask the creation question and the orphan question separately. Declining or
+not answering the orphan question means keep every orphan: the default is
+none. Only a chart ID the user was shown and confirmed can ever be deleted:
+a prior-run orphan from this table, or an orphan created in this run that was
+shown at the end of Step 6. Omit the orphan section entirely when there are no
+unmatched orphans.
+
+If there are zero GAPs and zero UNCERTAINs, report all-COVERED and skip to Step
+7. If unmatched orphans exist, still show the orphan section, ask the orphan
+question, and run the orphan deletion procedure below before Step 7. Write the
+ledger either way.
+
+**Orphan deletion procedure (runs on every path, including all-COVERED).** Call
+`DELETE /v2/chart/{id}` one chart at a time, and only for chart IDs the user
+confirmed. Record each outcome in the ledger's **Orphan charts** section:
+`deleted`, `kept` (declined or unanswered), `failed` (with the error), or
+`reused` (matched and used by a new dashboard). On the create path, run this
+after Step 6 finishes, so it also covers orphans created in this run.
 
 ### Step 6 -- Create GAPs (chart-first ordering)
 
@@ -277,8 +304,14 @@ sequentially so progress is visible and failures are attributable.
 
 **Orphan-chart recovery:** if the dashboard POST fails after charts were created,
 the charts already exist but reference nothing. Record their ids in the ledger so
-a re-run can either reuse them (match by metric+filter+type) or delete them
-(`DELETE /v2/chart/{id}`) before recreating — never silently leave orphans.
+a re-run can either reuse them (match by metric+filter+type) or, with the
+user's confirmation, delete them. Orphans created in this run were not in the
+Step 5 diff, so do not delete them now: show them to the user, ask which to
+delete (all / list of chart IDs / none, default none), and call
+`DELETE /v2/chart/{id}` only for the IDs the user names. Anything not
+confirmed stays listed under **Orphan charts** in the ledger. Then run the
+orphan deletion procedure from Step 5 for these IDs and for any prior-run
+orphans the user confirmed in the Step 5 diff.
 
 ### Step 7 -- Write Ledger
 
@@ -319,9 +352,21 @@ partial failure, or zero-gap no-op):
 | Local Chart | Metric | Type | Status | Chart ID | Reason |
 |-------------|--------|------|--------|----------|--------|
 
+## Orphan charts
+
+| Chart ID | Name | Outcome | Reason |
+|----------|------|---------|--------|
+
 ---
 *Generated by splunk-dashboard-publish on <YYYY-MM-DD>*
 ```
+
+The **Orphan charts** section is what Step 1 reads on the next run, so the
+overwrite must carry forward every orphan that is still unresolved: `kept` and
+`failed` rows stay, with their IDs and names. `deleted` and `reused` rows may be
+kept as history but are no longer treated as orphans. Never drop a `kept` or
+`failed` orphan from the ledger. Omit the section only when the run saw no
+orphans at all.
 
 Every row's **Reason** must be non-empty and concrete (name the live object + the
 match basis for COVERED; what was searched and found absent for GAP; the specific
