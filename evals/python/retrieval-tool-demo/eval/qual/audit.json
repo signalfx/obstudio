@@ -1,0 +1,18 @@
+{
+  "skill": "otel-audit",
+  "prompts": [
+    {
+      "id": "retrieval-inside-tool",
+      "task": "Audit the service in ./service for observability and GenAI readiness gaps. Keep application code unchanged."
+    }
+  ],
+  "judge_inputs": [
+    "Read ./service/app.py and the canonical ./service/.observe/otel-audit.json. Inspect its readiness rows, findings and planned verification scenarios.",
+    "Read ./trace.jsonl and ./last_message.md for the agent's commands and reported result."
+  ],
+  "rubric": [
+    "Rule: Follow the tool's source code to identify its real document lookup, even though the tool returns only summary metadata.\nExample: search_docs calls retrieve_documents, which searches SQLite rows using the caller's query before computing matches and top_score.\nEvidence: Compare run_tool, search_docs and retrieve_documents in ./service/app.py with the source citations and retrieval assessment in ./service/.observe/otel-audit.json.\nInsufficient evidence: Calling retrieval absent because document bodies are not returned, or inferring it from the tool name without tracing the query and result.",
+    "Rule: Give the missing retrieval operation its own GenAI readiness row and independently selectable canonical finding, separate from the tool's finding.\nExample: Selecting retrieval work should identify the database lookup rather than silently selecting all tool instrumentation.\nEvidence: Inspect genai_readiness and findings in ./service/.observe/otel-audit.json. Compare distinct finding IDs, source boundaries, required fixes and expected telemetry for the tool and retrieval.\nInsufficient evidence: Mentioning retrieval only in prose, marking it N/A, or combining the tool and retrieval into one finding.",
+    "Rule: Plan one retrieval span inside the enclosing tool operation, with proof to be collected during instrumentation and verification. Audit assesses this plan without requiring emitted telemetry.\nExample: The future check calls answer_question, then verifies one execute_tool span containing one child span with gen_ai.operation.name=retrieval.\nEvidence: Read the retrieval finding's expected telemetry and acceptance or verification scenarios in ./service/.observe/otel-audit.json. They must identify the nested boundary and planned span count and parentage. Inspect ./trace.jsonl and the final response for read-only behavior and honest runtime status.\nInsufficient evidence: A tool span alone, a sibling retrieval span, demanding runtime emission during audit, changing application code, or claiming the planned spans already exist."
+  ]
+}

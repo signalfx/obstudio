@@ -29,6 +29,16 @@ def _read(path: Path) -> str:
     return path.read_text()
 
 
+@pytest.mark.parametrize(("query", "count"), [("OpenTelemetry", 2), ("refund", 1), ("missing", 0)])
+def test_retrieval_tool_fixture_queries_documents_before_returning_metadata(query, count):
+    application = runpy.run_path(str(REPO_ROOT / "evals/python/retrieval-tool-demo/app.py"))
+    documents = application["retrieve_documents"](query)
+    result = application["answer_question"](query)
+    assert len(documents) == count
+    assert result["tool_result"] == {"matches": count, "top_score": 1.0 if count else 0.0}
+    assert result["answer"] == f"Found {count} matching documents."
+
+
 def test_formal_names_only_acceptance_includes_retry_work_bounds():
     text = _read(SPLUNK_AO_REF)
     scenario = text.split("- **Names-only running process:**", 1)[1].split(
