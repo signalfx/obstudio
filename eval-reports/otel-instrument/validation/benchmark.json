@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261202T203829140810Z",
+    "run_id": "20261203T171239646358Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -970,7 +970,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "0a990a52965fda6ef3c95ada1560fd3cb02f3f1214f92fa3b81bc4b20edb0937",
+    "digest": "19670aa63fd293aee692db9acd325f79b87dde345eb5db1f6166a250e1359b4e",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1334,7 +1334,7 @@
       "skills/splunk-dashboard/SKILL.md": "299f403e5936e8700a1389543a367bedda6f28a429d68aa39c4c0267726fcc57",
       "skills/splunk-dashboard/references/dashboard-classification.md": "ba6dff4b76e63dad7356e304e083962a06b581c6925628ff778a6f6fab4efa87",
       "skills/splunk-dashboard/references/dashboard-templates.md": "a29c329acef70470dbc79c937c83ac32108bffc7b0a051fd8176768f0a028d44",
-      "skills/splunk-dashboard-publish/SKILL.md": "208834ba6ce6d859195ba04b294b9056406766dc6795b242a6ede59447e752b5",
+      "skills/splunk-dashboard-publish/SKILL.md": "f618ac239529a152b26a2f94714e1fb26fccf16664517712b044dad183fd6e1d",
       "skills/splunk-dashboard-publish/references/dashboard-coverage-model.md": "8538452c7dfba51693c6a36befbe74a67b0e7f677db936496a850249e18442ce",
       "skills/splunk-detector-publish/SKILL.md": "2a168cdea73b81e46ed39cb8bded81f83f5647bb0d65afd740b19b4fd5dec1ea",
       "skills/splunk-detector-publish/references/coverage-model.md": "9bca7ef0a57794f8d2f87173a51a4d9315dd4b4c311906ab90ba8014b43ccc92",
