@@ -8,7 +8,9 @@
 //     the observer's own origin.
 //   - DNS rebinding: a foreign hostname that resolves to 127.0.0.1 makes the
 //     page same-origin with the observer. Blocked by requiring the Host header
-//     to be a loopback name on the bound port.
+//     to be a loopback name. The port is not checked: rebinding is decided by
+//     the hostname, and mapped or forwarded ports (Docker, VS Code Remote) must
+//     keep working.
 //
 // Requests without an Origin header (MCP clients, curl, OTLP exporters) are
 // allowed as long as the Host check passes.
@@ -21,12 +23,11 @@ import (
 	"strings"
 )
 
-// Middleware rejects requests whose Host is not a loopback name on port, or
-// whose Origin is not the observer's own origin. An empty port skips the port
-// comparison but still requires a loopback hostname.
-func Middleware(port string, next http.Handler) http.Handler {
+// Middleware rejects requests whose Host is not a loopback name, or whose
+// Origin is not the observer's own origin.
+func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !HostAllowed(r.Host, port) {
+		if !HostAllowed(r.Host) {
 			http.Error(w, "request host is not allowed", http.StatusForbidden)
 
 			return
@@ -57,19 +58,14 @@ func FetchSiteAllowed(r *http.Request) bool {
 	}
 }
 
-// HostAllowed reports whether a Host header names loopback on the bound port.
-func HostAllowed(hostHeader, port string) bool {
-	host, hostPort, err := net.SplitHostPort(hostHeader)
+// HostAllowed reports whether a Host header names a loopback host, on any port.
+func HostAllowed(hostHeader string) bool {
+	host, _, err := net.SplitHostPort(hostHeader)
 	if err != nil {
-		// No port in the header means the scheme default (http, 80).
-		host, hostPort = strings.Trim(hostHeader, "[]"), "80"
+		host = strings.Trim(hostHeader, "[]")
 	}
 
-	if !IsLoopbackHostname(host) {
-		return false
-	}
-
-	return port == "" || hostPort == port
+	return IsLoopbackHostname(host)
 }
 
 // OriginAllowed reports whether the request carries no Origin header or an

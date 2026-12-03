@@ -7,7 +7,7 @@ import (
 )
 
 func TestMiddleware(t *testing.T) {
-	handler := Middleware("17900", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -24,8 +24,9 @@ func TestMiddleware(t *testing.T) {
 		{"same origin localhost", "localhost:17900", "http://localhost:17900", http.StatusOK},
 		{"rebinding host", "evil.example.com:17900", "", http.StatusForbidden},
 		{"rebinding host same origin", "evil.example.com:17900", "http://evil.example.com:17900", http.StatusForbidden},
-		{"wrong port", "127.0.0.1:9999", "", http.StatusForbidden},
-		{"no port is port 80", "127.0.0.1", "", http.StatusForbidden},
+		{"other port is fine", "127.0.0.1:9999", "", http.StatusOK},
+		{"no port", "127.0.0.1", "", http.StatusOK},
+		{"mapped port with matching origin", "127.0.0.1:27900", "http://127.0.0.1:27900", http.StatusOK},
 		{"foreign origin", "127.0.0.1:17900", "https://evil.example.com", http.StatusForbidden},
 		{"other loopback port origin", "127.0.0.1:17900", "http://127.0.0.1:3000", http.StatusForbidden},
 		{"null origin", "127.0.0.1:17900", "null", http.StatusForbidden},
@@ -49,7 +50,7 @@ func TestMiddleware(t *testing.T) {
 }
 
 func TestMiddlewareSecFetchSite(t *testing.T) {
-	handler := Middleware("17900", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	tests := []struct {
 		site string
 		want int
@@ -78,8 +79,8 @@ func TestMiddlewareSecFetchSite(t *testing.T) {
 	}
 }
 
-func TestMiddlewareEmptyPortSkipsPortCheck(t *testing.T) {
-	handler := Middleware("", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+func TestMiddlewareIgnoresPort(t *testing.T) {
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Host = "127.0.0.1:12345"
 	rec := httptest.NewRecorder()
