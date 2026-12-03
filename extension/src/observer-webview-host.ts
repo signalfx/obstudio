@@ -89,6 +89,7 @@ const requestIdPattern = /^[A-Za-z0-9_-]{8,128}$/;
 const observerStateVersionPattern = /^[A-Za-z0-9_-]{43}$/;
 const traceDetailPathPattern = /^\/api\/query\/traces\/[0-9a-fA-F]{32}$/;
 const allowedGetPaths = new Set([
+	'/api/artifacts',
 	'/api/audit/score',
 	'/api/config',
 	'/api/config/definitions',

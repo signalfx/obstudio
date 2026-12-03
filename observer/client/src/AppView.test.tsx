@@ -414,6 +414,7 @@ describe("AppView validation tab", () => {
     expect(helpMap["7"]).toMatch(/dashboards/i);
     expect(helpMap["8"]).toMatch(/cloud/i);
     expect(helpMap["9"]).toMatch(/config/i);
+    expect(helpMap["0"]).toMatch(/instrumentation/i);
     expect(helpMap["P"]).toMatch(/pause/i);
   });
 
@@ -986,6 +987,42 @@ describe("AppView tab-bar responsive layout", () => {
 
     restore();
     vi.restoreAllMocks();
+  });
+});
+
+describe("AppView instrumentation tab", () => {
+  function stubArtifactsFetch(): void {
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown) => ({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => (String(input).includes("/api/artifacts")
+        ? { artifacts: [{ name: "otel-audit.json", skill: "otel-audit", status: "missing", message: "No otel-audit.json yet." }] }
+        : {}),
+    })));
+  }
+
+  it("sits between Validation and Dashboards and opens with the 0 shortcut", async () => {
+    stubArtifactsFetch();
+    render(<AppView telemetry={makeTelemetryHandle([])} />);
+
+    const names = screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"));
+    expect(names.indexOf("Instrumentation")).toBe(names.findIndex((name) => name?.startsWith("Validation")) + 1);
+    expect(names.indexOf("Dashboards")).toBe(names.indexOf("Instrumentation") + 1);
+
+    fireEvent.keyDown(window, { key: "0" });
+    expect(screen.getByRole("tab", { name: "Instrumentation" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("article", { name: "Audit artifact" })).toBeTruthy();
+    expect(screen.getByRole("tabpanel", { name: "Instrumentation" })).toBeTruthy();
+  });
+
+  it("deep-links to the tab via ?tab=instrumentation", async () => {
+    window.history.replaceState({}, "", "/?tab=instrumentation");
+    stubArtifactsFetch();
+    render(<AppView telemetry={makeTelemetryHandle([])} />);
+
+    expect(screen.getByRole("tab", { name: "Instrumentation" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByRole("heading", { level: 2, name: "Instrumentation output" })).toBeTruthy();
   });
 });
 

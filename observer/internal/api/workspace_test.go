@@ -343,8 +343,24 @@ func TestWorkspaceQueryReadsTheNamedRepo(t *testing.T) {
 		t.Fatalf("active workspace = %q after a scoped read, want repoB", got)
 	}
 
+	artifactStatus := func(path string) audit.ArtifactStatus {
+		for _, file := range getJSON[artifactsResponse](t, mux, path).Artifacts {
+			if file.Name == "otel-audit.json" {
+				return file.Status
+			}
+		}
+		t.Fatalf("%s lists no otel-audit.json", path)
+		return ""
+	}
+	if got := artifactStatus("/api/artifacts"); got != audit.ArtifactMissing {
+		t.Fatalf("active repo B audit artifact = %s, want missing", got)
+	}
+	if got := artifactStatus("/api/artifacts?workspace=repoA"); got != audit.ArtifactOK {
+		t.Fatalf("repo A audit artifact = %s, want ok", got)
+	}
+
 	for _, name := range []string{"nope", "..", repoA, url.QueryEscape("../repoA")} {
-		for _, path := range []string{"/api/dashboards/preview", "/api/audit/score", "/api/audit/report", WorkspacePath} {
+		for _, path := range []string{"/api/dashboards/preview", "/api/audit/score", "/api/audit/report", "/api/artifacts", WorkspacePath} {
 			if code, body := getStatus(mux, path+"?workspace="+url.QueryEscape(name)); code != http.StatusNotFound {
 				t.Fatalf("GET %s?workspace=%q = %d %s, want 404", path, name, code, body)
 			}

@@ -216,6 +216,29 @@ export async function fetchWorkspaces(signal?: AbortSignal): Promise<WorkspaceLi
   };
 }
 
+/** What the artifacts view can show for one skill file. */
+export type SkillArtifactStatus = "ok" | "missing" | "invalid" | "too_large" | "error";
+
+/** One skill's latest machine-readable output (GET /api/artifacts). */
+export interface SkillArtifact {
+  /** Basename in the repo's .observe directory, e.g. "otel-verify.json". */
+  name: string;
+  /** Skill that writes it, without the "$", e.g. "otel-verify". */
+  skill: string;
+  status: SkillArtifactStatus;
+  /** RFC 3339 modification time, absent when the file is missing. */
+  modifiedAt?: string;
+  size?: number;
+  /** The file's parsed JSON, present only when status is "ok". */
+  content?: unknown;
+  message?: string;
+}
+
+export async function fetchArtifacts(signal?: AbortSignal, workspace?: string | null): Promise<SkillArtifact[]> {
+  const data = await fetchJSON<{ artifacts?: SkillArtifact[] } | null>(withWorkspace("/api/artifacts", workspace), { signal });
+  return Array.isArray(data?.artifacts) ? data.artifacts : [];
+}
+
 /** Where one repo's audit report lives; the report's relative links resolve under it. */
 export function auditReportPath(workspace?: string | null): string {
   return workspace ? `/api/workspaces/${encodeURIComponent(workspace)}/audit/report` : "/api/audit/report";
