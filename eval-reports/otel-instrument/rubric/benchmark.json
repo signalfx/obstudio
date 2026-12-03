@@ -7,14 +7,14 @@
     "mode": "with_skill",
     "eval_kind": "rubric",
     "skill": "otel-instrument",
-    "run_id": "20261203T024228642535Z",
+    "run_id": "20261203T061912901584Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "gpt-6.1-sol",
     "rubric_enabled": true,
     "runtime_enabled": false,
-    "workers": "5 + 1 in separate rubric cohorts",
+    "workers": "1",
     "config_path": "evals/codex-evals.toml",
-    "execution_note": "Actor/grader results using inputs that match this report\u2019s source manifest: five cases from 20261203T015224506542Z (1200-second actor budget, 5-worker pool); model-directed case from 20261203T015224506539Z (1800-second actor budget, 1-worker pool). All measured checks pass."
+    "execution_note": "Five retained case results keep their original actor/judge paths: four from 20261203T015224506542Z (1200-second actor budget), one model-directed case from 20261203T015224506539Z (1800-second actor budget). Only the MCP result is replaced by its actual run 20261203T055422918401Z (1200-second actor budget). All three source cohorts use evals/codex-evals.toml and a 900-second judge budget. Original scores, traces, grades and source maps are retained; this run ID labels report assembly only."
   },
   "summary": {
     "eval_count": 6,
@@ -22,11 +22,11 @@
     "failure_count": 0,
     "with_skill": {
       "prompt_count": 6,
-      "command_count": 314,
-      "duration_seconds": 4560.331,
-      "agent_duration_seconds": 3937.991,
-      "tokens": 28778817,
-      "agent_tokens": 24173489,
+      "command_count": 312,
+      "duration_seconds": 4706.217,
+      "agent_duration_seconds": 4100.945,
+      "tokens": 29918228,
+      "agent_tokens": 25512077,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
@@ -34,14 +34,14 @@
         "observed": true,
         "usage_record_count": 6,
         "selected_record_count": 6,
-        "input_tokens": 23964746,
-        "cached_input_tokens": 23215232,
+        "input_tokens": 25294434,
+        "cached_input_tokens": 24545280,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 208743,
-        "reasoning_output_tokens": 57223,
+        "output_tokens": 217643,
+        "reasoning_output_tokens": 61417,
         "provider_total_tokens": null,
-        "derived_total_tokens": 24173489,
-        "effective_total_tokens": 24173489,
+        "derived_total_tokens": 25512077,
+        "effective_total_tokens": 25512077,
         "coverage": {
           "record_count": 6,
           "modeled_count": 6,
@@ -62,24 +62,24 @@
       "rubric": {
         "passed": 47,
         "total": 47,
-        "average_score": 99.16666666666667
+        "average_score": 99.0
       },
-      "rubric_tokens": 4605328,
-      "rubric_duration_seconds": 556.913,
+      "rubric_tokens": 4406151,
+      "rubric_duration_seconds": 536.1,
       "rubric_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
         "usage_record_count": 6,
         "selected_record_count": 6,
-        "input_tokens": 4580605,
-        "cached_input_tokens": 4081664,
+        "input_tokens": 4382078,
+        "cached_input_tokens": 3881472,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 24723,
-        "reasoning_output_tokens": 5908,
+        "output_tokens": 24073,
+        "reasoning_output_tokens": 5567,
         "provider_total_tokens": null,
-        "derived_total_tokens": 4605328,
-        "effective_total_tokens": 4605328,
+        "derived_total_tokens": 4406151,
+        "effective_total_tokens": 4406151,
         "coverage": {
           "record_count": 6,
           "modeled_count": 6,
@@ -191,9 +191,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/go/chi-basic/qual-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/go/chi-basic/qual-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/go/chi-basic/qual-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/go/chi-basic/qual-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/go/chi-basic/qual-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/go/chi-basic/qual-instrument/with_baseline.json"
       }
     },
     {
@@ -286,9 +286,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/ai-assistant-demo/qual-finding-group-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/ai-assistant-demo/qual-finding-group-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/ai-assistant-demo/qual-finding-group-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/ai-assistant-demo/qual-finding-group-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/ai-assistant-demo/qual-finding-group-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/ai-assistant-demo/qual-finding-group-instrument/with_baseline.json"
       }
     },
     {
@@ -381,9 +381,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/checkout-red-demo/qual-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/checkout-red-demo/qual-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/checkout-red-demo/qual-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/checkout-red-demo/qual-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/checkout-red-demo/qual-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/checkout-red-demo/qual-instrument/with_baseline.json"
       }
     },
     {
@@ -476,9 +476,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/galileo-agent-demo/qual-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/galileo-agent-demo/qual-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/galileo-agent-demo/qual-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/galileo-agent-demo/qual-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/galileo-agent-demo/qual-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/galileo-agent-demo/qual-instrument/with_baseline.json"
       }
     },
     {
@@ -492,11 +492,11 @@
       ],
       "with_skill": {
         "prompt_count": 1,
-        "command_count": 94,
-        "duration_seconds": 818.676,
-        "agent_duration_seconds": 712.729,
-        "tokens": 4872494,
-        "agent_tokens": 3916482,
+        "command_count": 92,
+        "duration_seconds": 964.562,
+        "agent_duration_seconds": 875.683,
+        "tokens": 6011905,
+        "agent_tokens": 5255070,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -504,14 +504,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 3875819,
-          "cached_input_tokens": 3747072,
+          "input_tokens": 5205507,
+          "cached_input_tokens": 5077120,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 40663,
-          "reasoning_output_tokens": 8670,
+          "output_tokens": 49563,
+          "reasoning_output_tokens": 12864,
           "provider_total_tokens": null,
-          "derived_total_tokens": 3916482,
-          "effective_total_tokens": 3916482,
+          "derived_total_tokens": 5255070,
+          "effective_total_tokens": 5255070,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -532,24 +532,24 @@
         "rubric": {
           "passed": 8,
           "total": 8,
-          "average_score": 97.0
+          "average_score": 96.0
         },
-        "rubric_tokens": 956012,
-        "rubric_duration_seconds": 99.156,
+        "rubric_tokens": 756835,
+        "rubric_duration_seconds": 78.343,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 951701,
-          "cached_input_tokens": 850176,
+          "input_tokens": 753174,
+          "cached_input_tokens": 649984,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 4311,
-          "reasoning_output_tokens": 1193,
+          "output_tokens": 3661,
+          "reasoning_output_tokens": 852,
           "provider_total_tokens": null,
-          "derived_total_tokens": 956012,
-          "effective_total_tokens": 956012,
+          "derived_total_tokens": 756835,
+          "effective_total_tokens": 756835,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -571,9 +571,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/mcp-ai-tool-demo/qual-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/mcp-ai-tool-demo/qual-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/mcp-ai-tool-demo/qual-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/mcp-ai-tool-demo/qual-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/mcp-ai-tool-demo/qual-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/mcp-ai-tool-demo/qual-instrument/with_baseline.json"
       }
     },
     {
@@ -666,16 +666,16 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/model-directed-agent/qual-resource-table-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/model-directed-agent/qual-resource-table-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T024228642535Z/results/python/model-directed-agent/qual-resource-table-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/model-directed-agent/qual-resource-table-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/model-directed-agent/qual-resource-table-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261203T061912901584Z/results/python/model-directed-agent/qual-resource-table-instrument/with_baseline.json"
       }
     }
   ],
   "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "2b8c2e88ac21e8c67855cce2b0b9b9bf9f433b94d213150250c6a16bbe741390",
+    "digest": "d445cb58f9ad49a2cfc4bda0903d8bfcebb188b17538d22167d7d4bd430f1e30",
     "eval_kinds": [
       "rubric"
     ],
@@ -756,8 +756,8 @@
       "evals/python/mcp-ai-tool-demo/Makefile": "87d12c2866f8dbd360a98ed53448c98ee805fa7f55a7b61e03862734fa4f63a2",
       "evals/python/mcp-ai-tool-demo/README.md": "56f9c6b444d4fc18a62c0f8bed5dbcd21c81ac5753911d25a8d61cb2816b6d73",
       "evals/python/mcp-ai-tool-demo/app.py": "3e224b78e316ad5ee07fa06f2773be2a5299e1b3a8d8e12febd0b33ef17718c4",
-      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "58483da5c3d39f3f9cd8c028698e8fe8794578344ab7994092ca31e90a2c232a",
-      "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "87b8724903f98d8a5f303406f75bc176956cbbf16384a76016d5288737fd7f21",
+      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "5b610e6788d0d625336f3a927a51ae536999b7be724fc1a1c53a7e336540d2d7",
+      "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "f0cf7f1ea646d2d615925fbe60f9a4b8367e2eca5c129e024ff883f65b281aa0",
       "evals/python/mcp-ai-tool-demo/load_demo.py": "5bec26d9d8fd272dbdd779ab2dfb7bbb7134648ee65960537516354fcb428660",
       "evals/python/mcp-ai-tool-demo/pyproject.toml": "d0aed70f07d1a77a413afe435daa70c5e403da903e07511ba23b0232fc0e4375",
       "evals/python/model-directed-agent/README.md": "4df0874e3a6d9596a7362376aa7d143ae4a8537ba5de86033a468702f1e87519",
