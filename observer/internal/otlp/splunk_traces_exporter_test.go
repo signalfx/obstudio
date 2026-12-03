@@ -75,6 +75,27 @@ func TestNewSplunkTracesExporterRequiresRealmOrEndpoint(t *testing.T) {
 	}
 }
 
+func TestNewSplunkTracesExporterRejectsRealmThatChangesHost(t *testing.T) {
+	for _, realm := range []string{
+		"us0.evil.com/",
+		"evil.com#",
+		"us0@evil.com",
+		"us0:8443",
+		"us0.evil",
+		"US0",
+		"../us0",
+	} {
+		_, err := NewSplunkTracesExporter(SplunkTracesExporterConfig{
+			Enabled:     true,
+			Realm:       realm,
+			AccessToken: "test-token",
+		})
+		if err == nil || !strings.Contains(err.Error(), "invalid Splunk realm") {
+			t.Fatalf("realm %q: expected invalid realm error, got %v", realm, err)
+		}
+	}
+}
+
 func TestNewSplunkTracesExporterRequiresAccessToken(t *testing.T) {
 	_, err := NewSplunkTracesExporter(SplunkTracesExporterConfig{
 		Enabled: true,
