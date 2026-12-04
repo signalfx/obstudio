@@ -495,10 +495,12 @@ func sameSplunkConnectionRealm(
 }
 
 func (d *Dispatcher) splunkMetricsExportConfigure(args map[string]any) toolResult {
+	if _, ok := args["endpoint"]; ok {
+		return errorResult("configure Splunk metrics export: custom endpoints are not supported; set a realm instead")
+	}
 	cfg := otlp.SplunkMetricsExporterConfig{
 		Enabled:     boolArg(args, "enabled", false),
 		Realm:       strArg(args, "realm"),
-		Endpoint:    strArg(args, "endpoint"),
 		AccessToken: strArg(args, "accessToken"),
 	}
 	if seconds := intArg(args, "timeoutSeconds", 0); seconds > 0 {
@@ -804,18 +806,17 @@ func buildToolDefs(withSplunk bool, freeAccountEnabled ...bool) []toolDef {
 			},
 			toolDef{
 				Name:        "observer_splunk_metrics_export_configure",
-				Description: "Update the Splunk Observability Cloud metrics forwarding configuration at runtime. Use this to enable, disable, or change the realm, endpoint, or access token without restarting Splunk Observability Studio.",
+				Description: "Update the Splunk Observability Cloud metrics forwarding configuration at runtime. Use this to enable, disable, or change the realm or access token without restarting Splunk Observability Studio. Telemetry is sent to the Splunk Observability Cloud ingest host derived from the realm.",
 				InputSchema: jsonSchema{
 					Type: "object", AdditionalProperties: &f,
 					Properties: map[string]jsonSchema{
 						"enabled":        {Type: "boolean", Description: "Enable or disable Splunk metrics forwarding."},
-						"realm":          {Type: "string", Description: "Splunk realm (e.g. us0, us1, eu0). Ignored when endpoint is set."},
-						"endpoint":       {Type: "string", Description: "Custom OTLP ingest endpoint URL. Overrides realm-derived URL."},
+						"realm":          {Type: "string", Description: "Splunk realm (e.g. us0, us1, eu0). The ingest URL is derived from it."},
 						"accessToken":    {Type: "string", Description: "Splunk access token for authentication."},
 						"timeoutSeconds": {Type: "integer", Minimum: intPtr(1), Maximum: intPtr(120), Description: "Per-export HTTP timeout in seconds."},
 					},
 				},
-				Annotations: toolAnnot{Title: "Splunk Metrics Export Configure", IdempotentHint: true},
+				Annotations: toolAnnot{Title: "Splunk Metrics Export Configure", DestructiveHint: true, IdempotentHint: true, OpenWorldHint: true},
 			},
 			toolDef{
 				Name:        "observer_splunk_metrics_export_test",

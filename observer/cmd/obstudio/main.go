@@ -26,6 +26,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/audit"
 	"github.com/signalfx/obstudio/observer/internal/dashboards"
 	"github.com/signalfx/obstudio/observer/internal/freeaccount"
+	"github.com/signalfx/obstudio/observer/internal/localguard"
 	"github.com/signalfx/obstudio/observer/internal/mcp"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
@@ -54,6 +55,11 @@ const (
 	// already export (Heroku/foreman/PaaS lineage), which would silently bind the
 	// wrong port. obstudio owns its port, so it namespaces it like OTLP_*/OBSTUDIO_*.
 	observerPortEnv = "OBSTUDIO_PORT"
+
+	// observerReadHeaderTimeout bounds how long a client may take to send request
+	// headers, so a stalled connection cannot hold the listener open. It does not
+	// limit WebSocket or streaming responses.
+	observerReadHeaderTimeout = 10 * time.Second
 )
 
 type runConfig struct {
@@ -286,7 +292,7 @@ func run(config runConfig) error {
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)
 
-	srv := &http.Server{Addr: mainAddr, Handler: mux, ConnContext: rcv.HTTPConnContext}
+	srv := &http.Server{Addr: mainAddr, Handler: localguard.Middleware(localguard.Options{AllowAnyHost: !isLoopbackBindHost(host)}, mux), ConnContext: rcv.HTTPConnContext, ReadHeaderTimeout: observerReadHeaderTimeout}
 	mainListener, err := listenObserverHTTP("tcp", mainAddr)
 	if err != nil {
 		// We reached here having bound the OTLP ports, so this process owns the

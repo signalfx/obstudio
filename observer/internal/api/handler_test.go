@@ -105,8 +105,8 @@ func TestQueryTracesSuccess(t *testing.T) {
 	}
 
 	// Verify CORS headers
-	if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "*" {
-		t.Errorf("expected CORS origin *, got %s", origin)
+	if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "" {
+		t.Errorf("expected no CORS origin, got %s", origin)
 	}
 
 	// Verify Cache-Control header
@@ -593,8 +593,8 @@ func TestQueryTraceDetailSuccess(t *testing.T) {
 	}
 
 	// Verify CORS and Cache-Control headers
-	if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "*" {
-		t.Errorf("expected CORS origin *, got %s", origin)
+	if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "" {
+		t.Errorf("expected no CORS origin, got %s", origin)
 	}
 	if cache := resp.Header.Get("Cache-Control"); cache != "no-store" {
 		t.Errorf("expected Cache-Control no-store, got %s", cache)
@@ -2075,8 +2075,8 @@ func TestCORSHeaders(t *testing.T) {
 		resp := mustGet(t, server.URL+endpoint)
 		defer resp.Body.Close()
 
-		if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "*" {
-			t.Errorf("%s: expected CORS origin *, got %s", endpoint, origin)
+		if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "" {
+			t.Errorf("%s: expected no CORS origin, got %s", endpoint, origin)
 		}
 
 		if cache := resp.Header.Get("Cache-Control"); cache != "no-store" {
@@ -2270,22 +2270,14 @@ func TestOptionsPreflight(t *testing.T) {
 	resp := mustDo(t, req)
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusNoContent {
-		t.Errorf("expected status 204, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("expected status 403, got %d", resp.StatusCode)
 	}
 
-	if origin := resp.Header.Get("Access-Control-Allow-Origin"); origin != "*" {
-		t.Errorf("expected CORS origin *, got %s", origin)
-	}
-
-	methods := resp.Header.Get("Access-Control-Allow-Methods")
-	if methods == "" {
-		t.Errorf("expected Access-Control-Allow-Methods header, got empty")
-	}
-
-	headers := resp.Header.Get("Access-Control-Allow-Headers")
-	if headers == "" {
-		t.Errorf("expected Access-Control-Allow-Headers header, got empty")
+	for _, h := range []string{"Access-Control-Allow-Origin", "Access-Control-Allow-Methods", "Access-Control-Allow-Headers"} {
+		if got := resp.Header.Get(h); got != "" {
+			t.Errorf("expected no %s header, got %q", h, got)
+		}
 	}
 }
 

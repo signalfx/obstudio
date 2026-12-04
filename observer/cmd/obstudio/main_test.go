@@ -59,6 +59,37 @@ func TestRunServesConfigManagerAndSecureCloudConnection(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// The real server must refuse rebinding hosts and foreign origins on the
+	// API, MCP and OTLP routes, and still serve the same paths locally.
+	for _, tc := range []struct {
+		name, method, path, host, origin string
+	}{
+		{"rebinding host api", http.MethodGet, "/api/traces", "evil.example.com:" + strings.Split(listener.Addr().String(), ":")[1], ""},
+		{"rebinding host mcp", http.MethodPost, "/mcp", "evil.example.com", ""},
+		{"rebinding host otlp", http.MethodPost, "/otel/v1/traces", "evil.example.com", ""},
+		{"foreign origin api", http.MethodGet, "/api/traces", "", "https://evil.example.com"},
+		{"foreign origin mcp", http.MethodPost, "/mcp", "", "https://evil.example.com"},
+		{"foreign origin otlp", http.MethodPost, "/otel/v1/traces", "", "https://evil.example.com"},
+	} {
+		req, err := http.NewRequest(tc.method, base+tc.path, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.host != "" {
+			req.Host = tc.host
+		}
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		response, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s: status %d, want 403", tc.name, response.StatusCode)
+		}
+	}
 	for _, path := range []string{"/api/config", "/api/config/status", "/api/splunk/export"} {
 		response, err := client.Get(base + path)
 		if err != nil {

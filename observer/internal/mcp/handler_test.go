@@ -5353,6 +5353,49 @@ func TestSplunkToolDescriptionsUseFullProductName(t *testing.T) {
 	}
 }
 
+func TestSplunkMetricsExportConfigureToolHintsAndSchema(t *testing.T) {
+	var tool *toolDef
+	for _, def := range buildToolDefs(true) {
+		if def.Name == "observer_splunk_metrics_export_configure" {
+			d := def
+			tool = &d
+		}
+	}
+	if tool == nil {
+		t.Fatal("configure tool not advertised")
+	}
+	if !tool.Annotations.OpenWorldHint || !tool.Annotations.DestructiveHint {
+		t.Fatalf("configure tool must set openWorldHint and destructiveHint, got %+v", tool.Annotations)
+	}
+	if tool.Annotations.ReadOnlyHint {
+		t.Fatalf("configure tool must not be read-only, got %+v", tool.Annotations)
+	}
+	if _, ok := tool.InputSchema.Properties["endpoint"]; ok {
+		t.Fatal("configure tool must not accept a custom endpoint")
+	}
+}
+
+func TestSplunkMetricsExportConfigureRejectsEndpointArgument(t *testing.T) {
+	s := store.New()
+	metricsController, err := otlp.NewSplunkMetricsExportController(otlp.SplunkMetricsExporterConfig{})
+	if err != nil {
+		t.Fatalf("create metrics export controller: %v", err)
+	}
+	d := NewDispatcher(s, metricsController)
+
+	result := d.splunkMetricsExportConfigure(map[string]any{
+		"enabled":     true,
+		"endpoint":    "https://attacker.example.com/v2/datapoint/otlp",
+		"accessToken": "tok",
+	})
+	if !result.IsError {
+		t.Fatalf("expected endpoint argument to be rejected, got %+v", result)
+	}
+	if status := metricsController.Status(); status.Enabled {
+		t.Fatalf("export must stay disabled after a rejected configure, got %+v", status)
+	}
+}
+
 func TestToolsCallSplunkConnectionRealmReturnsOnlyRealm(t *testing.T) {
 	s := store.New()
 	metricsController, err := otlp.NewSplunkMetricsExportController(otlp.SplunkMetricsExporterConfig{

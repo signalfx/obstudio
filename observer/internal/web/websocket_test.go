@@ -12,6 +12,35 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/validator"
 )
 
+func TestWebSocketRejectsForeignOrigin(t *testing.T) {
+	mux := http.NewServeMux()
+	cleanup := Register(mux, store.New(), validator.NewStore())
+	defer cleanup()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/ws"
+
+	foreign := http.Header{"Origin": []string{"https://evil.example.com"}}
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, foreign)
+	if err == nil {
+		_ = conn.Close()
+
+		t.Fatal("expected foreign origin upgrade to be rejected")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for foreign origin, got %v", resp)
+	}
+
+	same := http.Header{"Origin": []string{server.URL}}
+	conn, _, err = websocket.DefaultDialer.Dial(wsURL, same)
+	if err != nil {
+		t.Fatalf("same-origin upgrade should succeed: %v", err)
+	}
+
+	_ = conn.Close()
+}
+
 func TestPausedConnectionStillReceivesValidationUpdates(t *testing.T) {
 	s := store.New()
 	v := validator.NewStore()
