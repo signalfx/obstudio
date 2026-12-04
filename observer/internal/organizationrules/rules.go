@@ -24,6 +24,7 @@ import (
 
 const (
 	MaxBytes          = 256 * 1024
+	MaxDocumentBytes  = 1 << 20
 	ProjectPath       = ".obstudio/rules.yaml"
 	CurrentAPIVersion = "obstudio.rules/v1alpha5"
 	maxSafeInteger    = 9007199254740991

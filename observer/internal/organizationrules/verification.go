@@ -67,6 +67,7 @@ type Verification struct {
 	Checks         []RequiredCheck      `json:"checks"`
 	Guidance       []GuidanceAssessment `json:"guidance,omitempty"`
 	ChecksStatus   string               `json:"checksStatus,omitempty"`
+	ChecksReason   string               `json:"checksReason,omitempty"`
 	GuidanceStatus string               `json:"guidanceStatus,omitempty"`
 }
 
@@ -428,6 +429,7 @@ func (report *Verification) Finish(current Bindings) {
 			return
 		}
 		report.ChecksStatus = report.Status
+		report.ChecksReason = report.Reason
 		if len(report.Checks) == 0 && current == report.Bindings {
 			report.ChecksStatus = "NOT_RUN"
 		}
