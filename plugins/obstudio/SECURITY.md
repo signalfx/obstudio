@@ -172,7 +172,8 @@ the one-time release download from GitHub described below.
   for configuration or secrets.
 - Files read: the plugin manifest, `.mcp.json`, `~/.obstudio/token-telemetry.json`
   (repository-correlation settings, no credentials, read by the correlation
-  hook), and for Codex only `~/.codex/config.toml`.
+  hook), and for Codex only `$CODEX_HOME/config.toml` (default
+  `~/.codex/config.toml`).
 - The repository-correlation event is POSTed only to a loopback
   `/v1/logs` endpoint. The hook rejects any other host or path.
 - The Studio child process receives an allowlisted environment (`PATH`, `HOME`,
