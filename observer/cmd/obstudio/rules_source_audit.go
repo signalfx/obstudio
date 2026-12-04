@@ -281,7 +281,7 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 			return out
 		}
 		ruleIDs, targets, gaps, fixes, evidence, constraints, attributes := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
-		presenceOnly := true
+		presenceOnly, allHaveAttributes := true, true
 		for _, member := range members {
 			ruleIDs = append(ruleIDs, member.RuleID)
 			if member.Target.ID != "" {
@@ -293,13 +293,15 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 				evidence = append(evidence, fmt.Sprintf("%s:%d", e.Path, e.Line))
 			}
 			constraints = append(constraints, member.RuleID+": "+strings.TrimSpace(member.Rule.Description+" "+member.Fix))
-			if values, ok := member.Rule.Check["attributes"].(map[string]any); ok {
-				for key, raw := range values {
-					attributes = append(attributes, key)
-					assertion, _ := raw.(map[string]any)
-					if len(assertion) != 1 || assertion["present"] != true {
-						presenceOnly = false
-					}
+			values, _ := member.Rule.Check["attributes"].(map[string]any)
+			if len(values) == 0 {
+				allHaveAttributes = false
+			}
+			for key, raw := range values {
+				attributes = append(attributes, key)
+				assertion, _ := raw.(map[string]any)
+				if len(assertion) != 1 || assertion["present"] != true {
+					presenceOnly = false
 				}
 			}
 		}
@@ -334,7 +336,7 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 		outcome := map[string]string{"span.required": "Consistent spans for the affected application paths", "metric.required": "The required measurement is available to monitoring queries", "log.required": "The required event is available in application logs", "resource.attributes": "Telemetry identifies its application and deployment", "guidance": firstOrganizationSentence(members[0].Fix)}[kind]
 		impact := map[string]string{"span.required": "Consistent spans let operators follow requests and compare traces across applications.", "metric.required": "Monitoring queries need the required metric and its configured properties.", "log.required": "The required event lets operators find relevant application logs.", "resource.attributes": "Resource attributes identify which application or deployment produced telemetry.", "guidance": members[0].Rule.Description}[kind]
 		acceptance := "Verify every affected target and required case against rules " + strings.Join(ruleIDs, ", ") + "."
-		if len(attributes) > 0 {
+		if allHaveAttributes && len(attributes) > 0 {
 			keys := strings.Join(attributes, ", ")
 			title = "Attribute checks are not satisfied on " + subject
 			gap = "The instrumentation does not meet the attribute requirements for " + subject + ": " + keys + "."

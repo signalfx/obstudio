@@ -138,6 +138,85 @@ func TestSourceAdapterRejectsEmptyRevisionAndUnsafeFiles(t *testing.T) {
 	}
 }
 
+func TestSourceLinksExcludeReportAndPolicyContents(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{".observe", ".obstudio", ".git"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name, "data"), []byte("before"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package app\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"app.go"}
+	for index, target := range []string{".observe", ".obstudio/data", ".git/data"} {
+		name := fmt.Sprintf("alias-%d", index)
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		names = append(names, name)
+	}
+	ctx := WithSourceAdapter(context.Background(), testSourceAdapter{revision: "export-1", names: names})
+	before, _, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".observe", ".obstudio", ".git"} {
+		if err := os.WriteFile(filepath.Join(root, name, "data"), []byte("after"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, _, err := CodeIdentity(ctx, root)
+	if err != nil || before != after {
+		t.Fatalf("report or policy alias changed codeHash: %v", err)
+	}
+	files, err := guidanceSource(ctx, root)
+	if err != nil || len(files) != 1 || files["app.go"] == "" {
+		t.Fatalf("review included metadata aliases or rejected valid source: %v %v", files, err)
+	}
+}
+
+func TestDirectorySourceLinksDoNotWalkTheTreeAgain(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package app\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		if err := os.Symlink(".", filepath.Join(root, name)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	ctx := WithSourceAdapter(context.Background(), testSourceAdapter{revision: "export-1", names: []string{"a", "b", "app.go"}})
+	before, _, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := guidanceSource(ctx, root)
+	if err != nil || len(files) != 1 || files["app.go"] == "" {
+		t.Fatalf("directory alias prevented source review: %v %v", files, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package changed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := CodeIdentity(ctx, root)
+	if err != nil || before == after {
+		t.Fatalf("real source changes were lost: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("app.go", filepath.Join(root, "b")); err != nil {
+		t.Fatal(err)
+	}
+	retargeted, _, err := CodeIdentity(ctx, root)
+	if err != nil || retargeted == after {
+		t.Fatalf("link target change was lost: %v", err)
+	}
+}
+
 func TestCodeHashUsesSortedPathsAndContentsForThousandFiles(t *testing.T) {
 	root := t.TempDir()
 	names := make([]string, 1000)

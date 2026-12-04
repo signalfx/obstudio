@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // CodeIdentity hashes the source adapter's inventory and returns its revision.
@@ -24,49 +25,53 @@ func CodeIdentity(ctx context.Context, directory string) (string, string, error)
 	return code, commit, err
 }
 
-func digestLinkedSource(root *os.Root, name string, depth int) (string, error) {
-	if depth > 32 {
-		return "", errors.New("source symlink nesting exceeds 32 levels")
+// Directory links bind their link text; the adapter inventories actual files.
+// Following them again would include ignored output and permit recursive walks.
+func digestLinkedSource(root *os.Root, name string) (string, error) {
+	info, excluded, err := linkedSourceInfo(root, name)
+	if err != nil {
+		return "", err
 	}
+	if info.IsDir() || excluded {
+		return "", nil
+	}
+	if !info.Mode().IsRegular() || info.Size() > 64<<20 {
+		return "", errors.New("linked source must be a regular file of at most 64 MiB")
+	}
+	data, err := root.ReadFile(name)
+	if err != nil {
+		return "", err
+	}
+	return Digest(data), nil
+}
+
+func linkedSourceInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
 	info, err := root.Stat(name)
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
-	if info.Mode().IsRegular() {
-		if info.Size() > 64<<20 {
-			return "", errors.New("linked source file exceeds 64 MiB")
-		}
-		data, err := root.ReadFile(name)
-		if err != nil {
-			return "", err
-		}
-		return Digest(data), nil
-	}
-	if !info.IsDir() {
-		return "", errors.New("linked source is not a regular file or directory")
-	}
-	dir, err := root.Open(name)
+	base, err := filepath.EvalSymlinks(root.Name())
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
-	children, err := dir.ReadDir(-1)
-	dir.Close()
+	target, err := filepath.EvalSymlinks(filepath.Join(base, name))
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
-	if len(children) > 10000 {
-		return "", errors.New("linked source directory exceeds entry limit")
+	relative, err := filepath.Rel(base, target)
+	if err != nil || !filepath.IsLocal(relative) {
+		return nil, false, errors.New("linked source escapes application directory")
 	}
-	contents := map[string]string{}
-	for _, child := range children {
-		value, err := digestLinkedSource(root, filepath.Join(name, child.Name()), depth+1)
-		if err != nil {
-			return "", err
+	return info, excludedSourcePath(filepath.ToSlash(relative)), nil
+}
+
+func excludedSourcePath(name string) bool {
+	for _, directory := range []string{".observe", ".obstudio", ".git"} {
+		if name == directory || strings.HasPrefix(name, directory+"/") {
+			return true
 		}
-		contents[child.Name()] = value
 	}
-	encoded, _ := json.Marshal(contents)
-	return Digest(encoded), nil
+	return false
 }
 
 func MergeSection(path, section string, value any) error {

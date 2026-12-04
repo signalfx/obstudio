@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 )
 
 type EvidenceFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
-	Mode   string `json:"mode,omitempty"` // Retained when reading older evidence.
 }
 
 // EvidenceSource hashes sorted source paths and contents. File permissions
@@ -32,7 +30,7 @@ func EvidenceSource(ctx context.Context, directory string) ([]EvidenceFile, stri
 	files := []EvidenceFile{}
 	seen := map[string]bool{}
 	for _, name := range names {
-		if name == "" || strings.HasPrefix(name, ".observe/") || strings.HasPrefix(name, ".obstudio/") || seen[name] {
+		if name == "" || excludedSourcePath(name) || seen[name] {
 			continue
 		}
 		seen[name] = true
@@ -49,7 +47,7 @@ func EvidenceSource(ctx context.Context, directory string) ([]EvidenceFile, stri
 			if err != nil {
 				return nil, "", err
 			}
-			hash, err := digestLinkedSource(root, name, 0)
+			hash, err := digestLinkedSource(root, name)
 			if err != nil {
 				return nil, "", fmt.Errorf("source link %s: %w", name, err)
 			}
@@ -71,13 +69,4 @@ func EvidenceSource(ctx context.Context, directory string) ([]EvidenceFile, stri
 	}
 	data, err := json.Marshal(files)
 	return files, Digest(data), err
-}
-
-func evidenceContentHash(files []EvidenceFile) string {
-	content := make([]EvidenceFile, len(files))
-	for i, file := range files {
-		content[i] = EvidenceFile{Path: file.Path, SHA256: file.SHA256}
-	}
-	data, _ := json.Marshal(content)
-	return Digest(data)
 }

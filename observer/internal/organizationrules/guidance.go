@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -48,8 +47,24 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 	files := map[string]string{}
 	size := 0
 	for _, name := range names {
-		if name == "" || strings.HasPrefix(name, ".observe/") || strings.HasPrefix(name, ".obstudio/") {
+		if name == "" || excludedSourcePath(name) {
 			continue
+		}
+		entry, err := root.Lstat(name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, errors.New("source path could not be read safely")
+		}
+		if entry.Mode()&os.ModeSymlink != 0 {
+			info, excluded, err := linkedSourceInfo(root, name)
+			if err != nil {
+				return nil, errors.New("source link could not be read safely")
+			}
+			if excluded || info.IsDir() {
+				continue
+			}
 		}
 		info, err := root.Stat(name)
 		if os.IsNotExist(err) {

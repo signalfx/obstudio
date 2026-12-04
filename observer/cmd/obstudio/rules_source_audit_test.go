@@ -133,6 +133,55 @@ func TestWrittenSourceFindingUsesTheActualGapAsItsTitle(t *testing.T) {
 	}
 }
 
+func TestSourceAuditMixedGroupKeepsSignalRequirementVisible(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	file.Rules = file.Rules[:2]
+	delete(file.Rules[0].Check, "attributes")
+	file.Rules[0].Description = "Emit an entry span"
+	previous.SourceReview.Items = previous.SourceReview.Items[:2]
+	previous.SourceReview.Items[0].Gap = "The HTTP entry span is missing"
+	previous.SourceReview.Items[0].Fix = "Create the entry span in the shared handler"
+	plan.Checks = plan.Checks[:18]
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := organizationSelectionFindings(section)
+	if len(rows) != 1 || len(section.Findings[0].Checks) != 18 {
+		t.Fatalf("mixed obligations changed grouping: %v", rows)
+	}
+	if !strings.Contains(rows[0]["gap"].(string), "The HTTP entry span is missing") || !strings.Contains(rows[0]["required_fix"].(string), "Create the entry span") {
+		t.Fatal("attribute summary hid the signal requirement", rows[0])
+	}
+}
+
+func TestGroupedVerificationRetainsTypedFailureWhileGuidanceIsUnreviewed(t *testing.T) {
+	bindings := organizationrules.Bindings{Code: "code", Rules: "rules"}
+	plan := organizationrules.Verification{Bindings: bindings, AuditVersion: 2,
+		Checks:   []organizationrules.RequiredCheck{{ID: "check", FindingID: "group", Attempts: []organizationrules.Attempt{{Status: "FAIL", Reason: "required attribute is absent", Bindings: bindings}}}},
+		Guidance: []organizationrules.GuidanceAssessment{{ID: "R2", Status: "not_assessed"}},
+	}
+	plan.Finish(bindings)
+	if plan.Status != "BLOCKED" || plan.ChecksStatus != "FAIL" {
+		t.Fatal("fixture did not preserve separate outcomes", plan)
+	}
+	rows := organizationVerificationFindings(bindings, nil, plan)
+	if len(rows) != 1 || string(rows[0]["verificationStatus"]) != `"FAIL"` || !strings.Contains(string(rows[0]["remainingGaps"]), "required attribute is absent") {
+		t.Fatal("written review blocker hid a measured violation", rows)
+	}
+	plan.Checks[0].Attempts[0].Bindings.Code = "old-code"
+	rows = organizationVerificationFindings(bindings, nil, plan)
+	if string(rows[0]["verificationStatus"]) != `"BLOCKED"` || !strings.Contains(string(rows[0]["verificationReason"]), "earlier inputs") || string(rows[0]["remainingGaps"]) != "[]" {
+		t.Fatal("stale evidence lost its own reason", rows)
+	}
+	plan.Checks[0].Attempts[0].Bindings = bindings
+	plan.Finish(organizationrules.Bindings{Code: "changed", Rules: "rules"})
+	rows = organizationVerificationFindings(bindings, nil, plan)
+	if plan.ChecksReason == "" || string(rows[0]["verificationStatus"]) != `"BLOCKED"` || !strings.Contains(string(rows[0]["verificationReason"]), "inputs changed") {
+		t.Fatal("final source change was hidden by the written review status", rows)
+	}
+}
+
 func TestSourceAuditCoveredAndUnknownDoNotBecomeGaps(t *testing.T) {
 	for _, status := range []string{"covered", "not_assessed"} {
 		t.Run(status, func(t *testing.T) {
