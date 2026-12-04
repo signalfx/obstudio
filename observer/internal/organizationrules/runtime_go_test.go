@@ -297,3 +297,108 @@ func TestGoBuildDisablesCgoAndBlocksLocalNativeInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestGoBuildBindsVendoredAssemblyHeaders(t *testing.T) {
+	var instructions string
+	switch runtime.GOARCH {
+	case "arm64":
+		instructions = "MOVD $ANSWER, R0\nMOVD R0, ret+0(FP)\nRET\n"
+	case "amd64":
+		instructions = "MOVQ $ANSWER, AX\nMOVQ AX, ret+0(FP)\nRET\n"
+	default:
+		t.Skip("assembly fixture supports amd64 and arm64")
+	}
+	for _, mode := range []string{"standard-header", "inventoried-nested-header", "ignored-nested-header", "external-header"} {
+		t.Run(mode, func(t *testing.T) {
+			files := map[string]string{"go.mod": "module application\n\ngo 1.26.0\nrequire example.test/assembly v1.0.0\n", "main.go": "package main\nimport (\"fmt\";\"example.test/assembly\")\nfunc main(){fmt.Print(assembly.Answer())}\n", "vendor/modules.txt": "# example.test/assembly v1.0.0\n## explicit; go 1.26.0\nexample.test/assembly\n", "vendor/example.test/assembly/value.go": "package assembly\nfunc Answer() int64\n"}
+			header := ""
+			prefix := "#define ANSWER 41\n"
+			if mode != "standard-header" {
+				header = "headers/value.h"
+				prefix = ""
+				if mode == "external-header" {
+					header = filepath.ToSlash(filepath.Join(t.TempDir(), "value.h"))
+					if err := os.WriteFile(header, []byte("#define ANSWER 41\n"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					files["vendor/example.test/assembly/"+header] = "#include \"headers/nested.h\"\n"
+					files["vendor/example.test/assembly/headers/nested.h"] = "#define ANSWER 41\n"
+					if mode == "ignored-nested-header" {
+						files[".gitignore"] = "vendor/example.test/assembly/headers/nested.h\n"
+					}
+				}
+				prefix = "#include \"" + header + "\"\n"
+			}
+			files["vendor/example.test/assembly/answer.s"] = "#include \"textflag.h\"\n" + prefix + "TEXT ·Answer(SB),NOSPLIT,$0-8\n" + instructions
+			ignored := files["vendor/example.test/assembly/headers/nested.h"]
+			if mode == "ignored-nested-header" {
+				delete(files, "vendor/example.test/assembly/headers/nested.h")
+			}
+			root := runtimeBuildFixture(t, files)
+			if mode == "ignored-nested-header" {
+				if err := os.WriteFile(filepath.Join(root, "vendor/example.test/assembly/headers/nested.h"), []byte(ignored), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app, cleanup, err := prepareGoApplication(context.Background(), root, ApplicationInput{GoPackage: "."}, RuntimeConfig{TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")})
+			if mode == "ignored-nested-header" || mode == "external-header" {
+				if err == nil {
+					cleanup()
+					t.Fatal("unbound vendor assembly header built")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal("inventoried vendored assembly rejected", err)
+			}
+			defer cleanup()
+			output, err := exec.Command(app.Command[0]).CombinedOutput()
+			if err != nil || string(output) != "41" {
+				t.Fatal("vendored assembly not executed", string(output), err)
+			}
+		})
+	}
+}
+
+func TestGoBuildDoesNotMislabelInspectionFailureAsCgo(t *testing.T) {
+	root := runtimeBuildFixture(t, map[string]string{"go.mod": "module application\n\ngo 1.26.0\n", "main.go": "package main\nimport \"missing.example/dependency\"\nfunc main(){}\n"})
+	_, cleanup, err := prepareGoApplication(context.Background(), root, ApplicationInput{GoPackage: "."}, RuntimeConfig{TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")})
+	defer cleanup()
+	if err == nil || strings.Contains(err.Error(), "provide a pure Go package") || !strings.Contains(err.Error(), "missing.example/dependency") {
+		t.Fatal("inspection failure lost its actual cause", err)
+	}
+}
+
+func TestGoBuildVendoredSDKRuntime(t *testing.T) {
+	if os.Getenv("OBSTUDIO_GO_CHI_RELEASE") != "1" {
+		t.Skip("set OBSTUDIO_GO_CHI_RELEASE=1 for vendored SDK proof")
+	}
+	root := runtimeSDKFixture(t)
+	tool := filepath.Join(runtime.GOROOT(), "bin", "go")
+	environment, err := auditedGoEnvironment(context.Background(), tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(tool, "mod", "vendor")
+	command.Dir = root
+	command.Env = environment
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatal("vendor real SDK fixture", err, redactGoDiagnostic(string(output), environment))
+	}
+	file, inventory, bindings, _ := verificationFixture(t)
+	inventory.Routes[0].Route = "/orders/{id}"
+	bindings = runtimeSourceBindings(t, root, bindings)
+	inventory.CodeHash = bindings.Code
+	report := Plan(file, inventory, bindings)
+	if err := RunChecks(context.Background(), root, &report, runtimeSDKInputs(nil), RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 60, GoBinary: tool}, nil); err != nil {
+		t.Fatal(err)
+	}
+	report.Finish(bindings)
+	if report.Status != "PASS" {
+		for _, check := range report.Checks {
+			t.Log(check.Rule.ID, check.Attempts)
+		}
+		t.Fatal("real vendored SDK application did not pass", report.Status)
+	}
+}

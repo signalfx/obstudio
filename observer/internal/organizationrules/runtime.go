@@ -298,14 +298,26 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	if app.Service != "" && app.Service != target.Service {
 		return Capture{}, errors.New("configured application service differs from audited service")
 	}
-	if len(app.Command) == 0 || app.ShutdownPath != "" && !localPath(app.ShutdownPath) || !localPath(request.Path) {
-		return Capture{}, errors.New("application command and a local request path are required; shutdownPath must be local when provided")
+	if len(app.Command) == 0 {
+		return Capture{}, errors.New("application command is required")
+	}
+	requestURI, err := parseLocalRequestURI(request.Path)
+	if err != nil {
+		return Capture{}, fmt.Errorf("test request path: %w", err)
+	}
+	if app.ShutdownPath != "" {
+		if _, err := parseLocalRequestURI(app.ShutdownPath); err != nil {
+			return Capture{}, fmt.Errorf("application shutdown path: %w", err)
+		}
 	}
 	if request.ExpectedStatus < 200 || request.ExpectedStatus > 599 || request.Case == "success" && request.ExpectedStatus >= 400 || request.Case == "server_error" && request.ExpectedStatus < 500 {
 		return Capture{}, errors.New("test response status does not establish the required case")
 	}
 	if target.Method != "" && request.Method != target.Method {
 		return Capture{}, errors.New("test method differs from audited route")
+	}
+	if err := matchGoChiRequestRoute(request.Method, target.Route, requestURI); err != nil {
+		return Capture{}, err
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(config.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -421,7 +433,10 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		return data, fmt.Errorf("test request returned %d; expected %d", response.StatusCode, request.ExpectedStatus)
 	}
 	if app.ShutdownPath != "" {
-		shutdown, _ := http.NewRequestWithContext(ctx, "POST", base+app.ShutdownPath, bytes.NewReader(nil))
+		shutdown, err := http.NewRequestWithContext(ctx, "POST", base+app.ShutdownPath, bytes.NewReader(nil))
+		if err != nil {
+			return data, fmt.Errorf("application shutdown request: %w", err)
+		}
 		response, err = client.Do(shutdown)
 		if err != nil {
 			return data, errors.New("application shutdown/flush request failed")

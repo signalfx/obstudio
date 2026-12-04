@@ -178,6 +178,11 @@ func TestRuntimeLifecycleHelper(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	if path := os.Getenv("STARTED_FILE"); path != "" {
+		if err := os.WriteFile(path, []byte("started"), 0600); err != nil {
+			os.Exit(8)
+		}
+	}
 	if mode == "exit-before-ready" {
 		os.Exit(7)
 	}
@@ -481,3 +486,161 @@ func TestRuntimePersistsNonfiniteCaptureAsBlockedAndKeepsEveryAttempt(t *testing
 		}
 	}
 }
+
+func TestRuntimeRejectsMalformedRequestURIsBeforeStarting(t *testing.T) {
+	for _, test := range []struct {
+		name, requestPath, shutdownPath string
+	}{
+		{"shutdown-percent-escape", "/orders", "/shutdown%zz"},
+		{"request-percent-escape", "/orders%zz", "/shutdown"},
+		{"request-absolute-url", "https://example.invalid/orders", "/shutdown"},
+		{"shutdown-network-path", "/orders", "//example.invalid/shutdown"},
+		{"request-fragment", "/orders/#42", "/shutdown"},
+		{"shutdown-fragment", "/orders", "/shutdown#ignored"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			started := filepath.Join(t.TempDir(), "started")
+			app := ApplicationInput{Command: []string{os.Args[0], "-test.run=^TestRuntimeLifecycleHelper$"}, ShutdownPath: test.shutdownPath, Env: map[string]string{"OBSTUDIO_RUNTIME_LIFECYCLE_HELPER": "success", "STARTED_FILE": started, "GORACE": "atexit_sleep_ms=0"}}
+			var capture Capture
+			var captureErr error
+			func() {
+				defer func() {
+					if recovered := recover(); recovered != nil {
+						t.Errorf("malformed request URI panicked: %v", recovered)
+					}
+				}()
+				capture, captureErr = captureRequest(context.Background(), t.TempDir(), app, RequestInput{Method: "GET", Path: test.requestPath, Case: "success", ExpectedStatus: 200}, Target{Service: "orders"}, RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 2})
+			}()
+			if captureErr == nil || capture.Complete {
+				t.Error("malformed request URI did not leave an incomplete result", captureErr, capture)
+			}
+			if _, err := os.Stat(started); !os.IsNotExist(err) {
+				t.Error("malformed request URI started the application", err)
+			}
+		})
+	}
+}
+
+func TestTypedRuntimeBindsLogOnlyChecksToRequestedRoutes(t *testing.T) {
+	root := runtimeSDKFixture(t)
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(runtimeRouteLogApplication), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		id, route, path, want string
+	}{
+		{"static", "/health", "/health", "PASS"},
+		{"dynamic", "/orders/{id}", "/orders/42?sort=asc", "PASS"},
+		{"escaped-hash", "/encoded/{id}", "/encoded/%2342?sort=asc", "PASS"},
+		{"escaped-path-separator", "/encoded-separator/{id}", "/encoded-separator/encoded%2Fvalue?sort=asc", "PASS"},
+		{"fragment-route", "/fragment/{id}", "/fragment/#42", "BLOCKED"},
+		{"wildcard", "/assets/*", "/assets/css/site.css?version=1", "PASS"},
+		{"regex", "/codes/{id:[0-9]{2}}", "/codes/42?debug=1", "PASS"},
+		{"suffix", "/files/{name}.json", "/files/status.json", "PASS"},
+		{"wrong-route", "/orders", "/health", "BLOCKED"},
+		{"unclosed-pattern", "/broken/{id", "/health", "BLOCKED"},
+		{"invalid-regex", "/broken/{id:(}", "/health", "BLOCKED"},
+		{"invalid-wildcard", "/broken/*/more", "/health", "BLOCKED"},
+	}
+	file := &File{Rules: []Rule{
+		{ID: "ROUTE-LOG", AppliesTo: "all_http_routes", Cases: []string{"success"}, Check: map[string]any{"type": "log.required", "eventName": "route.completed"}},
+		{ID: "APP-LOG", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "log.required", "eventName": "route.completed"}},
+	}}
+	bindings := runtimeSourceBindings(t, root, Bindings{})
+	inventory := Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "app", Service: "orders", Code: []string{"main.go:1"}}}}
+	inputs := TestInputs{Applications: map[string]ApplicationInput{"app": {GoPackage: "."}}, Requests: []RequestInput{{Target: "app", Case: "success", Method: "GET", Path: "/health", ExpectedStatus: 200}}}
+	want := map[string]string{"app": "PASS"}
+	for _, test := range tests {
+		inventory.Routes = append(inventory.Routes, Target{ID: test.id, ServiceID: "app", Service: "orders", Method: "GET", Route: test.route, Code: []string{"main.go:1"}})
+		inputs.Requests = append(inputs.Requests, RequestInput{Target: test.id, Case: "success", Method: "GET", Path: test.path, ExpectedStatus: 200})
+		want[test.id] = test.want
+	}
+	report := Plan(file, inventory, bindings)
+	if err := RunChecks(context.Background(), root, &report, inputs, RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range report.Checks {
+		if len(check.Attempts) != 1 {
+			t.Fatal("missing current attempt", check)
+		}
+		attempt := check.Attempts[0]
+		if attempt.Status != want[check.Target.ID] {
+			t.Errorf("%s: got %s, want %s: %s", check.Target.ID, attempt.Status, want[check.Target.ID], attempt.Reason)
+		}
+		if attempt.Status == "PASS" && (attempt.Capture == nil || !attempt.Capture.Complete || len(attempt.Capture.Observations) != 1 || attempt.Capture.Observations[0].Signal != "logs") {
+			t.Error("positive route did not use actual completed log-only capture", check.Target.ID, attempt)
+		}
+		if want[check.Target.ID] == "BLOCKED" && attempt.Capture != nil && attempt.Capture.Complete {
+			t.Error("wrong or malformed route credited completed telemetry", check.Target.ID, attempt)
+		}
+	}
+}
+
+const runtimeRouteLogApplication = `package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/log"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/sdk/resource"
+)
+
+func main() {
+	if err := run(); err != nil { panic(err) }
+}
+
+func run() error {
+	ctx := context.Background()
+	exporter, err := otlploghttp.New(ctx)
+	if err != nil { return err }
+	provider := sdklog.NewLoggerProvider(sdklog.WithResource(resource.NewWithAttributes("", attribute.String("service.name", "orders"))), sdklog.WithProcessor(sdklog.NewBatchProcessor(exporter)))
+	logger := provider.Logger("route-binding-fixture")
+	router := chi.NewRouter()
+	emit := func(w http.ResponseWriter, r *http.Request) {
+		record := log.Record{}
+		record.SetTimestamp(time.Now())
+		record.SetEventName("route.completed")
+		record.SetBody(log.StringValue(chi.RouteContext(r.Context()).RoutePattern()))
+		logger.Emit(r.Context(), record)
+		w.WriteHeader(200)
+	}
+	router.Get("/health", emit)
+	router.Get("/orders", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	router.Get("/fragment/", emit)
+	router.Get("/fragment/{id}", emit)
+	router.Get("/encoded/{id}", emit)
+	router.Get("/encoded-separator/{id}", emit)
+	router.Get("/orders/{id}", emit)
+	router.Get("/assets/*", emit)
+	router.Get("/codes/{id:[0-9]{2}}", emit)
+	router.Get("/files/{name}.json", emit)
+	server := &http.Server{Addr: "127.0.0.1:" + os.Getenv("PORT"), Handler: router}
+	done := make(chan struct{})
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+		for scanner.Scan() {
+			if scanner.Text() == "obstudio:flush-and-stop" {
+				shutdown, stop := context.WithTimeout(ctx, 5*time.Second)
+				_ = server.Shutdown(shutdown)
+				stop()
+				close(done)
+				return
+			}
+		}
+	}()
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) { return err }
+	<-done
+	shutdown, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	return provider.Shutdown(shutdown)
+}
+`
