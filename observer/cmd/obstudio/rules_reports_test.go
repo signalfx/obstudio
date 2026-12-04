@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -240,5 +241,38 @@ func TestOrganizationAuditRenderFailureKeepsSavedJSONAndLegacyPath(t *testing.T)
 	handled, err = renderOrganizationAudit(context.Background(), filepath.Dir(path), path)
 	if handled || err != nil {
 		t.Fatal("legacy noncanonical inventory path depends on Python", handled, err)
+	}
+}
+
+func TestOrganizationAuditRendersEmbeddedHelperOutsideCheckout(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		if _, fallback := exec.LookPath("python"); fallback != nil {
+			t.Skip("Python is unavailable")
+		}
+	}
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "..", "evals", "go", "chi-basic", "eval", "inputs", "organization-selection-fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := t.TempDir()
+	path := filepath.Join(project, "otel-audit.json")
+	if err := os.WriteFile(path, fixture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	handled, err := renderOrganizationAudit(context.Background(), project, path)
+	if !handled || err != nil {
+		t.Fatalf("render embedded report helper outside checkout: handled=%v, error=%v", handled, err)
+	}
+	html, err := os.ReadFile(filepath.Join(project, "otel.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), "OTEL-001") {
+		t.Fatal("rendered audit lost its executable finding")
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != string(fixture) {
+		t.Fatal("rendering changed the source audit", err)
 	}
 }

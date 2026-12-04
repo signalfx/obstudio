@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,7 +85,7 @@ func renderOrganizationAudit(ctx context.Context, project, path string) (bool, e
 	if header.Kind != "otel-audit" {
 		return false, nil
 	}
-	script, err := embeddedSkills.ReadFile("_skills/references/scripts/observe_report.py")
+	scripts, err := fs.Sub(embeddedSkills, "_skills/references/scripts")
 	if err != nil {
 		return true, err
 	}
@@ -93,10 +94,10 @@ func renderOrganizationAudit(ctx context.Context, project, path string) (bool, e
 		return true, err
 	}
 	defer os.RemoveAll(directory)
-	name := filepath.Join(directory, "observe_report.py")
-	if err = os.WriteFile(name, script, 0600); err != nil {
+	if err = extractFS(scripts, directory); err != nil {
 		return true, err
 	}
+	name := filepath.Join(directory, "observe_report.py")
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		python, err = exec.LookPath("python")

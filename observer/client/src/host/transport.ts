@@ -170,7 +170,13 @@ function requestTimeoutMs(request: ObserverHostRequest): number {
   if (request.kind === "view-state") return hostRequestTimeoutMs;
   if (request.kind === "http" && request.path === "/api/organization/rules/models") return 30_000;
   if (request.kind === "http" && isLogsMutation(request)) return logsHostRequestTimeoutMs;
-  if (request.kind === "http") return request.path === "/api/organization/rules/source" || request.path === "/api/organization/rules/resolve" ? 600_000 : request.path === "/api/organization/rules/convert" ? 500_000 : request.path === "/api/organization/rules/source" || request.path.startsWith("/api/organization/rules/connections/") || request.path.startsWith("/api/organization/rules/documents/") ? 60_000 : hostRequestTimeoutMs;
+  if (request.kind === "http") {
+    const path = request.path;
+    if (path === "/api/organization/rules/source" || path === "/api/organization/rules/resolve") return 600_000;
+    if (path === "/api/organization/rules/convert") return 500_000;
+    if (path.startsWith("/api/organization/rules/connections/") || path.startsWith("/api/organization/rules/documents/")) return 60_000;
+    return hostRequestTimeoutMs;
+  }
   if (cimdCloudActions.has(request.action)) return cimdCloudRequestTimeoutMs;
   if (request.action === "initialize") return cloudInitializeHostRequestTimeoutMs;
   if (connectionCloudActions.has(request.action)) return cloudHostRequestTimeoutMs;

@@ -143,7 +143,10 @@ export function observerHostHTTPTimeoutMs(pathname: string): number {
 	if (pathname === '/api/organization/rules/connections/oauth/start') return 40_000;
 	if (pathname === '/api/organization/rules/connections/oauth/poll') return 60_000;
 	if (pathname === '/api/organization/rules/models') return 30_000;
-	return pathname === '/api/organization/rules/source' || pathname === '/api/organization/rules/resolve' ? 600_000 : pathname === '/api/organization/rules/convert' ? 500_000 : pathname === '/api/organization/rules/source' || pathname.startsWith('/api/organization/rules/connections/') || pathname.startsWith('/api/organization/rules/documents/') ? 60_000 : 15_000;
+	if (pathname === '/api/organization/rules/source' || pathname === '/api/organization/rules/resolve') return 600_000;
+	if (pathname === '/api/organization/rules/convert') return 500_000;
+	if (pathname.startsWith('/api/organization/rules/connections/') || pathname.startsWith('/api/organization/rules/documents/')) return 60_000;
+	return 15_000;
 }
 
 export function observerHostHTTPBodyLimit(pathname: string): number {
