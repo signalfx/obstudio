@@ -28,7 +28,10 @@ func CodeIdentity(ctx context.Context, directory string) (string, string, error)
 // Directory links bind their link text; the adapter inventories actual files.
 // Following them again would include ignored output and permit recursive walks.
 func digestLinkedSource(root *os.Root, name string) (string, error) {
-	info, excluded, err := linkedSourceInfo(root, name)
+	info, excluded, err := SourceFileInfo(root, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -45,7 +48,8 @@ func digestLinkedSource(root *os.Root, name string) (string, error) {
 	return Digest(data), nil
 }
 
-func linkedSourceInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
+// SourceFileInfo resolves inside root and identifies generated metadata targets.
+func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
 	info, err := root.Stat(name)
 	if err != nil {
 		return nil, false, err

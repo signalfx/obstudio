@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -33,7 +34,7 @@ func sourceAuditFixture(t *testing.T) (string, *organizationrules.File, organiza
 		for _, r := range i.Routes {
 			targets = append(targets, r.ID)
 		}
-		previous.SourceReview.Items = append(previous.SourceReview.Items, organizationSourceItem{RuleID: rule.ID, Targets: targets, Cases: []string{"success"}, Status: "missing", Reason: "The shared entry handler has no deployment-attribute wiring", Gap: "HTTP entry spans do not receive deployment attributes", Fix: "Read the configured deployment attributes in the shared entry handler", Location: organizationrules.GuidanceEvidence{Path: "http.go", Line: 2}, Evidence: []organizationrules.GuidanceEvidence{{Path: "http.go", Line: 2, Quote: "func serve() {}"}}})
+		previous.SourceReview.Items = append(previous.SourceReview.Items, organizationSourceItem{AttributeGaps: []string{"company." + strings.ToLower(rule.ID)}, RuleID: rule.ID, Targets: targets, Cases: []string{"success"}, Status: "missing", Reason: "The shared entry handler has no deployment-attribute wiring", Gap: "HTTP entry spans do not receive deployment attributes", Fix: "Read the configured deployment attributes in the shared entry handler", Location: organizationrules.GuidanceEvidence{Path: "http.go", Line: 2}, Evidence: []organizationrules.GuidanceEvidence{{Path: "http.go", Line: 2, Quote: "func serve() {}"}}})
 	}
 	return project, f, plan, previous
 }
@@ -114,7 +115,7 @@ func TestSourceAuditSummaryHandlesOtherSignalsAndValueConstraints(t *testing.T) 
 				"type": kind, "name": "work.duration", "eventName": "work.failed", "select": map[string]any{"name": "work"},
 				"attributes": map[string]any{"deployment.zone": map[string]any{"type": "string", "equals": "configured-zone"}},
 			}}
-			member := organizationFinding{ID: "member", RuleID: rule.ID, Rule: rule, Target: organizationrules.Target{ID: "app"}, Location: organizationrules.GuidanceEvidence{Path: "telemetry.go", Line: 8}, Gap: "Incorrect configured value", Fix: "Use the deployment-owned value"}
+			member := organizationFinding{AttributeGaps: []string{"deployment.zone"}, ID: "member", RuleID: rule.ID, Rule: rule, Target: organizationrules.Target{ID: "app"}, Location: organizationrules.GuidanceEvidence{Path: "telemetry.go", Line: 8}, Gap: "Incorrect configured value", Fix: "Use the deployment-owned value"}
 			section := organizationAuditSection{Version: 2, Findings: []organizationFinding{{ID: "group", GroupID: "group", Status: "partial", Checks: []organizationFinding{member}}}}
 			row := organizationSelectionFindings(section)[0]
 			if strings.Contains(row["title"].(string), "Missing attributes") || !strings.Contains(row["gap"].(string), "deployment.zone") || !strings.Contains(row["constraints"].([]string)[0], rule.Description) {
@@ -141,6 +142,7 @@ func TestSourceAuditMixedGroupKeepsSignalRequirementVisible(t *testing.T) {
 	previous.SourceReview.Items = previous.SourceReview.Items[:2]
 	previous.SourceReview.Items[0].Gap = "The HTTP entry span is missing"
 	previous.SourceReview.Items[0].Fix = "Create the entry span in the shared handler"
+	previous.SourceReview.Items[0].AttributeGaps = nil
 	plan.Checks = plan.Checks[:18]
 	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
 	if err != nil {
@@ -188,6 +190,7 @@ func TestSourceAuditCoveredAndUnknownDoNotBecomeGaps(t *testing.T) {
 			project, f, plan, previous := sourceAuditFixture(t)
 			for i := range previous.SourceReview.Items {
 				previous.SourceReview.Items[i].Status = status
+				previous.SourceReview.Items[i].AttributeGaps = nil
 			}
 			section, err := compileOrganizationSourceAudit(project, f, plan, nil, previous)
 			if err != nil {
@@ -404,6 +407,7 @@ func TestCoveredSourceChecksRemainVerificationDetailsWithoutNewFindings(t *testi
 	project, f, plan, previous := sourceAuditFixture(t)
 	for i := range previous.SourceReview.Items {
 		previous.SourceReview.Items[i].Status = "covered"
+		previous.SourceReview.Items[i].AttributeGaps = nil
 	}
 	section, err := compileOrganizationSourceAudit(project, f, plan, nil, previous)
 	if err != nil {
@@ -430,5 +434,180 @@ func TestSourceAuditKeepsIndependentChangesSeparate(t *testing.T) {
 	sizes := []int{len(section.Findings[0].Checks), len(section.Findings[1].Checks)}
 	if sizes[0]+sizes[1] != 45 || sizes[0] != 9 && sizes[1] != 9 {
 		t.Fatal(sizes)
+	}
+}
+
+func TestExplicitAttributeGapsKeepOtherRequirementsAndKnownAttributes(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	file.Rules = file.Rules[:1]
+	file.Rules[0].Check["attributes"].(map[string]any)["already.present"] = map[string]any{"present": true}
+	previous.SourceReview.Items = previous.SourceReview.Items[:1]
+	plan.Checks = plan.Checks[:9]
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := organizationSelectionFindings(section)[0]
+	if row["title"] != "Missing attributes on HTTP entry spans" || strings.Contains(row["gap"].(string), "already.present") {
+		t.Fatal("summary invented an attribute gap", row)
+	}
+	expected := row["expected_telemetry"].([]map[string]any)[0]["attributes"].([]string)
+	if len(expected) != 2 || len(section.Findings[0].Checks) != 9 || len(section.Findings[0].Checks[0].Rule.Check["attributes"].(map[string]any)) != 2 {
+		t.Fatal("gap summary dropped complete rule requirements", row, section.Findings)
+	}
+}
+
+func TestSourceAuditRejectsInvalidAttributeGaps(t *testing.T) {
+	for _, mutation := range []string{"unknown", "duplicate", "covered", "not_applicable", "not_assessed"} {
+		t.Run(mutation, func(t *testing.T) {
+			project, file, plan, previous := sourceAuditFixture(t)
+			switch mutation {
+			case "unknown":
+				previous.SourceReview.Items[0].AttributeGaps = []string{"not.a.rule.attribute"}
+			case "duplicate":
+				previous.SourceReview.Items[0].AttributeGaps = []string{"company.r1", "company.r1"}
+			default:
+				previous.SourceReview.Items[0].Status = mutation
+			}
+			section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range section.Coverage {
+				if row.RuleID == "R1" && row.Status != "not_assessed" {
+					t.Fatal("invalid attribute diagnosis was accepted", row)
+				}
+			}
+		})
+	}
+}
+
+func TestSourceCitationsRejectMetadataAliasesAndKeepApplicationLinks(t *testing.T) {
+	for _, target := range []string{".observe", ".obstudio", ".git", "source"} {
+		for _, directoryLink := range []bool{false, true} {
+			t.Run(target+fmt.Sprint(directoryLink), func(t *testing.T) {
+				project, file, plan, previous := sourceAuditFixture(t)
+				if err := os.Mkdir(filepath.Join(project, target), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(project, target, "evidence.go"), []byte("func serve() {}\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				link, destination, citation := "alias.go", filepath.Join(target, "evidence.go"), "alias.go"
+				if directoryLink {
+					link, destination, citation = "alias", target, "alias/evidence.go"
+				}
+				if err := os.Symlink(destination, filepath.Join(project, link)); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+				for i := range previous.SourceReview.Items {
+					previous.SourceReview.Items[i].Evidence = []organizationrules.GuidanceEvidence{{Path: citation, Line: 1, Quote: "func serve() {}"}}
+					previous.SourceReview.Items[i].Location = organizationrules.GuidanceEvidence{Path: citation, Line: 1}
+				}
+				for _, status := range []string{"missing", "covered"} {
+					for i := range previous.SourceReview.Items {
+						previous.SourceReview.Items[i].Status = status
+						previous.SourceReview.Items[i].AttributeGaps = nil
+					}
+					section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := "not_assessed"
+					if target == "source" {
+						want = status
+					}
+					for _, row := range section.Coverage {
+						if row.Status != want {
+							t.Fatal("citation classification differs from resolved source", status, row)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestSourceAuditNonAttributeGapPreservesAuthoredRepair(t *testing.T) {
+	rule := organizationrules.Rule{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Description: "Use milliseconds for the named metric and retain deployment identity", Check: map[string]any{"type": "metric.required", "name": "work.duration", "unit": "ms", "attributes": map[string]any{"deployment.zone": map[string]any{"present": true}}}}
+	raw, err := json.Marshal(map[string]any{"apiVersion": organizationrules.CurrentAPIVersion, "scope": "organization", "rules": []organizationrules.Rule{rule}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := organizationrules.Validate(raw); err != nil {
+		t.Fatal(err)
+	}
+	member := organizationFinding{ID: "check", RuleID: rule.ID, Rule: rule, Target: organizationrules.Target{ID: "app"}, Location: organizationrules.GuidanceEvidence{Path: "metrics.go", Line: 8}, Gap: "The work.duration metric uses seconds instead of milliseconds; deployment.zone is already present", Fix: "Change the work.duration unit to ms", Status: "partial"}
+	section := organizationAuditSection{Version: 2, Findings: []organizationFinding{{ID: "group", GroupID: "group", Status: "partial", Checks: []organizationFinding{member}}}}
+	row := organizationSelectionFindings(section)[0]
+	if strings.Contains(row["gap"].(string), "attributes are missing") || !strings.Contains(row["required_fix"].(string), "unit") {
+		t.Fatal("actual non-attribute repair was erased", row["gap"], row["required_fix"])
+	}
+}
+
+func TestWrittenFindingUsesMonitoringImpactInsteadOfPolicyIntroduction(t *testing.T) {
+	member := organizationFinding{ID: "check", RuleID: "R6", Rule: organizationrules.Rule{ID: "R6", Description: "This is a local test profile based on an example document", Check: map[string]any{"type": "guidance"}}, Gap: "Deployment attributes use request values", Fix: "Read deployment configuration", Impact: "Deployment values keep traces grouped consistently across requests."}
+	section := organizationAuditSection{Version: 2, Findings: []organizationFinding{{ID: "group", GroupID: "group", Status: "missing", Checks: []organizationFinding{member}}}}
+	row := organizationSelectionFindings(section)[0]
+	if row["impact"] != member.Impact {
+		t.Fatal("source monitoring benefit was lost", row)
+	}
+	section.Findings[0].Checks[0].Impact = ""
+	row = organizationSelectionFindings(section)[0]
+	if strings.Contains(row["impact"].(string), "local test profile") {
+		t.Fatal("policy introduction became monitoring impact", row)
+	}
+}
+
+func TestForbiddenAttributeRepairIsSelectableAndRetainsRequirements(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	file.Rules = file.Rules[:1]
+	file.Rules[0].Check["attributes"].(map[string]any)["legacy.dimension"] = map[string]any{"absent": true}
+	raw, err := json.Marshal(map[string]any{"apiVersion": organizationrules.CurrentAPIVersion, "scope": "organization", "rules": file.Rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err = organizationrules.Validate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Checks = plan.Checks[:9]
+	plan.Bindings.Rules = file.Hash
+	for index := range plan.Checks {
+		plan.Checks[index].Rule = file.Rules[0]
+	}
+	previous.RulesHash = file.Hash
+	previous.SourceReview.RulesHash = file.Hash
+	previous.SourceReview.Items = previous.SourceReview.Items[:1]
+	item := &previous.SourceReview.Items[0]
+	item.AttributeGaps = []string{"legacy.dimension"}
+	item.Gap = "The shared spans still include the forbidden legacy.dimension attribute"
+	item.Fix = "Remove legacy.dimension from the shared spans and retain company.r1"
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := organizationSelectionFindings(section)
+	if len(rows) != 1 || len(section.Findings) != 1 || !section.Findings[0].Selected || len(section.Findings[0].Checks) != 9 {
+		t.Fatal("forbidden-attribute repair was not selectable", section)
+	}
+	row := rows[0]
+	if row["instrument_mode"] != "default" || row["status"] != "proposed" || row["selection_blocked_reason"] != nil {
+		t.Fatal("repair is blocked from selection", row)
+	}
+	if strings.Contains(row["title"].(string), "Missing attributes") || !strings.Contains(row["title"].(string), "Attribute checks are not satisfied") {
+		t.Fatal("forbidden attribute was relabeled as missing", row)
+	}
+	if !strings.Contains(strings.Join(row["constraints"].([]string), " "), item.Fix) {
+		t.Fatal("per-rule removal instruction was lost", row)
+	}
+	expected := row["expected_telemetry"].([]map[string]any)[0]["attributes"].([]string)
+	if !reflect.DeepEqual(expected, []string{"company.r1"}) {
+		t.Fatal("forbidden attribute was presented as emitted telemetry", row)
+	}
+	for _, member := range section.Findings[0].Checks {
+		if !reflect.DeepEqual(member.Rule.Check, file.Rules[0].Check) || member.Fix != item.Fix {
+			t.Fatal("nested rule or repair changed", member)
+		}
 	}
 }

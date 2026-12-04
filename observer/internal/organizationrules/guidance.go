@@ -58,7 +58,10 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 			return nil, errors.New("source path could not be read safely")
 		}
 		if entry.Mode()&os.ModeSymlink != 0 {
-			info, excluded, err := linkedSourceInfo(root, name)
+			info, excluded, err := SourceFileInfo(root, name)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			if err != nil {
 				return nil, errors.New("source link could not be read safely")
 			}

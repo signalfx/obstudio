@@ -26,15 +26,18 @@ type organizationSourceDiscovery struct {
 }
 
 type organizationSourceItem struct {
-	RuleID   string                               `json:"ruleId"`
-	Targets  []string                             `json:"targets"`
-	Cases    []string                             `json:"cases"`
-	Status   string                               `json:"status"`
-	Reason   string                               `json:"reason"`
-	Gap      string                               `json:"gap,omitempty"`
-	Fix      string                               `json:"requiredFix,omitempty"`
-	Evidence []organizationrules.GuidanceEvidence `json:"evidence"`
-	Location organizationrules.GuidanceEvidence   `json:"changeLocation,omitempty"`
+	Impact string `json:"impact,omitempty"`
+	// AttributeGaps lists the unsatisfied assertions when the whole gap is attribute-only.
+	AttributeGaps []string                             `json:"attributeGaps,omitempty"`
+	RuleID        string                               `json:"ruleId"`
+	Targets       []string                             `json:"targets"`
+	Cases         []string                             `json:"cases"`
+	Status        string                               `json:"status"`
+	Reason        string                               `json:"reason"`
+	Gap           string                               `json:"gap,omitempty"`
+	Fix           string                               `json:"requiredFix,omitempty"`
+	Evidence      []organizationrules.GuidanceEvidence `json:"evidence"`
+	Location      organizationrules.GuidanceEvidence   `json:"changeLocation,omitempty"`
 }
 
 type organizationSourceResult struct {
@@ -75,11 +78,15 @@ func validateOrganizationSourceItem(root *os.Root, item organizationSourceItem) 
 		if !filepath.IsLocal(e.Path) || clean != e.Path || strings.Contains(e.Path, "\\") || strings.HasPrefix(clean, ".observe/") || strings.HasPrefix(clean, ".obstudio/") || strings.HasPrefix(clean, ".git/") || e.Line < 1 || strings.TrimSpace(e.Quote) == "" || len(e.Quote) > 1000 {
 			return false
 		}
+		info, excluded, err := organizationrules.SourceFileInfo(root, e.Path)
+		if err != nil || excluded || !info.Mode().IsRegular() || info.Size() > organizationrules.MaxBytes {
+			return false
+		}
 		f, err := root.Open(e.Path)
 		if err != nil {
 			return false
 		}
-		info, err := f.Stat()
+		info, err = f.Stat()
 		if err != nil || !info.Mode().IsRegular() || info.Size() > organizationrules.MaxBytes {
 			f.Close()
 			return false
@@ -98,6 +105,26 @@ func validateOrganizationSourceItem(root *os.Root, item organizationSourceItem) 
 		}
 	}
 	return item.Status != "missing" && item.Status != "partial" || locationFound
+}
+
+func validOrganizationAttributeGaps(item organizationSourceItem, rule organizationrules.Rule) bool {
+	if len(item.AttributeGaps) == 0 {
+		return true
+	}
+	if item.Status != "missing" && item.Status != "partial" {
+		return false
+	}
+	attributes, _ := rule.Check["attributes"].(map[string]any)
+	seen := map[string]bool{}
+	for _, key := range item.AttributeGaps {
+		assertion, ok := attributes[key].(map[string]any)
+		_, requiresValue := assertion["type"].(string)
+		if !ok || seen[key] || (assertion["present"] != true && assertion["absent"] != true && !requiresValue) {
+			return false
+		}
+		seen[key] = true
+	}
+	return true
 }
 
 func sourceGapGroup(rule organizationrules.Rule, location organizationrules.GuidanceEvidence) string {
@@ -127,11 +154,15 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 	defer root.Close()
 	indices := map[string][]organizationSourceItem{}
 	valid := map[string]bool{}
+	rules := map[string]organizationrules.Rule{}
+	for _, rule := range file.Rules {
+		rules[rule.ID] = rule
+	}
 	bound := previous.SourceReview != nil && previous.SourceReview.RulesHash == file.Hash && previous.SourceReview.CodeHash == plan.Bindings.Code
 	if bound {
 		for _, item := range previous.SourceReview.Items {
 			encoded, _ := json.Marshal(item)
-			valid[string(encoded)] = validateOrganizationSourceItem(root, item)
+			valid[string(encoded)] = validateOrganizationSourceItem(root, item) && validOrganizationAttributeGaps(item, rules[item.RuleID])
 			for _, target := range item.Targets {
 				for _, testCase := range item.Cases {
 					key := sourceAssessmentKey(item.RuleID, target, testCase)
@@ -185,6 +216,8 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 		}
 		groupID := sourceGapGroup(rule, item.Location)
 		finding := organizationFinding{ID: checkID, GroupID: groupID, RuleID: rule.ID, Rule: rule, Target: target, Case: testCase, Existing: current, Gap: item.Gap, Fix: item.Fix, Evidence: item.Evidence, Location: item.Location, Status: result.Status, Selected: true}
+		finding.AttributeGaps = item.AttributeGaps
+		finding.Impact = strings.TrimSpace(item.Impact)
 		if previous.RulesHash == file.Hash {
 			for _, old := range previous.Findings {
 				if old.GroupID == groupID && !old.Selected {
@@ -280,26 +313,34 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 			}
 			return out
 		}
-		ruleIDs, targets, gaps, fixes, evidence, constraints, attributes := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
-		presenceOnly, allHaveAttributes := true, true
+		ruleIDs, targets, gaps, fixes, evidence, constraints, attributes, attributeGaps := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
+		presenceOnly, allAttributeGaps := true, true
+		impacts := []string{}
 		for _, member := range members {
 			ruleIDs = append(ruleIDs, member.RuleID)
 			if member.Target.ID != "" {
 				targets = append(targets, member.Target.ID)
 			}
 			gaps = append(gaps, member.Gap)
+			impacts = append(impacts, member.Impact)
 			fixes = append(fixes, member.Fix)
 			for _, e := range member.Evidence {
 				evidence = append(evidence, fmt.Sprintf("%s:%d", e.Path, e.Line))
 			}
 			constraints = append(constraints, member.RuleID+": "+strings.TrimSpace(member.Rule.Description+" "+member.Fix))
 			values, _ := member.Rule.Check["attributes"].(map[string]any)
-			if len(values) == 0 {
-				allHaveAttributes = false
-			}
 			for key, raw := range values {
-				attributes = append(attributes, key)
 				assertion, _ := raw.(map[string]any)
+				if assertion["absent"] != true {
+					attributes = append(attributes, key)
+				}
+			}
+			if len(member.AttributeGaps) == 0 {
+				allAttributeGaps = false
+			}
+			for _, key := range member.AttributeGaps {
+				attributeGaps = append(attributeGaps, key)
+				assertion, _ := values[key].(map[string]any)
 				if len(assertion) != 1 || assertion["present"] != true {
 					presenceOnly = false
 				}
@@ -327,6 +368,7 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 			name = strings.Join(ruleIDs, ", ")
 		}
 		attributes = unique(attributes)
+		attributeGaps = unique(attributeGaps)
 		subject := map[string]string{"span.required": name + " spans", "metric.required": "metric " + name, "log.required": "log event " + name, "resource.attributes": "telemetry resources"}[kind]
 		if kind == "span.required" && name == "HTTP entry span" {
 			subject = "HTTP entry spans"
@@ -334,10 +376,10 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 		title := map[string]string{"span.required": "Spans do not match organization rules: " + name, "metric.required": "Metric does not match organization rules: " + name, "log.required": "Log event does not match organization rules: " + name, "resource.attributes": "Resource attributes do not match organization rules", "guidance": firstOrganizationSentence(members[0].Gap)}[kind]
 		gap, fix := strings.Join(unique(gaps), "\n"), strings.Join(unique(fixes), " ")
 		outcome := map[string]string{"span.required": "Consistent spans for the affected application paths", "metric.required": "The required measurement is available to monitoring queries", "log.required": "The required event is available in application logs", "resource.attributes": "Telemetry identifies its application and deployment", "guidance": firstOrganizationSentence(members[0].Fix)}[kind]
-		impact := map[string]string{"span.required": "Consistent spans let operators follow requests and compare traces across applications.", "metric.required": "Monitoring queries need the required metric and its configured properties.", "log.required": "The required event lets operators find relevant application logs.", "resource.attributes": "Resource attributes identify which application or deployment produced telemetry.", "guidance": members[0].Rule.Description}[kind]
+		impact := map[string]string{"span.required": "Consistent spans let operators follow requests and compare traces across applications.", "metric.required": "Monitoring queries need the required metric and its configured properties.", "log.required": "The required event lets operators find relevant application logs.", "resource.attributes": "Resource attributes identify which application or deployment produced telemetry.", "guidance": "This instruction is part of the organization's requirements for application telemetry."}[kind]
 		acceptance := "Verify every affected target and required case against rules " + strings.Join(ruleIDs, ", ") + "."
-		if allHaveAttributes && len(attributes) > 0 {
-			keys := strings.Join(attributes, ", ")
+		if allAttributeGaps && len(attributeGaps) > 0 {
+			keys := strings.Join(attributeGaps, ", ")
 			title = "Attribute checks are not satisfied on " + subject
 			gap = "The instrumentation does not meet the attribute requirements for " + subject + ": " + keys + "."
 			if presenceOnly {
@@ -356,6 +398,9 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 				scope = "audited routes"
 			}
 			acceptance = fmt.Sprintf("Check all %d %s and every required case against the attribute requirements for %s.", len(targets), scope, keys)
+		}
+		if descriptions := unique(impacts); len(descriptions) == 1 {
+			impact = descriptions[0]
 		}
 		row := map[string]any{
 			"id": id, "title": title, "finding_group": "organization-rules",

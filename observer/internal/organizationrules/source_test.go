@@ -251,3 +251,57 @@ func TestCodeHashUsesSortedPathsAndContentsForThousandFiles(t *testing.T) {
 		t.Fatalf("content change retained source identity: %v", err)
 	}
 }
+
+func TestDanglingSourceLinksBindTextAndLaterContent(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package app\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "web"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"linked.go": "pending.go", "web/static": "../dist"} {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	ctx := WithSourceAdapter(context.Background(), testSourceAdapter{revision: "export-1", names: []string{"app.go", "linked.go", "web/static"}})
+	before, _, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal("dangling in-root link prevented identity", err)
+	}
+	files, err := guidanceSource(ctx, root)
+	if err != nil || len(files) != 1 || files["app.go"] == "" {
+		t.Fatal("dangling content prevented available source review", files, err)
+	}
+	if err := os.Remove(filepath.Join(root, "linked.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("later.go", filepath.Join(root, "linked.go")); err != nil {
+		t.Fatal(err)
+	}
+	retargeted, _, err := CodeIdentity(ctx, root)
+	if err != nil || retargeted == before {
+		t.Fatal("dangling link text was not bound", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "later.go"), []byte("package later\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	available, _, err := CodeIdentity(ctx, root)
+	if err != nil || available == retargeted {
+		t.Fatal("newly available target content was not bound", err)
+	}
+	files, err = guidanceSource(ctx, root)
+	if err != nil || files["linked.go"] != "package later\n" {
+		t.Fatal("newly available source was not reviewed", files, err)
+	}
+	if err := os.Remove(filepath.Join(root, "linked.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../missing-outside.go", filepath.Join(root, "linked.go")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := CodeIdentity(ctx, root); err == nil {
+		t.Fatal("dangling external escape was accepted")
+	}
+}
