@@ -130,12 +130,14 @@ func (w *Workspace) SetupStatus(baseURL string) Setup {
 						s.Status, s.Message = "needs_credential", "Set the connection's token environment variable."
 					}
 				}
-			} else if c, err := environmentRulesConnection(); err != nil {
-				s.Status, s.Message = "invalid_source", err.Error()
-			} else if c != nil && rulesLinkMatchesConnection(cfg.URL, *c) {
-				s.CredentialEnvironment = "OBSTUDIO_RULES_TOKEN"
-				if os.Getenv(s.CredentialEnvironment) == "" {
-					s.Status, s.Message = "needs_credential", "Set OBSTUDIO_RULES_TOKEN in Studio's environment."
+			} else if cfg.Provider != "url" {
+				if c, err := environmentRulesConnection(); err != nil {
+					s.Status, s.Message = "invalid_source", err.Error()
+				} else if c != nil && rulesLinkMatchesConnection(cfg.URL, *c) {
+					s.CredentialEnvironment = "OBSTUDIO_RULES_TOKEN"
+					if os.Getenv(s.CredentialEnvironment) == "" {
+						s.Status, s.Message = "needs_credential", "Set OBSTUDIO_RULES_TOKEN in Studio's environment."
+					}
 				}
 			}
 		}

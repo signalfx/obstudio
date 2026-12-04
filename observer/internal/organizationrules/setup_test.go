@@ -241,3 +241,21 @@ func TestRulesSetupConnectionRepair(t *testing.T) {
 		t.Fatal("credential in setup response")
 	}
 }
+
+func TestPlainURLStatusIgnoresRepositoryCredentials(t *testing.T) {
+	for _, provider := range []string{"unsupported-provider", "gitlab"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Setenv("OBSTUDIO_RULES_PROVIDER", provider)
+			t.Setenv("OBSTUDIO_RULES_SERVER_URL", "https://standards.example")
+			t.Setenv("OBSTUDIO_RULES_TOKEN", "")
+			workspace := NewWorkspace(t.TempDir())
+			if err := workspace.SetSource(SourceConfig{Mode: "remote", Provider: "url", URL: "https://standards.example/rules.yaml"}); err != nil {
+				t.Fatal(err)
+			}
+			status := workspace.SetupStatus("")
+			if status.Status != "configured" || status.CredentialEnvironment != "" {
+				t.Fatalf("anonymous URL required repository setup: %+v", status)
+			}
+		})
+	}
+}

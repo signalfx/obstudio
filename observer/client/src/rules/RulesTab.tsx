@@ -560,7 +560,9 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
           {savedHash === null ? "Retry loading rules" : "Reload saved rules"}
         </button>
       )}
-      {agentDraft && !conversion && !stageDocument && (
+      {agentDraft && !stageDocument && (!conversion ||
+        agentDraft.original !== conversion.original || agentDraft.yaml !== conversion.yaml ||
+        agentDraft.status !== conversion.status) && (
         <div className="rules-notice rules-agent-draft">
           <span>Your coding agent has a conversion draft ready.</span>
           <button

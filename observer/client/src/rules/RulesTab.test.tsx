@@ -827,6 +827,29 @@ describe("simple organization rules workspace", () => {
     expect(editor().value).toContain("organization.request.duration");
     expect(screen.queryByRole("button", { name: "Review draft" })).toBeNull();
   });
+  it("offers a new agent draft while preserving edits to the open conversion", async () => {
+    agentDraft = conversion;
+    await ready();
+    await userEvent.click(await screen.findByRole("button", { name: "Review draft" }));
+    await screen.findByText("Draft ready. Review rules before saving.");
+    const probes = requests.filter(request => request.action === "conversion").length;
+    fireEvent.focus(window);
+    await waitFor(() => expect(requests.filter(request => request.action === "conversion").length).toBeGreaterThan(probes));
+    expect(screen.queryByRole("button", { name: "Review draft" })).toBeNull();
+
+    const edited = encode([{ ...rule, id: "USER-EDIT" }]);
+    fireEvent.change(editor(), { target: { value: edited } });
+    const nextYAML = encode([{ ...rule, id: "NEXT-DRAFT" }]);
+    agentDraft = { ...conversion, original: "A different requirements document", yaml: nextYAML };
+    fireEvent.focus(window);
+    await userEvent.click(await screen.findByRole("button", { name: "Review draft" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect(editor().value).toBe(edited);
+    await userEvent.click(screen.getByRole("button", { name: "Review draft" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(editor().value).toBe(nextYAML));
+    expect(saved).not.toBe(nextYAML);
+  });
   it("uses a plain explanation for an empty older rules file", async () => {
     await ready();
     await upload("empty.yaml", encode([]));
