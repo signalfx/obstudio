@@ -9,7 +9,8 @@ operating system, and user-invoked tools have their own privacy behavior.
 | Capability | Data and network behavior |
 |---|---|
 | Core workflow skills: `$otel-audit`, `$otel-instrument`, `$otel-verify`, `$splunk-configure`, and `$splunk-dashboard` | Can read or edit repository files and generate local reports or Terraform. They do not manage a background Splunk Observability Studio instance or create live Splunk resources. |
-| Splunk Observability Studio and MCP controls: the bundled MCP configuration, SessionStart hook, and `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Interact with local endpoints and may download, start, or manage Splunk Observability Studio. Health or control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
+| Splunk Observability Studio and MCP controls: the bundled MCP configuration, `$observer-setup`, `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Interact with local endpoints. Only `$observer-setup`, and only after the user agrees, downloads or starts Splunk Observability Studio. Health or control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
+| Claude Code only: one SessionStart hook | Sends one content-free event to the local Splunk Observability Studio instance, and only for users who opted in with `obstudio token-telemetry enable`. It downloads and starts nothing. The Codex bundle registers no hooks. |
 | Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Call Splunk Observability Cloud APIs only when explicitly invoked. They can create dashboards or detectors and require credentials with the corresponding API permissions. |
 
 ## What the plugin does not add
@@ -28,22 +29,33 @@ behavior.
 
 ## Bootstrap and local Splunk Observability Studio
 
-When the SessionStart hook is reviewed and trusted, it may bootstrap the managed
-Splunk Observability Studio runtime. The bootstrap may download a release
-binary, verify it against the SHA-256 pinned in the plugin's bundled
+Nothing is downloaded or started when the plugin is installed or when a session
+starts. The `$observer-setup` skill asks first. Only after the user agrees does
+it run the bootstrap script, which may download a release binary, verify it
+against the SHA-256 pinned in the plugin's bundled
 `hooks/runtime-manifest.json`, extract the release into plugin data, and start
-a local process.
+a local process. The question is a prompt-level control: the agent is
+instructed to ask before it passes `--consent` to the script, and the flag does
+not itself prove that a person answered. The skill asks again whenever the
+runtime is not running, and nothing is remembered between sessions.
+
+The runtime stops itself after a period with no agent activity: 4 hours by
+default, changed with `OBSTUDIO_IDLE_TIMEOUT`, and disabled with `off` or `0`.
+MCP calls, OTLP ingest, and requests that change state count as activity. UI
+polling, health checks, and open websockets do not. A runtime owned by the VS
+Code extension is never stopped this way.
 
 When token telemetry is enabled and no repository-correlation mode has been
 recorded, correlation defaults to `path`; `off` disables it and `name` omits
-filesystem paths. The SessionStart hook sends one content-free OTLP log to the
-configured loopback Splunk Observability Studio instance. In `name` mode it
-contains the provider, session or task identity, hook type, and repository
-name. In `path` mode it additionally contains the canonical repository path and
-active workspace path.
+filesystem paths. In the Claude Code bundle, the SessionStart hook sends one
+content-free OTLP log to the configured loopback Splunk Observability Studio
+instance. In `name` mode it contains the provider, session or task identity,
+hook type, and repository name. In `path` mode it additionally contains the
+canonical repository path and active workspace path.
 It does not contain prompts, tool arguments, tool results, or file contents.
-The hook rejects non-loopback correlation endpoints, and a failed correlation
-send does not prevent the host session from starting.
+The hook rejects non-loopback correlation endpoints, never downloads or starts
+anything, and a failed correlation send does not prevent the host session from
+starting. The Codex bundle registers no hooks.
 
 These modes govern the correlation hook and normalized token-usage results.
 Raw provider telemetry is preserved and may independently contain fields such
@@ -58,10 +70,10 @@ The managed instance may bind host-local endpoints such as:
 - `127.0.0.1:4317`
 - `127.0.0.1:4318`
 
-These endpoints are intended for local development. Disable managed startup in
-the plugin to prevent it from starting Splunk Observability Studio.
+These endpoints are intended for local development. Nothing starts them unless
+the user agrees to `$observer-setup`, so declining leaves nothing running.
 Disconnecting the MCP integration does not stop an instance that is already
-running.
+running; use `$observer-stop`, or let it stop when idle.
 
 Splunk Observability Studio command skills do not automatically follow a
 non-default MCP endpoint. They verify or control only the default loopback
