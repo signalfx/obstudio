@@ -28,6 +28,7 @@ PLUGIN_LOCAL_SKILL_ENTRIES = (
     "observer-control/observer-open",
     "observer-control/observer-status",
     "observer-control/observer-restart",
+    "observer-control/observer-setup",
     "observer-control/observer-stop",
 )
 PLUGIN_SHARED_SKILL_ENTRIES = (
@@ -53,6 +54,7 @@ PLUGIN_SKILL_ENTRIES = (
     "splunk-dashboard",
     "observer-control/observer-status",
     "observer-control/observer-restart",
+    "observer-control/observer-setup",
     "observer-control/observer-stop",
     "splunk-detector-publish",
     "splunk-dashboard-publish",
@@ -473,12 +475,13 @@ def plugin_paths(host: str) -> tuple[str, ...]:
 def stage_hooks(hooks_output: Path, host: str) -> None:
     hooks_output.mkdir(parents=True, exist_ok=True)
     copy_path(PLUGIN_ROOT / "hooks" / "bootstrap_obstudio.py", hooks_output / "bootstrap_obstudio.py")
-    if host in ("all", "claude"):
-        copy_path(PLUGIN_ROOT / "hooks" / "bootstrap_claude.cjs", hooks_output / "bootstrap_claude.cjs")
     copy_path(PLUGIN_ROOT / runtime_manifest.MANIFEST_RELATIVE_PATH, hooks_output / "runtime-manifest.json")
-    hook_files = ("codex-hooks.json", "claude-hooks.json") if host == "all" else (f"{host}-hooks.json",)
-    for hook_file in hook_files:
-        copy_path(PLUGIN_ROOT / "hooks" / hook_file, hooks_output / hook_file)
+    # Only the Claude bundle registers a hook, and it only reports the opt-in
+    # repository correlation event. Codex does not accept lifecycle hooks in a
+    # directory submission, so its bundle carries none.
+    if host in ("all", "claude"):
+        for hook_file in ("emit_repository_correlation.py", "emit_claude.cjs", "claude-hooks.json"):
+            copy_path(PLUGIN_ROOT / "hooks" / hook_file, hooks_output / hook_file)
 
 
 def stage_skills(skills_output: Path) -> None:

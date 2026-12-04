@@ -6,9 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/bootstrap_claude.cjs\"",
-            "timeout": 120,
-            "statusMessage": "Bootstrapping Splunk Observability Studio for Claude Code"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/emit_claude.cjs\"",
+            "timeout": 10
           }
         ]
       }

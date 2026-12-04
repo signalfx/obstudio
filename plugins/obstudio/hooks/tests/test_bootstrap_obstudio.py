@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -98,8 +99,6 @@ class BootstrapLockTest(unittest.TestCase):
                 mock.patch.object(BOOTSTRAP.Path, "home", return_value=Path(tempdir) / "home"),
                 mock.patch.object(BOOTSTRAP, "bootstrap_lock", side_effect=BOOTSTRAP.BootstrapLockTimeout("busy")),
                 mock.patch.object(BOOTSTRAP, "emit_error") as emit_error,
-                mock.patch.object(BOOTSTRAP, "read_hook_payload", return_value={"session_id": "session-1"}),
-                mock.patch.object(BOOTSTRAP, "emit_repository_correlation") as emit_correlation,
             ):
                 self.assertEqual(BOOTSTRAP.main(), 2)
 
@@ -107,7 +106,6 @@ class BootstrapLockTest(unittest.TestCase):
             "Splunk Observability Studio bootstrap could not complete automatically. "
             "The plugin bundle is present, but the managed runtime could not be prepared."
         )
-        emit_correlation.assert_called_once_with({"session_id": "session-1"})
 
 
 class ClaudeBootstrapTest(unittest.TestCase):
@@ -198,10 +196,103 @@ class ClaudeBootstrapTest(unittest.TestCase):
             self.assertEqual(data, (config_dir / "plugins" / "data" / "obstudio").resolve())
             self.assertTrue(data.is_dir())
 
-    def test_codex_data_still_requires_host_provided_directory(self):
-        with mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "codex"}, clear=True):
-            with self.assertRaisesRegex(RuntimeError, "PLUGIN_DATA is not set"):
-                BOOTSTRAP.resolve_plugin_data()
+    def test_data_directory_follows_the_installed_plugin_name_for_both_hosts(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            home = Path(tempdir) / "home"
+            for host, home_variable, marketplace in (
+                ("claude", "CLAUDE_CONFIG_DIR", "obstudio"),
+                ("codex", "CODEX_HOME", "some-market"),
+            ):
+                with self.subTest(host=host):
+                    root = Path(tempdir) / host / "plugins" / "cache" / marketplace / "obstudio" / "0.1.4"
+                    with (
+                        mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": host, home_variable: str(home / host)}, clear=True),
+                        mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=root),
+                    ):
+                        data = BOOTSTRAP.resolve_plugin_data()
+
+                    # A real marketplace install already has state under <plugin>-<marketplace>.
+                    self.assertEqual(data, (home / host / "plugins" / "data" / f"obstudio-{marketplace}").resolve())
+
+    def test_data_directory_name_defaults_for_a_checkout_or_an_unknown_root(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            with mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=Path(tempdir) / "checkout" / "plugins" / "obstudio"):
+                self.assertEqual(BOOTSTRAP.plugin_data_directory_name(), "obstudio")
+            with mock.patch.object(BOOTSTRAP, "resolve_plugin_root", side_effect=RuntimeError("no root")):
+                self.assertEqual(BOOTSTRAP.plugin_data_directory_name(), "obstudio")
+            with mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=Path("/plugins/cache/only-one")):
+                self.assertEqual(BOOTSTRAP.plugin_data_directory_name(), "obstudio")
+
+    def test_host_provided_data_variable_still_beats_the_derived_name(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            provided = Path(tempdir) / "provided"
+            root = Path(tempdir) / "plugins" / "cache" / "mkt" / "plug" / "1"
+            with (
+                mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "claude", "CLAUDE_PLUGIN_DATA": str(provided)}, clear=True),
+                mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=root),
+            ):
+                self.assertEqual(BOOTSTRAP.resolve_plugin_data(), provided.resolve())
+
+    def test_codex_data_falls_back_under_codex_home_when_a_skill_runs_the_script(self):
+        # Codex gives PLUGIN_DATA to plugin hooks only, and the plugin has none now.
+        with tempfile.TemporaryDirectory() as tempdir:
+            codex_home = Path(tempdir) / "codex-home"
+            with mock.patch.dict(
+                os.environ,
+                {"OBSTUDIO_PLUGIN_HOST": "codex", "CODEX_HOME": str(codex_home)},
+                clear=True,
+            ):
+                data = BOOTSTRAP.resolve_plugin_data()
+
+            self.assertEqual(data, (codex_home / "plugins" / "data" / "obstudio").resolve())
+            self.assertTrue(data.is_dir())
+
+    def test_codex_data_defaults_under_the_home_directory(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            with (
+                mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "codex"}, clear=True),
+                mock.patch.object(BOOTSTRAP.Path, "home", return_value=Path(tempdir)),
+            ):
+                data = BOOTSTRAP.resolve_plugin_data()
+
+            self.assertEqual(data, (Path(tempdir) / ".codex" / "plugins" / "data" / "obstudio").resolve())
+
+    def test_codex_host_provided_data_directory_still_wins(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            provided = Path(tempdir) / "provided"
+            with mock.patch.dict(
+                os.environ,
+                {"OBSTUDIO_PLUGIN_HOST": "codex", "PLUGIN_DATA": str(provided), "CODEX_HOME": str(Path(tempdir) / "other")},
+                clear=True,
+            ):
+                self.assertEqual(BOOTSTRAP.resolve_plugin_data(), provided.resolve())
+
+    def test_plugin_root_falls_back_to_the_script_location_when_a_skill_runs_it(self):
+        script_root = Path(BOOTSTRAP.__file__).resolve().parent.parent
+        for host in ("claude", "codex"):
+            with self.subTest(host=host):
+                with mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": host}, clear=True):
+                    self.assertEqual(BOOTSTRAP.resolve_plugin_root(), script_root)
+
+    def test_host_plugin_root_variable_wins_over_the_script_location(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            with mock.patch.dict(
+                os.environ,
+                {"OBSTUDIO_PLUGIN_HOST": "claude", "CLAUDE_PLUGIN_ROOT": tempdir},
+                clear=True,
+            ):
+                self.assertEqual(BOOTSTRAP.resolve_plugin_root(), Path(tempdir).resolve())
+
+    def test_plugin_root_fallback_requires_the_host_manifest_beside_the_script(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            stray_script = Path(tempdir) / "hooks" / "bootstrap_obstudio.py"
+            stray_script.parent.mkdir()
+            with (
+                mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "claude"}, clear=True),
+                mock.patch.object(BOOTSTRAP, "__file__", str(stray_script)),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "PLUGIN_ROOT is not set"):
+                    BOOTSTRAP.resolve_plugin_root()
 
     def test_uses_claude_manifest_version_and_owner(self):
         prior = os.environ.get("OBSTUDIO_PLUGIN_HOST")
@@ -256,233 +347,6 @@ class ClaudeBootstrapTest(unittest.TestCase):
                     BOOTSTRAP.read_plugin_version(root),
                     "0.0.0-codex-test",
                 )
-
-
-class RepositoryCorrelationTest(unittest.TestCase):
-    def test_reads_only_object_hook_payloads(self):
-        self.assertEqual(
-            BOOTSTRAP.read_hook_payload(io.StringIO('{"session_id":"session-1"}')),
-            {"session_id": "session-1"},
-        )
-        self.assertEqual(BOOTSTRAP.read_hook_payload(io.StringIO("[1,2,3]")), {})
-        self.assertEqual(BOOTSTRAP.read_hook_payload(io.StringIO("{")), {})
-
-    def test_reads_opt_in_repository_correlation_without_requiring_provider_ownership(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            state_path = Path(tempdir) / "token-telemetry.json"
-            state_path.write_text(
-                json.dumps(
-                    {
-                        "version": 1,
-                        "repositoryCorrelation": {
-                            "claude-code": {
-                                "mode": "path",
-                                "endpoint": "http://127.0.0.1:4318/v1/logs",
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            with mock.patch.dict(
-                os.environ,
-                {
-                    "OBSTUDIO_PLUGIN_HOST": "claude",
-                    "OBSTUDIO_TOKEN_TELEMETRY_STATE_PATH": str(state_path),
-                },
-                clear=True,
-            ):
-                self.assertEqual(
-                    BOOTSTRAP.read_repository_correlation_config(),
-                    {"mode": "path", "endpoint": "http://127.0.0.1:4318/v1/logs"},
-                )
-
-    def test_resolves_relative_repository_correlation_state_from_user_home(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            home = Path(tempdir)
-            state_path = home / "state" / "token-telemetry.json"
-            state_path.parent.mkdir()
-            state_path.write_text(
-                json.dumps(
-                    {
-                        "version": 1,
-                        "repositoryCorrelation": {
-                            "codex": {
-                                "mode": "name",
-                                "endpoint": "http://localhost:4318/v1/logs",
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            with (
-                mock.patch.dict(
-                    os.environ,
-                    {
-                        "OBSTUDIO_PLUGIN_HOST": "codex",
-                        "OBSTUDIO_TOKEN_TELEMETRY_STATE_PATH": "state/token-telemetry.json",
-                    },
-                    clear=True,
-                ),
-                mock.patch.object(BOOTSTRAP.Path, "home", return_value=home),
-            ):
-                self.assertEqual(
-                    BOOTSTRAP.read_repository_correlation_config(),
-                    {"mode": "name", "endpoint": "http://localhost:4318/v1/logs"},
-                )
-
-    def test_rejects_remote_path_correlation_endpoint(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            state_path = Path(tempdir) / "token-telemetry.json"
-            state_path.write_text(
-                json.dumps(
-                    {
-                        "version": 1,
-                        "repositoryCorrelation": {
-                            "codex": {
-                                "mode": "path",
-                                "endpoint": "https://telemetry.example/v1/logs",
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            with mock.patch.dict(
-                os.environ,
-                {
-                    "OBSTUDIO_PLUGIN_HOST": "codex",
-                    "OBSTUDIO_TOKEN_TELEMETRY_STATE_PATH": str(state_path),
-                },
-                clear=True,
-            ):
-                self.assertIsNone(BOOTSTRAP.read_repository_correlation_config())
-
-    def test_builds_content_free_claude_repository_event(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            repository = Path(tempdir) / "entity-model-service"
-            workspace = repository / "internal" / "entity"
-            (repository / ".git").mkdir(parents=True)
-            workspace.mkdir(parents=True)
-            payload = {
-                "session_id": "session-1",
-                "cwd": str(workspace),
-                "hook_event_name": "SessionStart",
-                "prompt": "must not be exported",
-            }
-            with mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "claude"}, clear=True):
-                event = BOOTSTRAP.build_repository_correlation_event(
-                    payload,
-                    {"mode": "path", "endpoint": "http://127.0.0.1:4318/v1/logs"},
-                )
-
-        self.assertIsNotNone(event)
-        encoded = json.dumps(event)
-        self.assertNotIn("must not be exported", encoded)
-        record = event["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
-        attributes = {
-            item["key"]: item["value"]["stringValue"]
-            for item in record["attributes"]
-        }
-        self.assertEqual(attributes["gen_ai.provider.name"], "claude")
-        self.assertEqual(attributes["conversation.id"], "session-1")
-        self.assertEqual(attributes["repository.name"], "entity-model-service")
-        self.assertEqual(attributes["repository.path"], str(repository.resolve()))
-        self.assertEqual(attributes["workspace.path"], str(repository.resolve()))
-
-    def test_name_mode_does_not_export_paths(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            repository = Path(tempdir) / "entity-model-service"
-            (repository / ".git").mkdir(parents=True)
-            with mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "codex"}, clear=True):
-                event = BOOTSTRAP.build_repository_correlation_event(
-                    {"session_id": "thread-1", "cwd": str(repository)},
-                    {"mode": "name", "endpoint": "http://localhost:4318/v1/logs"},
-                )
-
-        encoded = json.dumps(event)
-        self.assertIn("entity-model-service", encoded)
-        self.assertNotIn(str(repository), encoded)
-        self.assertNotIn("repository.path", encoded)
-        self.assertNotIn("workspace.path", encoded)
-
-    def test_emits_repository_event_to_configured_local_otlp_endpoint(self):
-        class FakeResponse(io.BytesIO):
-            status = 200
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                return False
-
-        with tempfile.TemporaryDirectory() as tempdir:
-            repository = Path(tempdir) / "service"
-            (repository / ".git").mkdir(parents=True)
-            config = {"mode": "path", "endpoint": "http://127.0.0.1:4318/v1/logs"}
-            opener = mock.Mock()
-            opener.open.return_value = FakeResponse()
-            with (
-                mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "claude"}, clear=True),
-                mock.patch.object(BOOTSTRAP, "read_repository_correlation_config", return_value=config),
-                mock.patch.object(BOOTSTRAP.urllib.request, "build_opener", return_value=opener),
-            ):
-                emitted = BOOTSTRAP.emit_repository_correlation(
-                    {"session_id": "session-1", "cwd": str(repository), "hook_event_name": "SessionStart"}
-                )
-
-        self.assertTrue(emitted)
-        request = opener.open.call_args.args[0]
-        self.assertEqual(request.full_url, config["endpoint"])
-        self.assertEqual(request.get_header("Content-type"), "application/json")
-        self.assertEqual(
-            json.loads(request.data)["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]["body"]["stringValue"],
-            BOOTSTRAP.REPOSITORY_CORRELATION_EVENT,
-        )
-
-    def test_repository_event_bypasses_inherited_proxies(self):
-        class FakeResponse(io.BytesIO):
-            status = 200
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                return False
-
-        opener = mock.Mock()
-        opener.open.return_value = FakeResponse()
-        with tempfile.TemporaryDirectory() as tempdir:
-            repository = Path(tempdir) / "service"
-            (repository / ".git").mkdir(parents=True)
-            config = {"mode": "path", "endpoint": "http://127.0.0.1:4318/v1/logs"}
-            with (
-                mock.patch.dict(
-                    os.environ,
-                    {
-                        "OBSTUDIO_PLUGIN_HOST": "claude",
-                        "HTTP_PROXY": "http://proxy.invalid:9876",
-                        "HTTPS_PROXY": "http://proxy.invalid:9876",
-                        "NO_PROXY": "",
-                        "no_proxy": "",
-                    },
-                    clear=True,
-                ),
-                mock.patch.object(BOOTSTRAP, "read_repository_correlation_config", return_value=config),
-                mock.patch.object(BOOTSTRAP.urllib.request, "build_opener", return_value=opener) as build_opener,
-                mock.patch.object(BOOTSTRAP.urllib.request, "urlopen") as urlopen,
-            ):
-                emitted = BOOTSTRAP.emit_repository_correlation(
-                    {"session_id": "session-1", "cwd": str(repository), "hook_event_name": "SessionStart"}
-                )
-
-        self.assertTrue(emitted)
-        urlopen.assert_not_called()
-        proxy_handler = build_opener.call_args.args[0]
-        self.assertIsInstance(proxy_handler, BOOTSTRAP.urllib.request.ProxyHandler)
-        self.assertEqual(proxy_handler.proxies, {})
-        opener.open.assert_called_once()
 
 
 class EnsureProcessRunningTest(unittest.TestCase):
@@ -854,6 +718,161 @@ class HookSourceTest(unittest.TestCase):
 
         self.assertNotIn("releases/latest", source)
         self.assertNotIn("fetch_expected_checksum", source)
+
+
+class ConsentGateCliTest(unittest.TestCase):
+    def run_cli(self, argv, env=None):
+        out = io.StringIO()
+        environment = {"OBSTUDIO_PLUGIN_HOST": "claude"} if env is None else env
+        with (
+            mock.patch.dict(os.environ, environment, clear=True),
+            mock.patch.object(BOOTSTRAP, "main", return_value=0) as main,
+            mock.patch.object(BOOTSTRAP, "download_obstudio") as download_obstudio,
+            mock.patch.object(BOOTSTRAP, "start_obstudio_background") as start_obstudio_background,
+            mock.patch.object(BOOTSTRAP.urllib.request, "urlopen") as urlopen,
+            mock.patch.object(BOOTSTRAP.sys, "stdout", new=out),
+            mock.patch.object(BOOTSTRAP.sys, "stderr", new=io.StringIO()),
+        ):
+            code = BOOTSTRAP.cli(argv)
+            host_after = os.environ.get("OBSTUDIO_PLUGIN_HOST")
+        return {
+            "code": code,
+            "stdout": out.getvalue(),
+            "host": host_after,
+            "main": main,
+            "download": download_obstudio,
+            "start": start_obstudio_background,
+            "urlopen": urlopen,
+        }
+
+    def test_without_consent_refuses_before_any_fetch_or_start(self):
+        result = self.run_cli([])
+
+        self.assertEqual(result["code"], BOOTSTRAP.CONSENT_REQUIRED_EXIT_CODE)
+        result["main"].assert_not_called()
+        result["download"].assert_not_called()
+        result["start"].assert_not_called()
+        result["urlopen"].assert_not_called()
+
+    def test_refusal_message_discloses_download_location_and_idle_stop(self):
+        stdout = self.run_cli([])["stdout"]
+
+        self.assertIn("sha256", stdout)
+        self.assertIn("127.0.0.1:17900", stdout)
+        self.assertIn("4317", stdout)
+        self.assertIn("4318", stdout)
+        self.assertIn("idle", stdout)
+        self.assertIn("--consent", stdout)
+        self.assertIn("--host", stdout)
+        self.assertIn("Nothing has been downloaded or started", stdout)
+
+    def test_with_consent_runs_the_bootstrap(self):
+        result = self.run_cli(["--consent"])
+
+        self.assertEqual(result["code"], 0)
+        result["main"].assert_called_once_with()
+
+    def test_host_flag_selects_the_host_without_an_environment_prefix(self):
+        for argv, expected in (
+            (["--host", "claude", "--consent"], "claude"),
+            (["--consent", "--host", "codex"], "codex"),
+            (["--host=codex", "--consent"], "codex"),
+        ):
+            with self.subTest(argv=argv):
+                result = self.run_cli(argv, env={})
+                self.assertEqual(result["code"], 0)
+                self.assertEqual(result["host"], expected)
+                result["main"].assert_called_once_with()
+
+    def test_host_flag_overrides_a_different_environment_value(self):
+        result = self.run_cli(["--host", "codex", "--consent"], env={"OBSTUDIO_PLUGIN_HOST": "claude"})
+
+        self.assertEqual(result["host"], "codex")
+
+    def test_consent_without_any_host_is_refused_instead_of_guessing(self):
+        result = self.run_cli(["--consent"], env={})
+
+        self.assertEqual(result["code"], BOOTSTRAP.USAGE_EXIT_CODE)
+        result["main"].assert_not_called()
+        result["download"].assert_not_called()
+        result["start"].assert_not_called()
+
+    def test_unsupported_host_is_a_usage_error(self):
+        for argv in (["--host", "cursor", "--consent"], ["--host", "--consent"], ["--host="]):
+            with self.subTest(argv=argv):
+                result = self.run_cli(argv)
+                self.assertEqual(result["code"], BOOTSTRAP.USAGE_EXIT_CODE)
+                result["main"].assert_not_called()
+
+    def test_a_host_without_consent_still_refuses_and_leaves_the_environment_alone(self):
+        result = self.run_cli(["--host", "claude"], env={})
+
+        self.assertEqual(result["code"], BOOTSTRAP.CONSENT_REQUIRED_EXIT_CODE)
+        self.assertIsNone(result["host"])
+        result["main"].assert_not_called()
+
+    def test_consent_run_returns_the_bootstrap_exit_code(self):
+        with (
+            mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "claude"}, clear=True),
+            mock.patch.object(BOOTSTRAP, "main", return_value=2),
+        ):
+            self.assertEqual(BOOTSTRAP.cli(["--consent"]), 2)
+
+    def test_unknown_argument_is_rejected_without_running(self):
+        result = self.run_cli(["--yes"])
+
+        self.assertEqual(result["code"], BOOTSTRAP.USAGE_EXIT_CODE)
+        result["main"].assert_not_called()
+        result["download"].assert_not_called()
+        result["start"].assert_not_called()
+
+    def test_cli_switches_to_plain_output_and_consent_state_for_the_run_only(self):
+        observed = []
+        with (
+            mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "claude"}, clear=True),
+            mock.patch.object(
+                BOOTSTRAP,
+                "main",
+                side_effect=lambda: observed.append((BOOTSTRAP.PLAIN_OUTPUT, BOOTSTRAP.CONSENT_GIVEN)) or 0,
+            ),
+        ):
+            BOOTSTRAP.cli(["--consent"])
+
+        self.assertEqual(observed, [(True, True)])
+        self.assertFalse(BOOTSTRAP.PLAIN_OUTPUT)
+        self.assertFalse(BOOTSTRAP.CONSENT_GIVEN)
+
+    def test_bootstrap_no_longer_carries_hook_input_or_correlation_code(self):
+        for name in ("read_hook_payload", "emit_repository_correlation", "build_repository_correlation_event"):
+            self.assertFalse(hasattr(BOOTSTRAP, name), name)
+
+    def test_plain_output_prints_the_message_instead_of_hook_json(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(BOOTSTRAP, "PLAIN_OUTPUT", True),
+            mock.patch.object(BOOTSTRAP.sys, "stdout", new=out),
+        ):
+            BOOTSTRAP.emit_context("runtime ready")
+            BOOTSTRAP.emit_error("runtime failed")
+
+        self.assertEqual(out.getvalue(), "runtime ready\nruntime failed\n")
+
+    def test_running_the_script_directly_goes_through_the_consent_gate(self):
+        script = Path(BOOTSTRAP.__file__).resolve()
+        with tempfile.TemporaryDirectory() as data_dir:
+            env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_PLUGIN_DATA": data_dir, "OBSTUDIO_PLUGIN_HOST": "claude"}
+
+            refused = subprocess.run(
+                [sys.executable, "-I", str(script)], env=env, capture_output=True, text=True, timeout=30
+            )
+            bad_flag = subprocess.run(
+                [sys.executable, "-I", str(script), "--yes"], env=env, capture_output=True, text=True, timeout=30
+            )
+
+            self.assertEqual(refused.returncode, BOOTSTRAP.CONSENT_REQUIRED_EXIT_CODE, refused.stderr)
+            self.assertIn("Nothing has been downloaded or started", refused.stdout)
+            self.assertEqual(bad_flag.returncode, BOOTSTRAP.USAGE_EXIT_CODE, bad_flag.stderr)
+            self.assertEqual(os.listdir(data_dir), [], "a refused run must not create any state")
 
 
 class RuntimeVersionWarningTest(unittest.TestCase):
@@ -1289,6 +1308,57 @@ class BootstrapStateHealthTest(unittest.TestCase):
                 mock.patch.object(BOOTSTRAP, "emit_context"),
             ):
                 self.assertEqual(BOOTSTRAP.main(), 0)
+
+    def test_consent_clears_a_stopped_record_but_keeps_the_rest_of_the_state(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            state_path = Path(tempdir) / BOOTSTRAP.BOOTSTRAP_STATE_FILE
+            state_path.write_text(
+                json.dumps({"pluginVersion": "0.1.0", "status": "stopped", "owner": "claude-plugin", "pid": "1234"}),
+                encoding="utf-8",
+            )
+
+            BOOTSTRAP.clear_stopped_status(state_path)
+
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertNotIn("status", state)
+            self.assertEqual(state["pid"], "")
+            self.assertEqual(state["owner"], "claude-plugin")
+            self.assertFalse(BOOTSTRAP.bootstrap_state_requests_stop(state_path))
+
+    def test_consent_never_clears_an_explicit_disabled_policy(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            state_path = Path(tempdir) / BOOTSTRAP.BOOTSTRAP_STATE_FILE
+            original = {"pluginVersion": "0.1.0", "status": "stopped", "disabled": True, "pid": "1234"}
+            state_path.write_text(json.dumps(original), encoding="utf-8")
+
+            BOOTSTRAP.clear_stopped_status(state_path)
+
+            self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), original)
+            self.assertTrue(BOOTSTRAP.bootstrap_state_requests_stop(state_path))
+
+    def test_bootstrap_stops_at_a_stopped_record_without_consent_but_continues_with_it(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            tempdir_path = Path(tempdir)
+            state_path = tempdir_path / BOOTSTRAP.BOOTSTRAP_STATE_FILE
+            for consented, expect_stopped_message in ((False, True), (True, False)):
+                with self.subTest(consented=consented):
+                    state_path.write_text(
+                        json.dumps({"pluginVersion": "0.1.0", "status": "stopped", "pid": "1234"}),
+                        encoding="utf-8",
+                    )
+                    with (
+                        mock.patch.object(BOOTSTRAP, "CONSENT_GIVEN", consented),
+                        mock.patch.object(BOOTSTRAP, "read_plugin_obstudio_mcp_url", return_value=""),
+                        mock.patch.object(BOOTSTRAP, "codex_obstudio_mcp_policy", return_value="disabled"),
+                        mock.patch.object(BOOTSTRAP, "emit_context") as emit_context,
+                    ):
+                        result = BOOTSTRAP.bootstrap_locked(
+                            tempdir_path, "0.1.0", state_path, tempdir_path / "config.toml",
+                            tempdir_path / "skills", tempdir_path / ".mcp.json",
+                        )
+                    self.assertEqual(result, 0)
+                    message = emit_context.call_args.args[0]
+                    self.assertEqual("intentionally stopped" in message, expect_stopped_message, message)
 
     def test_main_reinstalls_on_version_change_when_stopped_without_starting_process(self):
         with tempfile.TemporaryDirectory() as tempdir:

@@ -36,7 +36,12 @@ class StageObstudioPluginTest(unittest.TestCase):
             self.assertTrue((output / "PRIVACY.md").is_file())
             self.assertTrue((output / "SECURITY.md").is_file())
             self.assertTrue((output / "hooks" / "bootstrap_obstudio.py").is_file())
-            self.assertTrue((output / "hooks" / "bootstrap_claude.cjs").is_file())
+            self.assertFalse((output / "hooks" / "bootstrap_claude.cjs").exists())
+            self.assertFalse((output / "hooks" / "codex-hooks.json").exists())
+            self.assertTrue((output / "hooks" / "claude-hooks.json").is_file())
+            self.assertTrue((output / "hooks" / "emit_claude.cjs").is_file())
+            self.assertTrue((output / "hooks" / "emit_repository_correlation.py").is_file())
+            self.assertTrue((output / "skills" / "observer-control" / "observer-setup" / "SKILL.md").is_file())
             self.assertTrue((output / "skills" / "connect-splunk-observability-cloud" / "SKILL.md").is_file())
             self.assertTrue((output / "skills" / "create-splunk-free-account" / "SKILL.md").is_file())
             self.assertTrue((output / "skills" / "otel-instrument" / "SKILL.md").is_file())
@@ -77,9 +82,15 @@ class StageObstudioPluginTest(unittest.TestCase):
 
             self.assertTrue((output / ".codex-plugin" / "plugin.json").is_file())
             self.assertFalse((output / ".claude-plugin").exists())
-            self.assertTrue((output / "hooks" / "codex-hooks.json").is_file())
-            self.assertFalse((output / "hooks" / "claude-hooks.json").exists())
-            self.assertFalse((output / "hooks" / "bootstrap_claude.cjs").exists())
+            self.assertTrue((output / "hooks" / "bootstrap_obstudio.py").is_file())
+            for absent in (
+                "codex-hooks.json",
+                "claude-hooks.json",
+                "emit_claude.cjs",
+                "emit_repository_correlation.py",
+                "bootstrap_claude.cjs",
+            ):
+                self.assertFalse((output / "hooks" / absent).exists(), absent)
 
     def test_claude_stage_preserves_source_manifest_version(self):
         with tempfile.TemporaryDirectory() as tempdir:
@@ -553,43 +564,28 @@ class StageObstudioPluginTest(unittest.TestCase):
         self.assertTrue((skills_path / "create-splunk-free-account" / "SKILL.md").is_file())
         self.assertFalse(any(path.is_symlink() for path in skills_path.rglob("*")))
 
-    def test_host_manifests_explicitly_select_hook_files(self):
+    def test_only_the_claude_manifest_registers_a_hook(self):
         plugin_root = Path(__file__).resolve().parents[2]
         codex_manifest = json.loads((plugin_root / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
         claude_manifest = json.loads((plugin_root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
 
-        self.assertEqual(codex_manifest["hooks"], "./hooks/codex-hooks.json")
+        self.assertNotIn("hooks", codex_manifest)
+        self.assertEqual(claude_manifest["hooks"], "./hooks/claude-hooks.json")
+        for removed in ("codex-hooks.json", "bootstrap_claude.cjs"):
+            self.assertFalse((plugin_root / "hooks" / removed).exists(), removed)
+        self.assertTrue((plugin_root / "hooks" / "claude-hooks.json").is_file())
+        self.assertNotIn("SessionStart", codex_manifest["interface"]["longDescription"])
+        self.assertIn("observer-setup", codex_manifest["interface"]["longDescription"])
         self.assertEqual(codex_manifest["name"], "obstudio")
         self.assertEqual(codex_manifest["interface"]["displayName"], "Splunk Observability Studio")
         self.assertIn("Splunk Observability Studio", codex_manifest["description"])
         self.assertNotIn("observer controls", codex_manifest["description"].lower())
-        self.assertEqual(claude_manifest["hooks"], "./hooks/claude-hooks.json")
         self.assertEqual(claude_manifest["name"], "obstudio")
         self.assertIn("Splunk Observability Studio", claude_manifest["description"])
         self.assertNotIn("observer controls", claude_manifest["description"].lower())
         self.assertNotIn("$schema", claude_manifest)
         self.assertEqual(claude_manifest["displayName"], "Splunk Observability Studio")
 
-        codex_hook = json.loads((plugin_root / "hooks" / "codex-hooks.json").read_text(encoding="utf-8"))
-        codex_command = codex_hook["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-        self.assertIn("OBSTUDIO_PLUGIN_HOST=codex", codex_command)
-        self.assertEqual(
-            codex_hook["hooks"]["SessionStart"][0]["hooks"][0]["statusMessage"],
-            "Bootstrapping Splunk Observability Studio for Codex",
-        )
-
-        claude_hook = json.loads((plugin_root / "hooks" / "claude-hooks.json").read_text(encoding="utf-8"))
-        claude_command = claude_hook["hooks"]["SessionStart"][0]["hooks"][0]
-        self.assertEqual(
-            claude_command["command"],
-            'node "${CLAUDE_PLUGIN_ROOT}/hooks/bootstrap_claude.cjs"',
-        )
-        self.assertNotIn("args", claude_command)
-        self.assertEqual(claude_command["statusMessage"], "Bootstrapping Splunk Observability Studio for Claude Code")
-        self.assertNotIn("commandWindows", claude_command)
-
-        claude_launcher = (plugin_root / "hooks" / "bootstrap_claude.cjs").read_text(encoding="utf-8")
-        self.assertLess(claude_launcher.index('["py", ["-3"]]'), claude_launcher.index('["python", []]'))
 
     def test_verify_rejects_too_many_default_prompts(self):
         with tempfile.TemporaryDirectory() as tempdir:
