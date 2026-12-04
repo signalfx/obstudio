@@ -5,10 +5,8 @@ bundle, add the GitHub Action or GitLab CI component, and configure either
 LLM-off report validation or LLM-on skill execution. The existing deployment
 options below remain supported.
 
-The [repository integration contract](../../docs/organization-rules-integrations.md)
-defines the common launcher and source adapter. Provider-specific code handles
-authentication, checkout, and result publishing. Rules and verification stay
-shared across integrations.
+The shared runner handles rules and verification. Provider-specific scripts
+handle authentication, checkout, and result publishing.
 
 CI needs the Studio command-line binary, the organization's rules, and
 protected configuration. Editors, extensions, and the Studio UI run on
@@ -91,8 +89,7 @@ CI supports installed local rules or a remote rules-file link. For GitLab, set
 `APPROVED_RULES_MODE=local` to use the installed file. Set
 `APPROVED_RULES_MODE=remote` and `APPROVED_RULES_URL` to download from a link.
 The wrapper passes its read token only to retrieval and reuses that copy for
-the whole job. The [source guide](../../docs/organization-rules.md#local-and-remote-rules)
-shows both commands. Other providers can save the same URL profile in their
+the whole job. Other providers can save the same URL profile in their
 protected policy directory and use `obstudio rules ci`. The provider supplies
 Git checkout and result publishing. Earlier repository/branch/path and fixed
 commit settings remain readable for compatibility.
@@ -190,7 +187,7 @@ Application discovery and test inputs need to be prepared for each supported
 application. The current local demo discovers literal Go/chi routes in its
 fixture application. Additional application patterns need their own adapter
 coverage. See the
-[application test contract](../../docs/organization-rules.md#audit-repair-and-runtime-checks).
+[verification workflow](../../skills/organization-rules/SKILL.md#verify-and-resume).
 
 For telemetry checks, configuration starts with:
 
@@ -399,9 +396,5 @@ native report's rule ID, code SHA, rules hash, and captured telemetry with the
 pipeline result. Also test missing policy, a skipped pipeline, a new head after
 an earlier pass, and a candidate-supplied fake verifier or report.
 
-The reproducible local test results and exact commands are recorded in
-[the local GitLab report](../../docs/organization-rules-gitlab-local.md).
-
-The [signal accuracy report](../../docs/organization-rules-signal-accuracy.md)
-records 25 valid and invalid telemetry cases, the defects found and fixed,
-and tests with custom rule IDs, telemetry names, and a POST route.
+The recorded GitHub and local GitLab test results and commands are in
+[CI package validation](TESTING.md).

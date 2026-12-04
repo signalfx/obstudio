@@ -1,4 +1,4 @@
-# Local organization-rules regression profile. Runtime proof is a separate check.
+# Organization-rules regression profile using repository model/effort defaults.
 [run]
 mode = "with_skill"
 [rubric]
@@ -6,7 +6,7 @@ enabled = true
 [runtime]
 enabled = false
 [models]
-agent = "gpt-6.2-sol"
-judge = "gpt-6.2-sol"
+agent = "gpt-6.1-sol"
+judge = "gpt-6.1-sol"
 [agent]
-extra_args = ["--config", 'model_reasoning_effort="medium"']
+extra_args = ["--config", 'model_reasoning_effort="high"']

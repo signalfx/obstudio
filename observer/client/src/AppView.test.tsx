@@ -291,6 +291,25 @@ describe("AppView validation tab", () => {
     expect(screen.getByRole("tab", { name: /services/i }).getAttribute("aria-selected")).toBe("false");
   });
 
+  it("follows displayed tab order when Config is enabled", async () => {
+    render(<AppView telemetry={makeTelemetryHandle([])} />);
+    await screen.findByRole("tab", { name: "Config" });
+    const tabs = screen.getAllByRole("tab");
+    fireEvent.click(tabs[0]);
+    tabs[0].focus();
+    for (const next of tabs.slice(1)) {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      expect(next.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(next);
+    }
+    fireEvent.keyDown(tabs.at(-1)!, { key: "Home" });
+    expect(document.activeElement).toBe(tabs[0]);
+    fireEvent.keyDown(tabs[0], { key: "End" });
+    expect(document.activeElement).toBe(tabs.at(-1));
+    fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tabs[0]);
+  });
+
   it("falls back to the stats metric count until the metric list loads", () => {
     const telemetry = makeTelemetryHandle([]);
     telemetry.state.metrics = [];
@@ -622,10 +641,11 @@ describe("AppView main tab keyboard navigation", () => {
 
   it("ArrowRight wraps focus from last tab back to first", async () => {
     stubCloudStatusFetch();
-    window.history.replaceState({}, "", "/?tab=config");
+    window.history.replaceState({}, "", "/?tab=rules");
     const telemetry = makeTelemetryHandle([]);
     render(<AppView telemetry={telemetry} />);
-    expect((await screen.findByRole("tab", { name: "Config" })).getAttribute("aria-selected")).toBe("true");
+    await screen.findByRole("tab", { name: "Config" });
+    expect(screen.getByRole("tab", { name: "Organization standards" }).getAttribute("aria-selected")).toBe("true");
 
     const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
     fireEvent.keyDown(tablist, { key: "ArrowRight" });
@@ -645,9 +665,9 @@ describe("AppView main tab keyboard navigation", () => {
     const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
     fireEvent.keyDown(tablist, { key: "ArrowLeft" });
 
-    const configTab = screen.getByRole("tab", { name: "Config" });
-    expect(configTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(configTab);
+    const lastTab = screen.getByRole("tab", { name: "Organization standards" });
+    expect(lastTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(lastTab);
   });
 
   it("End key moves focus to the last tab", async () => {
@@ -659,9 +679,9 @@ describe("AppView main tab keyboard navigation", () => {
     const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
     fireEvent.keyDown(tablist, { key: "End" });
 
-    const configTab = screen.getByRole("tab", { name: "Config" });
-    expect(configTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(configTab);
+    const lastTab = screen.getByRole("tab", { name: "Organization standards" });
+    expect(lastTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(lastTab);
   });
 
   it("Home key moves focus to the first tab from any position", () => {

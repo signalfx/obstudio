@@ -314,14 +314,14 @@ func newOAuthTestProvider(t *testing.T) *oauthTestProvider {
 				}
 				if p.truncated {
 					args := rpc.Params["arguments"].(map[string]any)
-					mid := strings.Index(sourceRulesA, "\n") + 1
+					mid := strings.Index(content, "\n") + 1
 					if args["offset"] == float64(0) {
-						content, truncated, instruction = sourceRulesA[:mid], true, "Read the remainder with offset=1"
+						content, truncated, instruction = content[:mid], true, "Read the remainder with offset=1"
 						if p.repeatOffset {
 							instruction = "Read the remainder with offset=0"
 						}
 					} else {
-						content = sourceRulesA[mid:]
+						content = content[mid:]
 					}
 				}
 				size := len(sourceRulesA)
@@ -748,6 +748,49 @@ func TestOAuthRepositoryReaderAcceptsDocumentsForConversion(t *testing.T) {
 	raw, _, err := readOAuthRepository(context.Background(), c, "access-one", nil, strings.Replace(p.input().URL, "rules.yaml", "README.md", 1))
 	if err != nil || string(raw) != p.fileContent {
 		t.Fatalf("document read=%q error=%v", raw, err)
+	}
+}
+
+func TestOAuthRemoteSourceSizeLimits(t *testing.T) {
+	for _, test := range remoteSourceSizeCases() {
+		for _, paginated := range []bool{false, true} {
+			name := test.name
+			if paginated {
+				name += "/paginated"
+			}
+			t.Run(name, func(t *testing.T) {
+				provider := newOAuthTestProvider(t)
+				provider.fileContent = test.content
+				provider.truncated = paginated
+				workspace := oauthTestWorkspace(t)
+				connection := Connection{ID: strings.Repeat("a", 32), Name: "Policy", Provider: "gitlab", ServerURL: provider.server.URL, CredentialType: "oauth", OAuth: &RulesOAuthClient{Issuer: provider.server.URL, ClientID: "client", TokenEndpoint: provider.server.URL + "/oauth/token", Resource: provider.server.URL + "/api/v4/mcp", Registration: "dcr"}}
+				if err := workspace.RepositoryConnections.persistOAuth(connection, rulesOAuthToken{AccessToken: "access-one", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+					t.Fatal(err)
+				}
+				conversions := 0
+				workspace.RemoteDocumentConverter = func(_ context.Context, _ string, source SourceDocument) (Conversion, error) {
+					conversions++
+					if source.Content != test.content || source.Format != "md" {
+						t.Fatal("conversion did not receive the complete Markdown document")
+					}
+					return Conversion{YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted"}}, nil
+				}
+				link := strings.Replace(provider.input().URL, "rules.yaml", "README.md", 1)
+				if err := workspace.SetSource(SourceConfig{Mode: "remote", URL: link, Connection: connection.ID, Agent: "codex"}); err != nil {
+					t.Fatal(err)
+				}
+				doc, err := workspace.Resolve(context.Background())
+				if test.wantError {
+					if err == nil || conversions != 0 {
+						t.Fatal("oversized input reached conversion or activation", err, conversions)
+					}
+					return
+				}
+				if err != nil || conversions != 1 || doc.YAML != sourceRulesA || doc.RulesSource.DocumentHash == "" {
+					t.Fatal("supported document did not activate converted rules", err, conversions)
+				}
+			})
+		}
 	}
 }
 

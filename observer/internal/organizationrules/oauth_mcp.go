@@ -339,8 +339,8 @@ func readOAuthRepositoryContent(ctx context.Context, m *rulesMCP, name string, a
 				return nil, errors.New("provider returned invalid file encoding")
 			}
 		}
-		if len(content) == 0 || body.Len()+len(content) > MaxBytes || !utf8.Valid(content) {
-			return nil, errors.New("provider returned an empty, invalid, or oversized rules file")
+		if len(content) == 0 || body.Len()+len(content) > MaxDocumentBytes || !utf8.Valid(content) {
+			return nil, errors.New("provider returned an empty, invalid, or oversized file")
 		}
 		_, _ = body.Write(content)
 		if file.Metadata.Size > 0 {

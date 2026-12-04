@@ -80,6 +80,77 @@ func TestRulesSourceURLInvalidResponses(t *testing.T) {
 		})
 	}
 }
+
+func remoteSourceSizeCases() []struct {
+	name, content string
+	wantError     bool
+} {
+	return []struct {
+		name, content string
+		wantError     bool
+	}{
+		{"document_above_rules_limit", "# Adopted telemetry contract\n" + strings.Repeat("x", 300*1024), false},
+		{"document_at_limit", "#\n" + strings.Repeat("x", MaxDocumentBytes-2), false},
+		{"document_above_limit", "#\n" + strings.Repeat("x", MaxDocumentBytes-1), true},
+		{"rules_above_schema_limit", sourceRulesA + "\n#" + strings.Repeat("x", MaxBytes), true},
+	}
+}
+
+func TestRemoteSourceSizeLimitsForURLAndPAT(t *testing.T) {
+	for _, mode := range []string{"url", "pat"} {
+		for _, test := range remoteSourceSizeCases() {
+			t.Run(mode+"/"+test.name, func(t *testing.T) {
+				content := sourceRulesA
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if mode == "pat" && r.Header.Get("PRIVATE-TOKEN") != "read-credential" {
+						t.Error("repository request lost its credential")
+					}
+					if strings.HasSuffix(r.URL.Path, "/user") {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					_, _ = w.Write([]byte(content))
+				}))
+				defer server.Close()
+				workspace := NewWorkspace(t.TempDir())
+				cfg := SourceConfig{Mode: "remote", Provider: "url", URL: server.URL + "/README.md", Agent: "codex"}
+				if mode == "pat" {
+					store := connectionTestStore(t)
+					workspace.RepositoryConnections = store
+					cfg.Provider, cfg.URL = "gitlab", server.URL+"/org/policy/-/blob/main/README.md"
+					saved, err := store.Save(context.Background(), ConnectionInput{Connection: Connection{Name: "Policy", Provider: "gitlab", ServerURL: server.URL}, Token: "read-credential"}, cfg.URL)
+					if err != nil {
+						t.Fatal(err)
+					}
+					cfg.Connection = saved.ID
+				}
+				content = test.content
+				conversions := 0
+				workspace.RemoteDocumentConverter = func(_ context.Context, _ string, source SourceDocument) (Conversion, error) {
+					conversions++
+					if source.Content != test.content || source.Format != "md" {
+						t.Fatal("conversion did not receive the complete Markdown document")
+					}
+					return Conversion{YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted"}}, nil
+				}
+				if err := workspace.SetSource(cfg); err != nil {
+					t.Fatal(err)
+				}
+				doc, err := workspace.Resolve(context.Background())
+				if test.wantError {
+					if err == nil || conversions != 0 {
+						t.Fatal("oversized input reached conversion or activation", err, conversions)
+					}
+					return
+				}
+				if err != nil || conversions != 1 || doc.YAML != sourceRulesA || doc.RulesSource.DocumentHash == "" {
+					t.Fatal("supported document did not activate converted rules", err, conversions)
+				}
+			})
+		}
+	}
+}
+
 func TestRulesSourceURLAuthenticationAndRedirect(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_TOKEN", "test-token")
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

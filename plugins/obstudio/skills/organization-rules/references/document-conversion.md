@@ -286,9 +286,10 @@ sets a total budget when the user requests one. Agent model,
 provider and reasoning settings remain the user's settings. Never change them
 silently to obtain a result.
 
-In Studio's Organization standards tab, use Upload file for either an existing rules file or a
-document. Existing rules open directly; a document shows the coding-agent
-choice and Convert to rules. When a skill has created a conversion draft,
+In Studio's Organization standards tab, choose Change source, then Local file
+and Choose file for either an existing rules file or a document. Existing rules
+open directly; a document shows coding-agent and model choices for conversion.
+When a skill has created a conversion draft,
 Studio offers Review draft only while that draft exists. Use YAML to edit rules
 and Original document to read the uploaded document. Report unreadable pages/attachments,
 ambiguity and unsupported requirements as unfinished; author review is still

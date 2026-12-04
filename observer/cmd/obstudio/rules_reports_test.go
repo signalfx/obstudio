@@ -141,6 +141,119 @@ func TestOrganizationInstrumentationPreservesChangesAndClosesGaps(t *testing.T) 
 	}
 }
 
+func TestOrganizationInstrumentationKeepsTypedGroupStatusSeparateFromGuidance(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		prepare      func(*organizationrules.Verification, *organizationrules.Bindings)
+		reportStatus string
+		checksStatus string
+		groupStatus  string
+		groupReason  string
+	}{
+		{"reviewed", func(*organizationrules.Verification, *organizationrules.Bindings) {}, "REVIEWED", "PASS", "PASS", "observed"},
+		{"guidance_concern", func(r *organizationrules.Verification, _ *organizationrules.Bindings) {
+			r.Guidance[0].Status = "concern"
+		}, "FAIL", "PASS", "PASS", "observed"},
+		{"typed_failure_and_guidance_concern", func(r *organizationrules.Verification, _ *organizationrules.Bindings) {
+			r.Guidance[0].Status = "concern"
+			r.Checks[0].Attempts[0].Status = "FAIL"
+			r.Checks[0].Attempts[0].Reason = "required attribute is absent"
+		}, "FAIL", "FAIL", "FAIL", "required attribute is absent"},
+		{"missing_review", func(r *organizationrules.Verification, _ *organizationrules.Bindings) {
+			r.Guidance[0].Status = "not_assessed"
+		}, "BLOCKED", "PASS", "BLOCKED", "Written rules need a current review"},
+		{"stale_report", func(_ *organizationrules.Verification, current *organizationrules.Bindings) {
+			current.Code = "changed"
+		}, "BLOCKED", "BLOCKED", "BLOCKED", "Written rules need a current review"},
+		{"stale_report_and_guidance_concern", func(r *organizationrules.Verification, current *organizationrules.Bindings) {
+			current.Code = "changed"
+			r.Guidance[0].Status = "concern"
+		}, "FAIL", "BLOCKED", "BLOCKED", "Written-rule review found unresolved concerns"},
+		{"stale_member", func(r *organizationrules.Verification, _ *organizationrules.Bindings) {
+			r.Checks[0].Attempts[0].Bindings.Code = "earlier"
+		}, "BLOCKED", "BLOCKED", "BLOCKED", "verification applies to earlier inputs"},
+		{"blocked_member", func(r *organizationrules.Verification, _ *organizationrules.Bindings) {
+			r.Checks[0].Blocked = "required route is unresolved"
+		}, "REVIEWED", "PASS", "BLOCKED", "required route is unresolved"},
+		{"missing_attempt", func(r *organizationrules.Verification, _ *organizationrules.Bindings) {
+			r.Checks[0].Attempts = nil
+		}, "BLOCKED", "BLOCKED", "BLOCKED", "required check has no completed attempt"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bindings := organizationrules.Bindings{Code: "code", Rules: "rules"}
+			report := organizationrules.Verification{Bindings: bindings, Guidance: []organizationrules.GuidanceAssessment{{ID: "G-PRIVACY", Status: "agent_reviewed", Bindings: bindings}}}
+			for _, id := range []string{"one", "two"} {
+				report.Checks = append(report.Checks, organizationrules.RequiredCheck{ID: id, FindingID: "ORG-shared", Rule: organizationrules.Rule{ID: "R1"}, Target: organizationrules.Target{ID: id}, Attempts: []organizationrules.Attempt{{Status: "PASS", Reason: "observed", Bindings: bindings}}})
+			}
+			current := bindings
+			test.prepare(&report, &current)
+			report.Finish(current)
+			if report.Status != test.reportStatus || report.ChecksStatus != test.checksStatus {
+				t.Fatalf("unexpected final report: %+v", report)
+			}
+			path := filepath.Join(t.TempDir(), "otel-instrumentation.json")
+			if err := writeOrganizationInstrumentation(path, bindings, nil, report); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var actual struct {
+				Organization struct {
+					Findings []struct {
+						Status string                            `json:"verificationStatus"`
+						Reason string                            `json:"verificationReason"`
+						Gaps   []string                          `json:"remainingGaps"`
+						Checks []organizationrules.RequiredCheck `json:"checks"`
+					} `json:"findings"`
+				} `json:"organization_rules"`
+			}
+			if err := json.Unmarshal(raw, &actual); err != nil {
+				t.Fatal(err)
+			}
+			if len(actual.Organization.Findings) != 1 {
+				t.Fatalf("lost repair group: %s", raw)
+			}
+			finding := actual.Organization.Findings[0]
+			if finding.Status != test.groupStatus || !strings.Contains(finding.Reason, test.groupReason) || len(finding.Checks) != 2 {
+				t.Fatalf("typed group status=%s reason=%q checks=%d; want status=%s reason containing %q and 2 checks", finding.Status, finding.Reason, len(finding.Checks), test.groupStatus, test.groupReason)
+			}
+			wantGaps := 0
+			if test.groupStatus == "FAIL" {
+				wantGaps = 1
+			}
+			if len(finding.Gaps) != wantGaps {
+				t.Fatalf("remaining gaps=%v; want %d observed failures", finding.Gaps, wantGaps)
+			}
+			wantChecks, _ := json.Marshal(report.Checks)
+			gotChecks, _ := json.Marshal(finding.Checks)
+			if !bytes.Equal(gotChecks, wantChecks) {
+				t.Fatal("reporting changed member evidence or bindings")
+			}
+		})
+	}
+}
+
+func TestOrganizationInstrumentationBlocksUnreadableFinalInputs(t *testing.T) {
+	bindings := organizationrules.Bindings{Code: "code", Rules: "rules"}
+	report := organizationrules.Verification{Status: "BLOCKED", Reason: "final verification inputs could not be read", Bindings: bindings, Checks: []organizationrules.RequiredCheck{{ID: "check", FindingID: "ORG-shared", Attempts: []organizationrules.Attempt{{Status: "PASS", Bindings: bindings}}}}}
+	findings := organizationVerificationFindings(bindings, nil, report)
+	if len(findings) != 1 {
+		t.Fatal("lost repair group", findings)
+	}
+	var status, reason string
+	if err := json.Unmarshal(findings[0]["verificationStatus"], &status); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(findings[0]["verificationReason"], &reason); err != nil {
+		t.Fatal(err)
+	}
+	if status != "BLOCKED" || reason != report.Reason {
+		t.Fatal("unreadable final inputs accepted prior passing evidence", status, reason)
+	}
+}
+
 func TestRequiredCICandidateMustBeClean(t *testing.T) {
 	root := ciCandidate(t)
 	if err := requireCleanRulesCandidate(context.Background(), root); err != nil {

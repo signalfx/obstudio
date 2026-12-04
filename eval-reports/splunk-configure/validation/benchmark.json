@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "splunk-configure",
-    "run_id": "20261204T100158860398Z",
+    "run_id": "20261204T110556010481Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -114,7 +114,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "a4ed3d56308338b6b3d024df62bd2b6a7f13f19872799831a835886dc78cc095",
+    "digest": "1c486f8922c39cb1e80c571ffda951a890eebe4eb73dbdb4af8b812198ab2f16",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -153,7 +153,7 @@
       "skills/splunk-configure/scripts/validate_configure_output.py": "21e9f845308434499c6ae19d7d9043e5fcca01ae8840d6a68cc782e82c9fc09e",
       "skills/splunk-configure/tests/test_validate_configure_output.py": "fdc01a7ef27c712df29a53b5ab5c21ad4de6ab5816301d337235226c113b8953",
       "evals/dashboards/checkout-configure/eval/inputs/organization-audit.json": "888fac42b61bd32fbfc2b6849f08f01eb1c55665f73c12fef54474a33f64102e",
-      "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json": "1c1d7b9acfc0783bca43afae238dc674c777593201053501f510dd880eff84ae",
+      "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json": "8c467500040a99efc4bea2b24657a17a394fed03a8db5c4324e59b611c973853",
       "evals/python/ai-assistant-demo/Makefile": "3603e3404f82d150e09de40be763c2213a05185cd302c7d2426eee61f44260b1",
       "evals/python/ai-assistant-demo/README.md": "eebd4711ef5b6d9325e15d0488b43da6b3fde8bc48ffff91fa44841fd1dfaf0e",
       "evals/python/ai-assistant-demo/app.py": "fa5e1ef6707b71d0faec679ba88c81052382b85b42e895ee484454fbfd056f1e",

@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | organization-rules |
-| Run ID | 20261204T100158860398Z |
+| Run ID | 20261204T110200920016Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -21,7 +21,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | go/chi-basic/qual/organization-rules-accuracy | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/organization-rules-accuracy.json | 0 | 5 | 0 |
 | go/chi-basic/qual/organization-rules-clear-guidance | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/organization-rules-clear-guidance.json | 0 | 8 | 0 |
 | go/chi-basic/qual/organization-rules-connection-setup | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/organization-rules-connection-setup.json | 0 | 6 | 0 |
-| go/chi-basic/qual/organization-rules-conversion | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/organization-rules-conversion.json | 0 | 5 | 0 |
+| go/chi-basic/qual/organization-rules-conversion | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/organization-rules-conversion.json | 0 | 6 | 0 |
 | go/chi-basic/qual/organization-rules-customer-configurations | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/organization-rules-customer-configurations.json | 0 | 6 | 0 |
 | go/chi-basic/qual/organization-rules-default-agent | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/organization-rules-default-agent.json | 0 | 5 | 0 |
 | go/chi-basic/qual/organization-rules-document-intent | go/chi-basic | 3 | evals/go/chi-basic/eval/qual/organization-rules-document-intent.json | 0 | 10 | 0 |

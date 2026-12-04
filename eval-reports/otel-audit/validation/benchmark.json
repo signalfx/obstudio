@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-audit",
-    "run_id": "20261204T100158860398Z",
+    "run_id": "20261204T110952524023Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -769,7 +769,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "2c244f84a428d0cfaa9ce47518c79ed38b5942f618115783e40179ecd4db438f",
+    "digest": "d6b1375a8ea598abe99d1851c740e3b3d3860ffc6587ddd3eeb0bf33cbb971be",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -818,7 +818,7 @@
       "evals/go/chi-basic/eval/inputs/otel-verify.json": "cbb0d5b28f5ec59e1195c619888ab759d9909e5d640f13ba1f8eb48e3392e1bb",
       "evals/go/chi-basic/eval/qual/otel-audit-report-status.json": "350bccb830cbe6bd98b687144c133e478b47ea75f24ab04ed8e9f957b43c16e4",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
-      "evals/go/chi-basic/eval/qual/otel-audit-source-gaps.json": "77b66a557ffd9f810c46ed97002a80cbdc733877b02577e895066020ca911cbe",
+      "evals/go/chi-basic/eval/qual/otel-audit-source-gaps.json": "3e6038b662be3794dada3d38ce619b9fec8c6b2c4c03174e348371d963d1970d",
       "evals/go/chi-basic/eval/qual/otel-audit-source-modes.json": "e92a244c94786b1581f34b74f581662715a43e4a60cacf846798505d079016cd",
       "evals/go/chi-partial/eval/qual/audit.json": "f3ee529239047e5771c74fdf99feba0b1b3cdcc8a4a815bc8123dfd60b9476d9",
       "evals/go/chi-partial/go.mod": "020a76f563f46b87335d34f0b1e247493e2b889f3170537d1ef1bc674bcbeb09",

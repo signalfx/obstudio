@@ -57,7 +57,7 @@ func organizationVerificationFindings(bindings organizationrules.Bindings, prior
 			if check.Blocked != "" {
 				current, reason = "BLOCKED", check.Blocked
 			}
-			if report.Reason != "" {
+			if report.Reason != "" && (report.Status == "BLOCKED" || report.ChecksStatus == "BLOCKED") {
 				current, reason = "BLOCKED", report.Reason
 			}
 			if current == "FAIL" {

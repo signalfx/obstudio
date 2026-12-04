@@ -27,7 +27,7 @@ type AppTab = "overview" | "services" | "metrics" | "traces" | "logs" | "validat
 /** Tabs whose telemetry the selected repo's service scopes. */
 const REPO_SCOPED_TABS: ReadonlySet<AppTab> = new Set(["services", "metrics", "traces", "logs"]);
 
-const TAB_ORDER: readonly AppTab[] = ["overview", "metrics", "traces", "logs", "services", "validation", "instrumentation", "dashboards", "cloud", "rules", "config"];
+const TAB_ORDER: readonly AppTab[] = ["overview", "metrics", "traces", "logs", "services", "validation", "instrumentation", "dashboards", "cloud", "config", "rules"];
 
 /** Main application view with tab navigation, summary cards, and live/paused toggle. */
 export function AppView({ telemetry }: AppViewProps): React.ReactElement {

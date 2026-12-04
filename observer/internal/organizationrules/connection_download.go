@@ -84,12 +84,12 @@ func rulesHTTPGet(ctx context.Context, location, accept, header, token string) (
 			return nil, response, setupFailure("needs_connection", "This link opens a sign-in page. Connect to the repository before loading the file.")
 		}
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, MaxBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(response.Body, MaxDocumentBytes+1))
 	if err != nil {
 		return nil, response, errors.New("cannot read the complete rules file")
 	}
-	if len(raw) > MaxBytes {
-		return nil, response, setupFailure("invalid_rules", "remote rules file exceeds the size limit")
+	if len(raw) > MaxDocumentBytes {
+		return nil, response, setupFailure("invalid_rules", "remote file exceeds the 1 MiB size limit")
 	}
 	return raw, response, nil
 }
