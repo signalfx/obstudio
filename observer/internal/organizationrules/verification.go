@@ -267,7 +267,7 @@ func Evaluate(check RequiredCheck, capture Capture) (string, string) {
 			for _, row := range selected {
 				if row.Signal == signal {
 					count++
-					if reason := assertAttributes(check.Rule.Check["attributes"], row.Resource); reason != "" {
+					if reason := assertAttributes(check.Rule.Check["attributes"], row.Resource, row.ResourceTypes); reason != "" {
 						return "FAIL", fmt.Sprintf("%s resource: %s", signal, reason)
 					}
 				}
@@ -282,7 +282,7 @@ func Evaluate(check RequiredCheck, capture Capture) (string, string) {
 		return "FAIL", "required signal missing from completed isolated capture"
 	}
 	for _, row := range selected {
-		if reason := assertAttributes(check.Rule.Check["attributes"], row.Attributes); reason != "" {
+		if reason := assertAttributes(check.Rule.Check["attributes"], row.Attributes, row.AttributeTypes); reason != "" {
 			return "FAIL", reason
 		}
 		switch typeName {
@@ -312,7 +312,7 @@ func Evaluate(check RequiredCheck, capture Capture) (string, string) {
 					return "FAIL", "log severity outside required range"
 				}
 			}
-			if body, ok := check.Rule.Check["body"].(map[string]any); ok && !matchesTyped(body, row.Body) {
+			if body, ok := check.Rule.Check["body"].(map[string]any); ok && !matchesTyped(body, row.Body, row.BodyType) {
 				return "FAIL", "log body differs from required scalar assertion"
 			}
 			if check.Rule.Check["traceContext"] == "entry_span" && (len(entries) != 1 || row.SpanID != entries[0].SpanID) {
@@ -332,7 +332,7 @@ func targetAttributes(target Target, attrs map[string]any) bool {
 	return attrs["http.route"] == target.Route && attrs["http.request.method"] == target.Method
 }
 
-func assertAttributes(raw any, attrs map[string]any) string {
+func assertAttributes(raw any, attrs, types map[string]any) string {
 	assertions, _ := raw.(map[string]any)
 	keys := make([]string, 0, len(assertions))
 	for key := range assertions {
@@ -348,23 +348,43 @@ func assertAttributes(raw any, attrs map[string]any) string {
 			}
 			continue
 		}
-		if !present || !matchesTyped(assertion, value) {
+		if !present || !matchesTyped(assertion, value, types[key]) {
 			return "attribute " + key + " is missing or fails its typed assertion"
 		}
 	}
 	return ""
 }
 
-func matchesTyped(assertion map[string]any, value any) bool {
+func matchesTyped(assertion map[string]any, value any, capturedTypes ...any) bool {
 	if assertion["present"] == true {
 		return true
 	}
+	if len(capturedTypes) > 0 && capturedTypes[0] != nil {
+		capturedType, _ := capturedTypes[0].(string)
+		validType := false
+		switch assertion["type"] {
+		case "integer":
+			validType = capturedType == "Int"
+		case "number":
+			validType = capturedType == "Int" || capturedType == "Double"
+		case "string":
+			validType = capturedType == "Str"
+		case "boolean":
+			validType = capturedType == "Bool"
+		}
+		if !validType {
+			return false
+		}
+	}
 	switch v := value.(type) {
 	case int64:
-		value = float64(v)
+		return matchesInteger(assertion, v)
 	case int:
-		value = float64(v)
+		return matchesInteger(assertion, int64(v))
 	case json.Number:
+		if integer, err := v.Int64(); err == nil {
+			return matchesInteger(assertion, integer)
+		}
 		f, err := v.Float64()
 		if err != nil {
 			return false
@@ -378,8 +398,30 @@ func matchesTyped(assertion map[string]any, value any) bool {
 	return matches(assertion, value)
 }
 
-// Finish requires a current PASS for every planned check. Resumed history is
-// evidence only: a stale or forged prior pass cannot satisfy the current plan.
+func matchesInteger(assertion map[string]any, value int64) bool {
+	if assertion["type"] != "integer" && assertion["type"] != "number" {
+		return false
+	}
+	equal := func(candidate any) bool {
+		number, ok := candidate.(float64)
+		return ok && number >= -0x1p63 && number < 0x1p63 && number == float64(int64(number)) && value == int64(number)
+	}
+	if exact, ok := assertion["equals"]; ok && !equal(exact) {
+		return false
+	}
+	if allowed, ok := assertion["in"].([]any); ok {
+		for _, candidate := range allowed {
+			if equal(candidate) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// Finish requires a current PASS for every unblocked planned check. Resumed
+// history cannot complete a stale or currently blocked plan.
 func (report *Verification) Finish(current Bindings) {
 	defer func() {
 		if len(report.Guidance) == 0 {
@@ -391,7 +433,11 @@ func (report *Verification) Finish(current Bindings) {
 		}
 		report.GuidanceStatus = "agent_reviewed"
 		for _, g := range report.Guidance {
-			if g.Bindings != current || (g.Status != "agent_reviewed" && g.Status != "not_applicable") {
+			if report.Bindings != current || g.Bindings != current || guidanceReview(g.Review) == "human" {
+				report.GuidanceStatus = "not_assessed"
+				continue
+			}
+			if g.Status != "agent_reviewed" && g.Status != "not_applicable" {
 				report.GuidanceStatus = "not_assessed"
 			}
 			if g.Status == "concern" {
@@ -422,7 +468,7 @@ func (report *Verification) Finish(current Bindings) {
 		return
 	}
 	for _, check := range report.Checks {
-		if len(check.Attempts) == 0 {
+		if check.Blocked != "" || len(check.Attempts) == 0 {
 			report.Status = "BLOCKED"
 			continue
 		}

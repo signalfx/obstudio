@@ -422,3 +422,67 @@ func TestEveryBindingInvalidatesFinalPass(t *testing.T) {
 		t.Fatal("missing check passed")
 	}
 }
+
+func TestCapturedScalarTypesAreUsedForEveryAssertionLocation(t *testing.T) {
+	for _, location := range []string{"resource", "attribute", "body"} {
+		for _, test := range []struct {
+			name, rawType, want string
+			value               any
+		}{
+			{"integer", "Int", "PASS", int64(200)},
+			{"integral double", "Double", "FAIL", float64(200)},
+			{"large integer", "Int", "PASS", int64(9007199254740993)},
+		} {
+			t.Run(location+"/"+test.name, func(t *testing.T) {
+				file, inventory, bindings, capture := verificationFixture(t)
+				check := Plan(file, inventory, bindings).Checks[0]
+				assertion := map[string]any{"type": "integer"}
+				row := &capture.Observations[0]
+				switch location {
+				case "resource":
+					check.Rule.Check = map[string]any{"type": "resource.attributes", "signals": []any{"traces"}, "attributes": map[string]any{"organization.value": assertion}}
+					row.Resource["organization.value"] = test.value
+					row.ResourceTypes = map[string]any{"organization.value": test.rawType}
+				case "attribute":
+					check.Rule.Check = map[string]any{"type": "span.required", "select": map[string]any{"role": "entry"}, "attributes": map[string]any{"organization.value": assertion}}
+					row.Attributes["organization.value"] = test.value
+					row.AttributeTypes = map[string]any{"organization.value": test.rawType}
+				case "body":
+					check.Rule.Check = map[string]any{"type": "log.required", "eventName": "request.failed", "body": assertion}
+					capture.Observations[2].Body = test.value
+					capture.Observations[2].BodyType = test.rawType
+				}
+				if status, reason := Evaluate(check, capture); status != test.want {
+					t.Fatalf("%s: %s; want %s", status, reason, test.want)
+				}
+			})
+		}
+	}
+}
+
+func TestIntegerAssertionsPreserveValuePrecision(t *testing.T) {
+	for _, assertion := range []map[string]any{
+		{"type": "integer", "equals": float64(9007199254740992)},
+		{"type": "number", "in": []any{float64(9007199254740992)}},
+	} {
+		if matchesTyped(assertion, int64(9007199254740993), "Int") {
+			t.Fatal("rounding made different integer values equal")
+		}
+		if !matchesTyped(assertion, int64(9007199254740992), "Int") {
+			t.Fatal("matching integer was rejected")
+		}
+	}
+}
+
+func TestFinishKeepsBlockedPlanUnfinished(t *testing.T) {
+	file, inventory, bindings, _ := verificationFixture(t)
+	inventory.Complete = false
+	report := Plan(file, inventory, bindings)
+	for i := range report.Checks {
+		report.Checks[i].Attempts = []Attempt{{Status: "PASS", Bindings: bindings}}
+	}
+	report.Finish(bindings)
+	if report.Status != "BLOCKED" {
+		t.Fatal("a prior attempt overrode a blocked current plan", report)
+	}
+}

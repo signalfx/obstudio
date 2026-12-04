@@ -99,7 +99,7 @@ func TestGuidanceCompletionStates(t *testing.T) {
 			if report.Status != test.want || report.ChecksStatus != "NOT_RUN" {
 				t.Fatalf("written rules produced status=%s checks=%s; want %s and NOT_RUN", report.Status, report.ChecksStatus, test.want)
 			}
-			if test.want == "REVIEWED" {
+			if test.want == "REVIEWED" || test.want == "FAIL" {
 				stale := bindings
 				stale.Rules = "changed"
 				report.Finish(stale)
@@ -108,5 +108,17 @@ func TestGuidanceCompletionStates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHumanGuidanceCannotFinishWithAnAgentAssessment(t *testing.T) {
+	bindings := Bindings{Code: "current", Rules: "approved"}
+	for _, status := range []string{"agent_reviewed", "not_applicable"} {
+		report := Plan(&File{Guidance: []Guidance{{ID: "R1", Text: "Owner approval is required", Review: "human"}}}, Inventory{}, bindings)
+		report.Guidance[0].Status = status
+		report.Finish(bindings)
+		if report.Status != "BLOCKED" || report.GuidanceStatus != "not_assessed" {
+			t.Fatal("agent assessment completed a human review", report)
+		}
 	}
 }
