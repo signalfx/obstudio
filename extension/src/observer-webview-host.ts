@@ -37,6 +37,8 @@ export type ObserverHostCloudPayload = {
 };
 
 export type ObserverHostRequest =
+  | { kind: 'view-state'; key: 'organization-rules-draft'; state?: unknown }
+  | { kind: 'save-file'; fileName: string; content: string }
 	| {
 		body?: string;
 		kind: 'http';
@@ -90,6 +92,13 @@ const observerStateVersionPattern = /^[A-Za-z0-9_-]{43}$/;
 const traceDetailPathPattern = /^\/api\/query\/traces\/[0-9a-fA-F]{32}$/;
 const allowedGetPaths = new Set([
 	'/api/artifacts',
+	'/api/organization/rules/jobs',
+	'/api/organization/rules/connections',
+	'/api/organization/rules/connections/status',
+	'/api/organization/rules/documents/connections',
+	'/api/organization/rules',
+	'/api/organization/rules/schema',
+	'/api/organization/rules/conversion',
 	'/api/audit/score',
 	'/api/config',
 	'/api/config/definitions',
@@ -111,7 +120,35 @@ const allowedGetPaths = new Set([
 	'/api/workspace',
 	'/api/workspaces',
 ]);
-const allowedPostPaths = new Set(['/api/config', '/api/validation/run', '/api/splunk/logs', '/api/splunk/logs/enabled', '/api/splunk/logs/disconnect', '/api/splunk/logs/refresh']);
+const allowedPostPaths = new Set([
+	'/api/config', '/api/splunk/logs', '/api/splunk/logs/enabled', '/api/splunk/logs/disconnect', '/api/splunk/logs/refresh',
+	'/api/organization/rules/jobs',
+	'/api/organization/rules/jobs/cancel',
+	...['load', 'connect', 'signin', 'poll', 'cancel'].map(action => `/api/organization/rules/documents/${action}`),
+	'/api/organization/rules/connections/save',
+	'/api/organization/rules/connections/test',
+	'/api/organization/rules/connections/remove',
+	'/api/organization/rules/connections/disconnect',
+	...['discover', 'start', 'poll', 'cancel'].map(action => `/api/organization/rules/connections/oauth/${action}`),
+	'/api/validation/run',
+	'/api/organization/rules/validate',
+	'/api/organization/rules/save',
+	'/api/organization/rules/convert',
+	'/api/organization/rules/models',
+	'/api/organization/rules/source',
+]);
+
+export function observerHostHTTPTimeoutMs(pathname: string): number {
+	if (pathname === '/api/organization/rules/connections/oauth/discover') return 25_000;
+	if (pathname === '/api/organization/rules/connections/oauth/start') return 40_000;
+	if (pathname === '/api/organization/rules/connections/oauth/poll') return 60_000;
+	if (pathname === '/api/organization/rules/models') return 30_000;
+	return pathname === '/api/organization/rules/source' || pathname === '/api/organization/rules/resolve' ? 600_000 : pathname === '/api/organization/rules/convert' ? 500_000 : pathname === '/api/organization/rules/source' || pathname.startsWith('/api/organization/rules/connections/') || pathname.startsWith('/api/organization/rules/documents/') ? 60_000 : 15_000;
+}
+
+export function observerHostHTTPBodyLimit(pathname: string): number {
+	return ['/api/organization/rules/convert', '/api/organization/rules/jobs'].includes(pathname.split('?')[0]) ? 2 << 20 : maxHostRequestBodyBytes;
+}
 
 export function observerHostResponseByteLimit(url: URL): number {
 	return isLoopbackObserverHost(url.hostname)
@@ -246,19 +283,47 @@ function isObserverHostRequest(value: unknown): value is ObserverHostRequest {
 		return false;
 	}
 	const request = value as Record<string, unknown>;
+	if (request.kind === 'view-state') {
+		if (request.key !== 'organization-rules-draft') { return false; }
+		if (!Object.prototype.hasOwnProperty.call(request, 'state') || request.state === null) { return true; }
+		if (typeof request.state !== 'object' || Array.isArray(request.state)) { return false; }
+		try { return Buffer.byteLength(JSON.stringify(request.state), 'utf8') <= 3 * 1024 * 1024; } catch { return false; }
+	}
+	if (request.kind === 'save-file') {
+		return typeof request.fileName === 'string'
+			&& /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(request.fileName)
+			&& typeof request.content === 'string'
+			&& Buffer.byteLength(request.content, 'utf8') <= maxHostRequestBodyBytes;
+	}
 	if (request.kind === 'http') {
 		return (request.method === 'GET' || request.method === 'POST')
 			&& typeof request.path === 'string'
 			&& isAllowedObserverHostHTTPPath(request.method, request.path)
 			&& (request.body === undefined
 				|| (typeof request.body === 'string'
-					&& Buffer.byteLength(request.body, 'utf8') <= maxHostRequestBodyBytes))
+					&& Buffer.byteLength(request.body, 'utf8') <= observerHostHTTPBodyLimit(request.path)))
 			&& (request.method === 'POST' || request.body === undefined);
 	}
 	if (request.kind !== 'cloud' || !isCloudAction(request.action)) {
 		return false;
 	}
 	return isObserverHostCloudRequestPayload(request.action, request.payload);
+}
+
+export async function saveObserverHostFile<T>(
+	request: Extract<ObserverHostRequest, { kind: 'save-file' }>,
+	files: { choose(name: string): Promise<T | undefined>; write(destination: T, bytes: Uint8Array): Promise<void> },
+	signal: AbortSignal,
+): Promise<{ saved: boolean }> {
+	if (signal.aborted) {
+		return { saved: false };
+	}
+	const destination = await files.choose(request.fileName);
+	if (destination === undefined || signal.aborted) {
+		return { saved: false };
+	}
+	await files.write(destination, Buffer.from(request.content, 'utf8'));
+	return { saved: true };
 }
 
 function isObserverHostCloudRequestPayload(action: CloudBridgeAction, value: unknown): boolean {

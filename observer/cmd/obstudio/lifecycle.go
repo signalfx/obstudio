@@ -239,6 +239,10 @@ func launchManagedObserver(launch preparedManagedLaunch) error {
 }
 
 func launchManagedObserverWithTimeout(launch preparedManagedLaunch, startTimeout time.Duration) error {
+	return launchManagedObserverWithOutput(launch, startTimeout, os.Stdout)
+}
+
+func launchManagedObserverWithOutput(launch preparedManagedLaunch, startTimeout time.Duration, output io.Writer) error {
 	command := exec.Command(launch.executable, launch.args...)
 	command.Dir = launch.workingDirectory
 	baseEnvironment := launch.baseEnvironment
@@ -293,7 +297,7 @@ func launchManagedObserverWithTimeout(launch preparedManagedLaunch, startTimeout
 				return saveErr
 			}
 			_ = pruneManagedRuntimes(filepath.Dir(launch.executable))
-			fmt.Printf("Managed Splunk Observability Studio %s started at %s\n", health.Version, health.Endpoints["rest"])
+			fmt.Fprintf(output, "Managed Splunk Observability Studio %s started at %s\n", health.Version, health.Endpoints["rest"])
 			return nil
 		}
 		time.Sleep(managedLifecyclePollDelay)
@@ -799,7 +803,7 @@ func readManagedLaunch() (managedLaunch, error) {
 var managedEnvironmentKeys = []string{
 	"HOST", observerPortEnv, "OTLP_HOST", "OTLP_PORT", "OTLP_HTTP_PORT", "OTLP_GRPC_HOST", "OTLP_GRPC_PORT",
 	observerPublicMCPURLEnv,
-	"OBSTUDIO_WORKSPACE_ROOT", "OBSTUDIO_DASHBOARDS_PREVIEW", "OBSTUDIO_AUDIT_REPORT",
+	"OBSTUDIO_WORKSPACE_ROOT", "OBSTUDIO_RULES_WORKSPACE_ROOT", "OBSTUDIO_DASHBOARDS_PREVIEW", "OBSTUDIO_AUDIT_REPORT",
 	"OBSTUDIO_VALIDATOR_HEALTH_TIMEOUT",
 	"WEAVER_PATH", "MAX_FLOW_NODE_SPAN_LIST_SIZE",
 }

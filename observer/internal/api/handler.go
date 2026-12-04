@@ -15,6 +15,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/configstatus"
 	"github.com/signalfx/obstudio/observer/internal/dashboards"
 	"github.com/signalfx/obstudio/observer/internal/freeaccount"
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
 	"github.com/signalfx/obstudio/observer/internal/validator"
@@ -70,6 +71,7 @@ func Register(mux *http.ServeMux, s *store.Store, params ...any) {
 	var cleanupPending SplunkCloudCleanupPending
 	var userConfig UserConfig
 	var configStatus *configstatus.Builder
+	var rulesWorkspace *organizationrules.Workspace
 	info := ServerInfo{
 		Kind:       "obstudio",
 		APIVersion: "v1",
@@ -122,6 +124,8 @@ func Register(mux *http.ServeMux, s *store.Store, params ...any) {
 			}
 		case EndpointConfig:
 			endpointConfig = value
+		case *organizationrules.Workspace:
+			rulesWorkspace = value
 		case SplunkLogsSettings:
 			logsSettings = value
 		case SplunkCloudCleanupPending:
@@ -148,6 +152,10 @@ func Register(mux *http.ServeMux, s *store.Store, params ...any) {
 	registerSplunkLogs(mux, s, logsSettings)
 	workspace := newWorkspaceResolvers(s, dashboardsConfig, auditConfig)
 	workspace.register(mux)
+	if rulesWorkspace == nil {
+		rulesWorkspace = organizationrules.NewWorkspace(auditConfig.WorkspaceRoot)
+	}
+	registerOrganizationRules(mux, rulesWorkspace)
 	mux.HandleFunc("OPTIONS /api/", corsPreflightHandler())
 	mux.HandleFunc("GET /api/health", queryHealth(s, info, endpointConfig))
 	mux.HandleFunc("GET /api/query/traces", queryTraces(s))

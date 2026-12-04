@@ -392,29 +392,46 @@ inside `observed_telemetry`. Use **the generated trace** and a named span or
 signal in reader prose. Preserve the exact identifier in verification
 `trace_ids`, durable evidence, and Markdown `Technical Details` when needed.
 
-## Validate And Render Instrumentation
+## Validate, verify, and finalize instrumentation
 
-After writing instrumentation JSON, run:
+After writing instrumentation JSON, validate the implementation handoff:
 
 ```bash
 python3 "<directory-containing-loaded-SKILL.md>/scripts/observe_report.py" validate-flow \
   .observe/otel-audit.json \
   --selection-json .observe/otel-selection.json \
   --instrumentation-json .observe/otel-instrumentation.json
+```
 
-python3 "<directory-containing-loaded-SKILL.md>/scripts/observe_report.py" render-instrumentation-html \
+Continue directly into the sibling `otel-verify` workflow. Use the host's skill
+invocation when available; otherwise read `../../otel-verify/SKILL.md` and apply
+it in this task. Verify the same approved findings against the final code and
+keep the current organization-rules execution copy. Write the actual verification
+result to `.observe/otel-verify.json` and `.observe/otel-verify.md`, including
+exact blocked checks when a prerequisite is missing. Never create passing proof
+from implementation test results alone. An explicit user opt-out needs a bound
+`Not run` verification record with its reason.
+
+Then finalize the report:
+
+```bash
+python3 "<directory-containing-loaded-SKILL.md>/scripts/observe_report.py" finalize-instrumentation \
   .observe/otel-audit.json \
   -o .observe/otel-instrumentation.html \
   --selection-json .observe/otel-selection.json \
-  --instrumentation-json .observe/otel-instrumentation.json
+  --instrumentation-json .observe/otel-instrumentation.json \
+  --verify-json .observe/otel-verify.json
 ```
 
-After `$otel-verify` writes `.observe/otel-verify.json`, rerun validation and
-`render-instrumentation-html` with both the exact
-`--instrumentation-json .observe/otel-instrumentation.json` and
-`--verify-json .observe/otel-verify.json` paths. Do not infer the implementation
-overlay from the verification file's directory.
-The render command starts or reuses the restricted loopback report server and
+This command requires verification and rejects missing files, stale bindings,
+and incomplete finding coverage before changing the HTML. A valid blocked or
+partial record produces an explicitly unfinished report; `complete` becomes
+true only when both stages pass. Keep the exact implementation path rather than
+inferring it from the verification file's directory. The existing
+`render-instrumentation-html` command remains available for draft previews and
+does not replace this final step.
+
+The finalization command starts or reuses the restricted loopback report server and
 returns browser-safe links for both `otel-instrumentation.html` and
 `otel.html`. Use those HTTP links in the final response without opening them
 automatically. Keep Markdown and JSON artifacts as absolute local-file links.

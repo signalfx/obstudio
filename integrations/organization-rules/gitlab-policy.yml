@@ -1,0 +1,19 @@
+# Install in the organization's protected security-policy project. Replace the
+# project, immutable commit and application-project ID with administrator values.
+pipeline_execution_policy:
+  - name: Organization telemetry rules
+    description: Verify application changes with protected organization rules.
+    enabled: true
+    pipeline_config_strategy: inject_policy
+    suffix: on_conflict
+    content:
+      include:
+        - project: organization/obstudio-policy
+          file: /gitlab.yml
+          ref: REPLACE_WITH_REVIEWED_CONTROL_COMMIT
+    policy_scope:
+      projects:
+        including:
+          - id: 0
+    skip_ci:
+      allowed: false

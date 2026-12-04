@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 // @vitest-environment happy-dom
 
 import React from "react";
@@ -156,8 +157,7 @@ function stubCloudStatusFetch(status: SplunkExportStatus = {
     ok: true,
     status: 200,
     statusText: "OK",
-    // The Config Manager capability is on unless a test says otherwise.
-    json: async () => CONFIG_ANSWERS[path] ?? status,
+    json: async () => path === "/api/organization/rules" ? { yaml: "", hash: "", exists: false, diagnostics: [] } : CONFIG_ANSWERS[path] ?? status,
   })));
 }
 
@@ -416,6 +416,24 @@ describe("AppView validation tab", () => {
     expect(helpMap["9"]).toMatch(/config/i);
     expect(helpMap["0"]).toMatch(/instrumentation/i);
     expect(helpMap["P"]).toMatch(/pause/i);
+  });
+
+  it("opens Organization standards and preserves unsaved YAML while switching tabs", async () => {
+    stubCloudStatusFetch();
+    render(<AppView telemetry={makeTelemetryHandle([])} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Organization standards" }));
+    const editor = await screen.findByRole("textbox", { name: "Rules YAML" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Change source" }).hasAttribute("disabled")).toBe(false));
+    act(() => EditorView.findFromDOM(editor)!.dispatch({ changes: { from: 0, to: EditorView.findFromDOM(editor)!.state.doc.length, insert: "# Unsaved author comment\nrules: [" } }));
+    fireEvent.click(screen.getByRole("tab", { name: /overview/i }));
+    expect(screen.queryByRole("textbox", { name: "Rules YAML" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Organization standards" }));
+    expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "Rules YAML" }))!.state.doc.toString()).toBe("# Unsaved author comment\nrules: [");
+    const content = screen.getByRole("textbox", { name: "Rules YAML" });
+    fireEvent.keyDown(content.querySelector(".cm-line")!, {key: "1"});
+    fireEvent.keyDown(content, {key: "p"});
+    expect(screen.getByRole("tab", {name: "Organization standards"}).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Forms" })).toBeNull();
   });
 
   it("switches to the Cloud tab with the 8 shortcut", async () => {

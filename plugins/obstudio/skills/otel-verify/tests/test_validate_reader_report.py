@@ -240,7 +240,7 @@ None.
 The local fixture capture contains the generated route trace.
 """
             report_path.write_text(canonical_report, encoding="utf-8")
-            examples = Path(__file__).parents[3] / "docs" / "example-reports"
+            examples = Path(__file__).parents[3] / "evals" / "go" / "chi-basic" / "eval" / "inputs"
             audit = json.loads((examples / "otel-audit.json").read_text())
             selection = json.loads((examples / "otel-selection.json").read_text())
             instrumentation = json.loads(

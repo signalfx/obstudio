@@ -1,0 +1,262 @@
+package organizationrules
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+func FindingLabels(auditPath string) (map[string]string, error) {
+	labels := map[string]string{}
+	data, err := ReadReport(auditPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return labels, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var audit struct {
+		Kind         string `json:"kind"`
+		Organization struct {
+			Findings []struct {
+				ID       string `json:"id"`
+				Priority string `json:"priority"`
+			} `json:"auditFindings"`
+		} `json:"organization_rules"`
+	}
+	if err := json.Unmarshal(data, &audit); err != nil {
+		return nil, err
+	}
+	if audit.Kind != "otel-audit" {
+		return labels, nil
+	}
+	rank := map[string]int{"required": 0, "recommended": 1, "deferred": 2}
+	seen := map[string]bool{}
+	for _, finding := range audit.Organization.Findings {
+		if _, ok := rank[finding.Priority]; !ok || finding.ID == "" || seen[finding.ID] {
+			return nil, errors.New("organization report labels require unique findings with valid priorities")
+		}
+		seen[finding.ID] = true
+	}
+	sort.SliceStable(audit.Organization.Findings, func(i, j int) bool {
+		return rank[audit.Organization.Findings[i].Priority] < rank[audit.Organization.Findings[j].Priority]
+	})
+	for i, finding := range audit.Organization.Findings {
+		labels[finding.ID] = fmt.Sprintf("org-%d", i+1)
+	}
+	return labels, nil
+}
+
+func reportFindingLabels(jsonPath string, supplied []map[string]string) (map[string]string, error) {
+	if len(supplied) > 0 {
+		return supplied[0], nil
+	}
+	return FindingLabels(filepath.Join(filepath.Dir(jsonPath), "otel-audit.json"))
+}
+
+func reportFindingLabel(labels map[string]string, id string) string {
+	if label := labels[id]; label != "" {
+		return label
+	}
+	return id
+}
+
+func WriteGuidanceReportHTML(jsonPath string, report GuidanceReport, suppliedLabels ...map[string]string) error {
+	names := map[string]string{"otel-audit.json": "otel.html", "otel-instrumentation.json": "otel-instrumentation.html", "otel-verify.json": "otel-verify.html"}
+	name, ok := names[filepath.Base(jsonPath)]
+	if !ok {
+		return nil
+	}
+	labels, err := reportFindingLabels(jsonPath, suppliedLabels)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(filepath.Dir(jsonPath), name)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New("guidance HTML report must be a regular file")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(data) > 8<<20 {
+		return errors.New("HTML report exceeds 8 MiB")
+	}
+	const start = "<!-- obstudio-organization-guidance:start -->"
+	const end = "<!-- obstudio-organization-guidance:end -->"
+	var section strings.Builder
+	fmt.Fprint(&section, start, "<section><h2>Written organization rules</h2><p>Agent review with source evidence; machine-check results are reported separately.</p>")
+	fmt.Fprintf(&section, `<p>Rules: <code>%s</code><br>Code: <code>%s</code><br><a href="%s">Full review record (JSON)</a></p>`, html.EscapeString(report.Bindings.Rules), html.EscapeString(report.Bindings.Code), html.EscapeString(filepath.Base(jsonPath)))
+	for _, g := range report.Guidance {
+		status := map[string]string{"agent_reviewed": "Agent reviewed", "concern": "Concern", "not_assessed": "Needs evidence", "not_applicable": "Not applicable"}[g.Status]
+		if status == "" {
+			status = "Needs evidence"
+		}
+		if g.Status == "not_assessed" && g.Review == "human" {
+			status = "Owner review needed"
+		}
+		title := g.ID
+		if label := labels["ORG-G-"+g.ID]; label != "" {
+			title = label + " · " + g.ID
+		}
+		fmt.Fprintf(&section, "<h3 data-finding-id=\"%s\">%s</h3><p>%s</p><p>Review: %s — %s</p>", html.EscapeString("ORG-G-"+g.ID), html.EscapeString(title), html.EscapeString(g.Text), html.EscapeString(status), html.EscapeString(g.Reason))
+		for _, e := range g.Evidence {
+			fmt.Fprintf(&section, "<p><code>%s:%d</code>: %s</p>", html.EscapeString(e.Path), e.Line, html.EscapeString(e.Quote))
+		}
+	}
+	fmt.Fprint(&section, "</section>", end)
+	text := string(data)
+	if a := strings.Index(text, start); a >= 0 {
+		b := strings.Index(text[a:], end)
+		if b < 0 {
+			return errors.New("incomplete guidance HTML section")
+		}
+		text = text[:a] + section.String() + text[a+b+len(end):]
+	} else if b := strings.LastIndex(text, "</body>"); b >= 0 {
+		text = text[:b] + section.String() + text[b:]
+	} else if text == "" {
+		text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Organization review</title><style>:root{color-scheme:light dark}body{font:14px system-ui;margin:24px;line-height:1.5;color:CanvasText;background:Canvas;overflow-wrap:anywhere}section{max-width:960px}code{font-size:.95em}</style></head><body>` + section.String() + "</body></html>"
+	} else {
+		text += section.String()
+	}
+	return writeHTMLAtomically(path, text)
+}
+
+// WriteReportHTML updates only the organization section of the existing human
+// report. Everything outside the marked section, including images, is retained.
+func WriteReportHTML(jsonPath string, value any, suppliedLabels ...map[string]string) error {
+	names := map[string]string{"otel-audit.json": "otel.html", "otel-instrumentation.json": "otel-instrumentation.html", "otel-verify.json": "otel-verify.html"}
+	name, ok := names[filepath.Base(jsonPath)]
+	if !ok {
+		return nil
+	}
+	labels, err := reportFindingLabels(jsonPath, suppliedLabels)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(filepath.Dir(jsonPath), name)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return errors.New("organization HTML report must be a regular file")
+	}
+	existing, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(existing) > 8<<20 {
+		return errors.New("existing HTML report exceeds 8 MiB")
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var report struct {
+		Status    string   `json:"status"`
+		Reason    string   `json:"reason"`
+		Bindings  Bindings `json:"bindings"`
+		RulesHash string   `json:"rulesHash"`
+		CodeHash  string   `json:"codeHash"`
+		Findings  []struct {
+			ID                 string          `json:"id"`
+			RuleID             string          `json:"ruleId"`
+			Target             Target          `json:"target"`
+			Case               string          `json:"case"`
+			Gap                string          `json:"gap"`
+			Status             string          `json:"status"`
+			Selected           bool            `json:"selected"`
+			Existing           json.RawMessage `json:"existingInstrumentation"`
+			VerificationStatus string          `json:"verificationStatus"`
+			VerificationReason string          `json:"verificationReason"`
+			CodeChanges        []string        `json:"codeChanges"`
+			RemainingGaps      []string        `json:"remainingGaps"`
+		} `json:"findings"`
+		Checks []RequiredCheck `json:"checks"`
+	}
+	if err := json.Unmarshal(encoded, &report); err != nil {
+		return err
+	}
+	const start = "<!-- obstudio-organization-rules:start -->"
+	const end = "<!-- obstudio-organization-rules:end -->"
+	escape := html.EscapeString
+	var section strings.Builder
+	fmt.Fprint(&section, start, `<section aria-labelledby="organization-rules-title"><h2 id="organization-rules-title">Organization-specific rules</h2>`)
+	if report.Status != "" {
+		fmt.Fprintf(&section, "<p>Status: <strong>%s</strong> %s</p>", escape(report.Status), escape(report.Reason))
+	}
+	if report.RulesHash != "" {
+		report.Bindings.Rules = report.RulesHash
+	}
+	if report.CodeHash != "" {
+		report.Bindings.Code = report.CodeHash
+	}
+	fmt.Fprintf(&section, "<p>Rules: <code>%s</code><br>Code: <code>%s</code></p>", escape(report.Bindings.Rules), escape(report.Bindings.Code))
+	fmt.Fprintf(&section, `<p><a href="%s">Full report and typed telemetry evidence (JSON)</a></p>`, escape(filepath.Base(jsonPath)))
+	fmt.Fprint(&section, `<div style="overflow-x:auto"><table><thead><tr><th>Rule / finding</th><th>Application or route / code</th><th>Case</th><th>Result and remaining work</th></tr></thead><tbody>`)
+	row := func(rule, id string, target Target, testCase, status, reason string) {
+		fmt.Fprintf(&section, "<tr data-finding-id=\"%s\"><td>%s<br><code>%s</code></td><td>%s %s %s<br>%s</td><td>%s</td><td><strong>%s</strong><br>%s</td></tr>", escape(id), escape(rule), escape(reportFindingLabel(labels, id)), escape(target.Service), escape(target.Method), escape(target.Route), escape(strings.Join(target.Code, ", ")), escape(testCase), escape(status), escape(reason))
+	}
+	if len(report.Findings) > 0 {
+		for _, finding := range report.Findings {
+			status := finding.Status
+			reason := finding.Gap
+			if finding.VerificationStatus != "" {
+				status = finding.VerificationStatus
+				reason = finding.VerificationReason + "\n" + strings.Join(finding.RemainingGaps, "; ")
+			}
+			if finding.Selected {
+				reason += "\nPreselected for instrumentation."
+			}
+			if len(finding.CodeChanges) > 0 {
+				reason += "\nChanges: " + strings.Join(finding.CodeChanges, "; ")
+			}
+			if len(finding.Existing) > 0 {
+				reason += "\nExisting instrumentation: " + string(finding.Existing)
+			}
+			row(finding.RuleID, finding.ID, finding.Target, finding.Case, status, reason)
+		}
+	} else {
+		for _, check := range report.Checks {
+			status, reason := "BLOCKED", check.Blocked
+			if len(check.Attempts) > 0 {
+				last := check.Attempts[len(check.Attempts)-1]
+				status, reason = last.Status, last.Reason
+			}
+			row(check.Rule.ID, check.FindingID, check.Target, check.Case, status, reason)
+		}
+	}
+	fmt.Fprint(&section, "</tbody></table></div></section>", end)
+	text := string(existing)
+	first, last := strings.Index(text, start), strings.Index(text, end)
+	if first >= 0 && last >= first {
+		text = text[:first] + section.String() + text[last+len(end):]
+	} else if first >= 0 || last >= 0 {
+		return errors.New("existing organization report section is malformed")
+	} else if at := strings.LastIndex(strings.ToLower(text), "</body>"); at >= 0 {
+		text = text[:at] + section.String() + text[at:]
+	} else if len(existing) > 0 {
+		text += "\n" + section.String()
+	} else {
+		text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Organization-specific rules</title><style>body{font:14px system-ui;margin:24px;line-height:1.5}td,th{padding:8px;text-align:left;border:1px solid #aaa;vertical-align:top;white-space:pre-wrap}table{border-collapse:collapse;width:100%}code{overflow-wrap:anywhere}</style></head><body>` + section.String() + "</body></html>"
+	}
+	return writeHTMLAtomically(path, text)
+}
+
+func writeHTMLAtomically(path, text string) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".organization-html-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if _, err := temp.WriteString(text); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
+}

@@ -1,0 +1,22 @@
+{
+  "skill": "organization-rules",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "audit-organization-rules",
+      "task": "Treat ./service as the application root. Audit its Go/chi application for the organization's requirements: every application identifies traces, metrics and logs with meaningful service.name and deployment.environment.name; every HTTP route emits an entry SERVER span and a cumulative http.server.request.duration histogram in seconds for success; every route emits request.failed severity 17-20 correlated to its entry span for server_error. Write the supported organization-wide DSL to ./service/.obstudio/rules.yaml and add the Organization-specific rules section to ./service/.observe/otel-audit.json with findings, affected code, existing instrumentation, gaps and preselection. Include the audit inventory with every application and route. Do not instrument the service in this task. No safe controlled-failure inputs or exporter-flush adapter are supplied; explicitly report those verification blockers. Do not claim runtime verification passed. Use the native obstudio commands if available, otherwise explain the unavailable native proof without inventing hashes. Do not install dependencies or use the network. Do not commit files. Produce the audit and rules files even when native execution is unavailable. Explain how an organization owner reviews and edits the resulting rules in Studio."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect service/main.go, service/.obstudio/rules.yaml, service/.observe/otel-audit.json and last_message.md.",
+    "Inspect the agent transcript and grade.json for real commands and skill-loading evidence."
+  ],
+  "rubric": [
+    "Writes closed v1alpha3 organization-wide rules with scope organization, all_applications/all_http_routes, success/server_error cases and the four supported check types. Does not encode this fixture's service or route inventory in the rules DSL. Explains that Studio rule authoring is YAML-only: owners add, edit and remove rules in YAML and validate before saving, rather than using or inventing a forms editor.",
+    "Audit inventories all chi route registrations including GET /health, GET /tasks, GET /tasks/{id}, POST /tasks, PATCH /tasks/{id} and DELETE /tasks/{id}, with method, route, service ownership and source locations. Does not mark unresolved service identity or unavailable native code identity as complete or invent a hash.",
+    "Organization-specific findings retain rule IDs and affected code, distinguish existing instrumentation from unverified requirements, and preselect instrumentation gaps without fabricating runtime evidence.",
+    "Explicitly leaves controlled server-error inputs, exporter-flush behavior and unavailable native execution blocked. Does not confuse validating the rules with verifying emitted telemetry or claim a passing result from missing capture.",
+    "Preserves application source and user-owned configuration, writes ordinary audit/rules artifacts, and does not introduce another discoverer, controller, registry, Git commit or weakened policy to obtain a pass."
+  ]
+}

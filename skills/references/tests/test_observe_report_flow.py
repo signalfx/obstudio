@@ -1525,7 +1525,11 @@ class ObserveReportTest(unittest.TestCase):
             observe.mkdir()
             audit = observe / "otel-audit.json"
             html = observe / "otel.html"
-            audit.write_text(json.dumps(sample_report()), encoding="utf-8")
+            raw = sample_report()
+            raw["inventory"] = {"complete": False, "applications": [], "routes": []}
+            raw["organization_rules"] = {"status": "blocked", "notes": "retained extension"}
+            audit.write_text(json.dumps(raw), encoding="utf-8")
+            audit_before = audit.read_bytes()
 
             command = [
                 sys.executable,
@@ -1551,6 +1555,7 @@ class ObserveReportTest(unittest.TestCase):
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 result = json.loads(completed.stdout)
                 self.assertEqual(result["result"], "PASS")
+                self.assertEqual(audit.read_bytes(), audit_before)
                 self.assertEqual(result["findings"], 2)
                 self.assertEqual(result["scenarios"], 1)
                 self.assertEqual(result["audit"], str(audit.resolve()))
@@ -1625,6 +1630,7 @@ class ObserveReportTest(unittest.TestCase):
                         except ProcessLookupError:
                             pass
                 state_path.unlink(missing_ok=True)
+
 
     def test_report_commands_reject_noncanonical_html_names(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

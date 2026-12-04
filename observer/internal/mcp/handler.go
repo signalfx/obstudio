@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/signalfx/obstudio/observer/internal/configstatus"
 	"github.com/signalfx/obstudio/observer/internal/freeaccount"
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
 	"github.com/signalfx/obstudio/observer/internal/validator"
@@ -156,6 +158,7 @@ type Dispatcher struct {
 	freeAccount                       freeaccount.Submitter
 	configStatus                      *configstatus.Builder
 	tools                             []toolDef
+	rulesWorkspace                    *organizationrules.Workspace
 }
 
 // NewDispatcher creates a new transport-agnostic MCP dispatcher.
@@ -167,8 +170,13 @@ func NewDispatcher(s *store.Store, params ...any) *Dispatcher {
 	var repositoryCorrelationModeResolver RepositoryCorrelationModeResolver
 	var freeAccountSubmitter freeaccount.Submitter
 	var configStatus *configstatus.Builder
+	rulesWorkspace := organizationrules.NewWorkspace("")
 	for _, param := range params {
 		switch value := param.(type) {
+		case *organizationrules.Workspace:
+			if value != nil {
+				rulesWorkspace = value
+			}
 		case *configstatus.Builder:
 			if value != nil {
 				configStatus = value
@@ -211,6 +219,7 @@ func NewDispatcher(s *store.Store, params ...any) *Dispatcher {
 		freeAccount:                       freeAccountSubmitter,
 		configStatus:                      configStatus,
 		tools:                             buildToolDefs(splunkMetricsCtrl != nil, freeAccountSubmitter != nil),
+		rulesWorkspace:                    rulesWorkspace,
 	}
 }
 
@@ -267,6 +276,47 @@ func (d *Dispatcher) handleToolsCall(ctx context.Context, req jsonRPCRequest) js
 
 	var result toolResult
 	switch toolName {
+	case "observer_organization_rules_convert":
+		conversionContext, selectionErr := organizationrules.WithConversionModel(ctx, strArg(args, "model"))
+		if selectionErr != nil {
+			result = errorResult(selectionErr.Error())
+			break
+		}
+		source := organizationrules.SourceDocument{Name: strArg(args, "name"), Format: strArg(args, "format"), Content: strArg(args, "text")}
+		if link := strArg(args, "url"); link != "" {
+			var err error
+			source, err = organizationrules.CommandDocumentReader(os.Getenv("OBSTUDIO_DOCUMENT_READER"))(conversionContext, link)
+			if err != nil {
+				result = errorResult(err.Error())
+				break
+			}
+		}
+		conversion, err := organizationrules.Convert(conversionContext, strArg(args, "agent"), source, nil)
+		if err != nil {
+			result = errorResult(err.Error())
+		} else {
+			d.rulesWorkspace.SetConversion(conversion)
+			result = jsonToolResult(map[string]any{"draft": conversion, "reviewPath": "/?tab=rules", "instruction": "Open Rules, choose Open agent conversion draft, and review before saving. Active rules are unchanged."})
+		}
+	case "observer_organization_rules":
+		base := d.store.Endpoints().REST
+		if boolArg(args, "statusOnly", false) {
+			status := d.rulesWorkspace.SetupStatus(base)
+			if err := status.CheckStudio(strArg(args, "expectedStudioId")); err != nil {
+				result = jsonErrorResult(map[string]any{"error": err.Error(), "setup": status})
+			} else {
+				result = jsonToolResult(status)
+			}
+			break
+		}
+		doc, err := d.rulesWorkspace.Load(ctx, organizationrules.LoadRequest{Required: boolArg(args, "required", false), ExpectedStudioID: strArg(args, "expectedStudioId")}, base)
+		if err != nil {
+			result = jsonErrorResult(map[string]any{"error": err.Error(), "setup": doc.Setup, "diagnostics": doc.Diagnostics})
+		} else {
+			result = jsonToolResult(doc)
+		}
+	case "observer_organization_rules_validate":
+		result = jsonToolResult(organizationrules.Inspect([]byte(strArg(args, "yaml"))))
 	case "observer_metrics_overview":
 		result = d.metricsOverview(args)
 	case "observer_metric_detail":
@@ -588,6 +638,23 @@ func hasExactFreeAccountArgs(args map[string]any) bool {
 func buildToolDefs(withSplunk bool, freeAccountEnabled ...bool) []toolDef {
 	f := false
 	tools := []toolDef{
+		{
+			Name: "observer_organization_rules_convert", Description: "Draft supported organization rules with the selected installed coding agent's actual LLM. Source commands stay untrusted data. Linked documents use configured access. Places the original and draft in the shared Rules editor for review; never saves active rules. Ambiguous, unreadable and unsupported requirements remain unfinished.",
+			InputSchema: jsonSchema{Type: "object", AdditionalProperties: &f, Required: []string{"agent"}, Properties: map[string]jsonSchema{"agent": {Type: "string", Enum: []string{"codex", "claude-code"}}, "model": {Type: "string", Description: "Optional model for this conversion; omit to use the agent's default"}, "url": {Type: "string"}, "name": {Type: "string"}, "format": {Type: "string", Enum: []string{"text", "md", "html", "adf"}}, "text": {Type: "string"}}},
+			Annotations: toolAnnot{Title: "Convert organization document", OpenWorldHint: true},
+		},
+		{
+			Name:        "observer_organization_rules",
+			Description: "Load Studio's selected local or remote rules once successfully at run start. statusOnly returns source settings, Studio identity, and setup link without downloading. Set required for an explicit organization-rules request; preserve expectedStudioId through setup and retry. Errors include setup instructions. Use the successful execution copy throughout audit/repair/verification, including other application folders. Never reload at completion. Rules access and syntax validation do not establish telemetry compliance.",
+			InputSchema: jsonSchema{Type: "object", AdditionalProperties: &f, Properties: map[string]jsonSchema{"statusOnly": {Type: "boolean"}, "required": {Type: "boolean"}, "expectedStudioId": {Type: "string"}}},
+			Annotations: toolAnnot{Title: "Organization rules", ReadOnlyHint: true, IdempotentHint: true},
+		},
+		{
+			Name:        "observer_organization_rules_validate",
+			Description: "Validate a draft organization rules YAML file using the native closed schema. Returns rule and field diagnostics. Does not save or prove emitted telemetry.",
+			InputSchema: jsonSchema{Type: "object", AdditionalProperties: &f, Required: []string{"yaml"}, Properties: map[string]jsonSchema{"yaml": {Type: "string"}}},
+			Annotations: toolAnnot{Title: "Validate organization rules", ReadOnlyHint: true, IdempotentHint: true},
+		},
 		{
 			Name:        "observer_metrics_overview",
 			Description: "List metrics currently present in the OTLP in-memory store, with compact summaries and bounded datapoint previews. Use this when the user asks what metrics are flowing right now or wants a quick metrics inventory.",

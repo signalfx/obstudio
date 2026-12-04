@@ -1,0 +1,41 @@
+spec:
+  inputs:
+    job-name:
+      default: organization-rules
+      description: Job name, also used for report storage
+    stage:
+      default: test
+    runner-tag:
+      default: organization-rules-verifier
+    installation:
+      default: /opt/organization-rules
+      description: Installed Studio CI bundle on the runner
+    mode:
+      default: basic
+      options: [basic, agent]
+      description: Validate submitted reports or run audit and verification skills
+    rules-url:
+      default: ''
+      description: Optional remote rules link fetched once before checks
+---
+'$[[ inputs.job-name ]]':
+  stage: $[[ inputs.stage ]]
+  tags: ['$[[ inputs.runner-tag ]]']
+  allow_failure: false
+  timeout: 20 minutes
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
+  variables:
+    OBSTUDIO_CI_ROOT: $[[ inputs.installation ]]
+    ORG_RULES_MODE: $[[ inputs.mode ]]
+    APPROVED_RULES_URL: $[[ inputs.rules-url ]]
+  script:
+    - export CANDIDATE="$CI_PROJECT_DIR" CANDIDATE_SHA="$CI_COMMIT_SHA"
+    - export ORG_RULES_ARTIFACTS="${ORG_RULES_JOB_ROOT:-${TMPDIR:-/tmp}}/organization-rules-$CI_JOB_ID"
+    - result=0; bash "$OBSTUDIO_CI_ROOT/run-package.sh" || result=$?
+    - mkdir -p "$CI_PROJECT_DIR/organization-rules-artifacts"
+    - cp -R "$ORG_RULES_ARTIFACTS/." "$CI_PROJECT_DIR/organization-rules-artifacts/"
+    - exit "$result"
+  artifacts:
+    when: always
+    paths: [organization-rules-artifacts/]

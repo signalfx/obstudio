@@ -24,6 +24,27 @@ STAGE = load_stage_module()
 
 
 class StageObstudioPluginTest(unittest.TestCase):
+    def test_native_hosts_include_identical_validated_rules(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            rules = Path(tempdir) / "rules.yaml"
+            rules.write_text("organization-rules-input\n", encoding="utf-8")
+            for host in ("codex", "claude"):
+                output = Path(tempdir) / host
+                with mock.patch.object(STAGE.subprocess, "run") as validate:
+                    STAGE.stage_plugin(output, host, rules=rules, obstudio="approved-obstudio")
+                self.assertEqual(validate.call_args.args[0][:3], ["approved-obstudio", "rules", "validate"])
+                self.assertEqual(Path(validate.call_args.args[0][3]).name, "rules.yaml")
+                validate.assert_called_once()
+                self.assertEqual((output / "organization/rules.yaml").read_bytes(), rules.read_bytes())
+                archive = Path(tempdir) / f"{host}.zip"
+                STAGE.write_archive(output, archive)
+                with zipfile.ZipFile(archive) as package:
+                    self.assertTrue(any(name.endswith("organization/rules.yaml") for name in package.namelist()))
+                with mock.patch.object(STAGE.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "obstudio")):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        STAGE.stage_plugin(output, host, rules=rules)
+                self.assertEqual((output / "organization/rules.yaml").read_bytes(), rules.read_bytes())
+
     def test_stage_materializes_unified_plugin(self):
         with tempfile.TemporaryDirectory() as tempdir:
             output = Path(tempdir) / "obstudio"
@@ -39,9 +60,13 @@ class StageObstudioPluginTest(unittest.TestCase):
             self.assertTrue((output / "hooks" / "bootstrap_claude.cjs").is_file())
             self.assertTrue((output / "skills" / "connect-splunk-observability-cloud" / "SKILL.md").is_file())
             self.assertTrue((output / "skills" / "create-splunk-free-account" / "SKILL.md").is_file())
-            self.assertTrue((output / "skills" / "otel-instrument" / "SKILL.md").is_file())
+            self.assertTrue((output / "skills" / "splunk-configure" / "SKILL.md").is_file())
+            for skill in ("otel-audit", "otel-instrument", "otel-verify"):
+                entrypoint = output / "skills" / skill / "SKILL.md"
+                self.assertIn("organization-rules-preflight.md", entrypoint.read_text(encoding="utf-8"))
+            self.assertTrue((output / "skills" / "references" / "organization-rules-preflight.md").is_file())
             self.assertTrue((output / "skills" / "references" / "report-flow-contract.md").is_file())
-            self.assertFalse((output / "skills" / "otel-instrument").is_symlink())
+            self.assertFalse((output / "skills" / "splunk-configure").is_symlink())
             self.assertFalse(any(path.is_symlink() for path in output.rglob("*")))
 
     def test_staged_plugin_excludes_skill_tests_and_caches(self):
@@ -50,7 +75,7 @@ class StageObstudioPluginTest(unittest.TestCase):
             canonical_skills = Path(tempdir) / "skills"
             shutil.copytree(STAGE.CANONICAL_SKILLS_ROOT, canonical_skills)
             for cache_name in (".pytest_cache", ".mypy_cache", ".ruff_cache"):
-                cache_file = canonical_skills / "otel-instrument" / cache_name / "cache" / "entry"
+                cache_file = canonical_skills / "splunk-configure" / cache_name / "cache" / "entry"
                 cache_file.parent.mkdir(parents=True)
                 cache_file.write_text("cache", encoding="utf-8")
 
@@ -58,7 +83,7 @@ class StageObstudioPluginTest(unittest.TestCase):
                 STAGE.stage_plugin(output)
 
             skill_files = [path for path in (output / "skills").rglob("*") if path.is_file()]
-            self.assertTrue((output / "skills" / "otel-instrument" / "scripts" / "validate_gap_closure.py").is_file())
+            self.assertTrue((output / "skills" / "splunk-configure" / "scripts" / "validate_configure_output.py").is_file())
             self.assertFalse(any(path.name == "tests" or "tests" in path.parts for path in skill_files))
             self.assertFalse(any(path.name.startswith("test_") for path in skill_files))
             self.assertFalse(
@@ -548,7 +573,10 @@ class StageObstudioPluginTest(unittest.TestCase):
             len(manifest["interface"]["defaultPrompt"]),
             STAGE.MAX_DEFAULT_PROMPTS,
         )
-        self.assertTrue((skills_path / "otel-instrument" / "SKILL.md").is_file())
+        self.assertTrue((skills_path / "splunk-configure" / "SKILL.md").is_file())
+        for skill in ("otel-audit", "otel-instrument", "otel-verify"):
+            self.assertTrue((skills_path / skill / "SKILL.md").is_file())
+        self.assertTrue((skills_path / "references" / "organization-rules-preflight.md").is_file())
         self.assertTrue((skills_path / "connect-splunk-observability-cloud" / "SKILL.md").is_file())
         self.assertTrue((skills_path / "create-splunk-free-account" / "SKILL.md").is_file())
         self.assertFalse(any(path.is_symlink() for path in skills_path.rglob("*")))

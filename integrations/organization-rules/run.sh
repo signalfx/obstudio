@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Install this script with the protected verifier, outside candidate checkouts.
+set -euo pipefail
+: "${OBSTUDIO_BIN:?Set the absolute protected Studio binary path}"
+: "${CANDIDATE:?Set the candidate checkout path}"
+: "${PROTECTED_ROOT:?Set the protected policy directory}"
+[[ "$OBSTUDIO_BIN" = /* && "$CANDIDATE" = /* && "$PROTECTED_ROOT" = /* && "$PROTECTED_ROOT" != / && -d "$PROTECTED_ROOT" ]] || exit 1
+if [[ -n "${CANDIDATE_REVISION:-}" ]]; then
+  [[ -z "${CANDIDATE_SHA:-}" ]] || exit 1
+  revision="$CANDIDATE_REVISION"
+  revision_flag=--revision
+else
+  : "${CANDIDATE_SHA:?Set CANDIDATE_REVISION or CANDIDATE_SHA}"
+  [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40,64}$ ]] || exit 1
+  revision="$CANDIDATE_SHA"
+  revision_flag=--commit
+fi
+rm -f "$PROTECTED_ROOT/otel-verify.json" "$PROTECTED_ROOT/otel-verify.html" \
+	"$PROTECTED_ROOT/otel-instrumentation.json" "$PROTECTED_ROOT/otel-instrumentation.html" \
+	"$PROTECTED_ROOT/organization-rules-ci.json" "$PROTECTED_ROOT/organization-rules-ci.md"
+[[ -s "$PROTECTED_ROOT/configuration.json" ]] || exit 1
+# The protected audit adapter uses the maintained audit workflow; the candidate
+# supplies source only and cannot choose this executable or its configuration.
+if [[ -n "${APPROVED_RULES_URL:-}" ]]; then
+  [[ "${APPROVED_RULES_MODE:-remote}" != local ]] || { printf 'Choose local rules or a remote link\n' >&2; exit 1; }
+  "$OBSTUDIO_BIN" rules source --project "$PROTECTED_ROOT" --mode remote --url "$APPROVED_RULES_URL" >/dev/null
+fi
+source_mode=local
+if [[ -f "$PROTECTED_ROOT/.obstudio/rules-source.json" ]]; then
+  source_mode=$(jq -er '.mode | select(. == "local" or . == "remote")' "$PROTECTED_ROOT/.obstudio/rules-source.json")
+fi
+if [[ "$source_mode" = local ]]; then
+  [[ -s "$PROTECTED_ROOT/rules.yaml" ]] || exit 1
+  "$OBSTUDIO_BIN" rules validate "$PROTECTED_ROOT/rules.yaml"
+fi
+mode=$(jq -er '.ciMode // "runtime" | select(type == "string")' "$PROTECTED_ROOT/configuration.json")
+case "$mode" in
+  basic|agent|auto|runtime) ;;
+  *) printf 'Unsupported CI mode: %s\n' "$mode" >&2; exit 1 ;;
+esac
+if [[ "$mode" = auto ]]; then
+  mode=$(jq -r 'if (.reviewAgent // "") != "" or ((.reviewCommand // []) | length) > 0 or ((.skillCommand // []) | length) > 0 then "agent" else "basic" end' "$PROTECTED_ROOT/configuration.json")
+fi
+if [[ "$mode" = runtime ]] && jq -e '(.reviewAgent // "") != "" or ((.reviewCommand // []) | length) > 0 or ((.skillCommand // []) | length) > 0' "$PROTECTED_ROOT/configuration.json" >/dev/null; then
+  mode=agent
+fi
+
+if [[ "$mode" != basic ]]; then
+  [[ -s "$PROTECTED_ROOT/test-inputs.json" ]] || { printf 'Runtime test inputs are required for runtime verification\n' >&2; exit 1; }
+  if [[ "$mode" = agent ]]; then
+    : # The audit skill creates fresh inventory inside rules ci.
+  elif [[ -x "$PROTECTED_ROOT/audit-application" ]]; then
+    env -u OBSTUDIO_RULES_TOKEN -u CI_JOB_TOKEN -u RULES_READ_TOKEN "$PROTECTED_ROOT/audit-application" "$CANDIDATE" "$revision" > "$PROTECTED_ROOT/audit.json"
+  else
+    audit="$CANDIDATE/.observe/otel-audit.json"
+    [[ -f "$audit" && ! -L "$audit" && ! -L "$CANDIDATE/.observe" ]] || { printf 'Provide an application audit adapter or the current .observe/otel-audit.json inventory\n' >&2; exit 1; }
+    cp "$audit" "$PROTECTED_ROOT/audit.json"
+  fi
+fi
+"$OBSTUDIO_BIN" rules ci --candidate "$CANDIDATE" "$revision_flag" "$revision" --protected-root "$PROTECTED_ROOT"

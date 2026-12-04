@@ -27,6 +27,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/dashboards"
 	"github.com/signalfx/obstudio/observer/internal/freeaccount"
 	"github.com/signalfx/obstudio/observer/internal/mcp"
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
 	"github.com/signalfx/obstudio/observer/internal/validator"
@@ -77,7 +78,9 @@ func main() {
 	var config runConfig
 	root := newRootCmd(&config)
 
-	if err := root.Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := root.ExecuteContext(ctx); err != nil {
 		os.Exit(1)
 	}
 }
@@ -107,6 +110,7 @@ func newRootCmd(config *runConfig) *cobra.Command {
 	root.Flags().StringVar(&config.envFile, "env-file", "", "Load KEY=VALUE settings from an env file before startup")
 
 	root.AddCommand(newInstallCmd())
+	root.AddCommand(newRulesCmd(), newSkillsCmd())
 	root.AddCommand(newLifecycleCommands()...)
 	root.AddCommand(newTokenTelemetryCommand())
 	root.AddCommand(newTelemetryCommand())
@@ -242,6 +246,7 @@ func run(config runConfig) error {
 	stopManaged := make(chan struct{}, 1)
 	freeAccountSubmitter := freeaccount.New(freeaccount.Config{})
 	mux := http.NewServeMux()
+	rulesWorkspace := organizationrules.NewWorkspace(envOr("OBSTUDIO_RULES_WORKSPACE_ROOT", envOr("OBSTUDIO_WORKSPACE_ROOT", "")))
 	api.Register(mux, s, v, validatorManager, api.ServerInfo{
 		Kind:          "obstudio",
 		APIVersion:    "v1",
@@ -261,7 +266,7 @@ func run(config runConfig) error {
 		MCPURL: observerState.MCPURL,
 	}, splunkExportController, splunkTracesController,
 		newSplunkExportConfigurationRefresher(splunkExportController, splunkTracesController, connectionSettings),
-		freeAccountSubmitter, userConfig.api, userConfig.status, api.SplunkCloudSettingsSaver(connectionSettings.SaveCloud), api.SplunkCloudPreferencesSaver(connectionSettings.SaveCloudPreferences), api.SplunkCloudStorageManaged(connectionSettings.CloudStorageManaged), api.SplunkCloudCleanupPending(connectionSettings.CloudCleanupPending),
+		freeAccountSubmitter, rulesWorkspace, userConfig.api, userConfig.status, api.SplunkCloudSettingsSaver(connectionSettings.SaveCloud), api.SplunkCloudPreferencesSaver(connectionSettings.SaveCloudPreferences), api.SplunkCloudStorageManaged(connectionSettings.CloudStorageManaged), api.SplunkCloudCleanupPending(connectionSettings.CloudCleanupPending),
 		api.SplunkLogsSettings{Controller: logsController, Save: connectionSettings.SaveLogs, SavePreferences: connectionSettings.SaveLogsPreferences, HasCredential: connectionSettings.HasLogsCredential, CleanupPending: connectionSettings.LogsCleanupPending, Refresh: func() error { return connectionSettings.RefreshLogs(logsController) }})
 	mux.Handle("POST /otel/v1/traces", rcv.HTTPHandler())
 	mux.Handle("POST /v2/trace/otlp", rcv.HTTPHandler())
@@ -282,6 +287,7 @@ func run(config runConfig) error {
 		repositoryCorrelationModeResolver,
 		freeAccountSubmitter,
 		userConfig.status,
+		rulesWorkspace,
 	}
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)

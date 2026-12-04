@@ -10,6 +10,8 @@ import os
 import re
 import shutil
 import sys
+import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -31,11 +33,12 @@ PLUGIN_LOCAL_SKILL_ENTRIES = (
     "observer-control/observer-stop",
 )
 PLUGIN_SHARED_SKILL_ENTRIES = (
-    "connect-splunk-observability-cloud",
-    "create-splunk-free-account",
     "otel-audit",
     "otel-instrument",
     "otel-verify",
+    "organization-rules",
+    "connect-splunk-observability-cloud",
+    "create-splunk-free-account",
     "references",
     "splunk-configure",
     "splunk-dashboard",
@@ -43,12 +46,13 @@ PLUGIN_SHARED_SKILL_ENTRIES = (
     "splunk-detector-publish",
 )
 PLUGIN_SKILL_ENTRIES = (
-    "observer-control/observer-open",
-    "connect-splunk-observability-cloud",
-    "create-splunk-free-account",
     "otel-audit",
     "otel-instrument",
     "otel-verify",
+    "organization-rules",
+    "observer-control/observer-open",
+    "connect-splunk-observability-cloud",
+    "create-splunk-free-account",
     "splunk-configure",
     "splunk-dashboard",
     "observer-control/observer-status",
@@ -86,6 +90,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="staged plugin directory")
     parser.add_argument("--archive", type=Path, default=None, help="optional zip archive to write")
+    parser.add_argument("--rules", type=Path, help="organization DSL to include in the native plugin")
+    parser.add_argument("--obstudio", default="obstudio", help="approved Studio binary for native rules validation")
     parser.add_argument(
         "--release-tag",
         default="",
@@ -194,15 +200,21 @@ def main() -> int:
     release_version = release_version_from_tag(args.release_tag) if args.release_tag else ""
     if args.check:
         verify_staged_plugin(output, args.host, expected_version=release_version)
+        if (output / "organization/rules.yaml").is_file():
+            validate_native_rules(output / "organization/rules.yaml", args.obstudio)
         return 0
 
-    stage_plugin(output, args.host, release_version=release_version)
+    stage_plugin(output, args.host, release_version=release_version, rules=args.rules, obstudio=args.obstudio)
     if args.archive is not None:
         write_archive(output, args.archive.expanduser().resolve())
     return 0
 
 
-def stage_plugin(output: Path, host: str = "all", release_version: str = "") -> None:
+def stage_plugin(output: Path, host: str = "all", release_version: str = "", *, rules: Path | None = None, obstudio: str = "obstudio") -> None:
+    rules_bytes = None
+    if rules is not None:
+        # Validate before touching the existing staged package.
+        rules_bytes = validate_native_rules(rules, obstudio)
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
@@ -216,7 +228,33 @@ def stage_plugin(output: Path, host: str = "all", release_version: str = "") -> 
     skills_output = output / PLUGIN_SKILLS_DIR
     stage_skills(skills_output)
 
+    if rules_bytes is not None:
+        (output / "organization").mkdir()
+        (output / "organization" / "rules.yaml").write_bytes(rules_bytes)
+        (output / "organization" / "INSTALL.md").write_text(
+            "# Organization rules\n\nUse the organization's approved Studio binary. In the workspace served by Studio, run:\n\n"
+            "    obstudio rules import /path/to/this/plugin/organization/rules.yaml\n\n"
+            "This replaces Studio's one rules file after validation. It preserves skills and agent connections. "
+            "Review and commit the rules using your own repository tools. Later plugin updates do not replace imported rules.\n",
+            encoding="utf-8",
+        )
+        (output / "organization" / "sha256.json").write_text(json.dumps({"rules.yaml": hashlib.sha256(rules_bytes).hexdigest()}) + "\n", encoding="utf-8")
+
     verify_staged_plugin(output, host, expected_version=release_version)
+
+
+def validate_native_rules(rules: Path, obstudio: str) -> bytes:
+    if rules.is_symlink() or not rules.is_file():
+        raise RuntimeError("organization rules must be a regular file")
+    with rules.open("rb") as source:
+        data = source.read(256 * 1024 + 1)
+    if len(data) > 256 * 1024:
+        raise RuntimeError("organization rules exceed 256 KiB")
+    with tempfile.TemporaryDirectory(prefix="obstudio-native-rules-") as temporary:
+        snapshot = Path(temporary) / "rules.yaml"
+        snapshot.write_bytes(data)
+        subprocess.run([obstudio, "rules", "validate", str(snapshot)], check=True, capture_output=True, timeout=30)
+    return data
 
 
 def release_version_from_tag(release_tag: str) -> str:
@@ -616,6 +654,11 @@ def verify_staged_plugin(output: Path, host: str = "codex", expected_version: st
         raise RuntimeError(f"staged plugin must not contain symlinks:\n{rendered}")
     verify_plugin_file_sizes(output)
     runtime_manifest.read_runtime_manifest(output / runtime_manifest.MANIFEST_RELATIVE_PATH)
+    organization = output / "organization"
+    if organization.exists():
+        manifest = json.loads((organization / "sha256.json").read_text(encoding="utf-8"))
+        if set(manifest) != {"rules.yaml"} or manifest["rules.yaml"] != hashlib.sha256((organization / "rules.yaml").read_bytes()).hexdigest():
+            raise RuntimeError("organization rules do not match the staged digest")
     for selected_host in PLUGIN_HOSTS if host == "all" else (host,):
         manifest = output / (".claude-plugin" if selected_host == "claude" else ".codex-plugin") / "plugin.json"
         if not manifest.is_file():

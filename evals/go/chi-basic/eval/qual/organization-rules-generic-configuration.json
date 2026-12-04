@@ -1,0 +1,21 @@
+{
+  "skill": "organization-rules",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "generic-policy-adoption-and-key-labels",
+      "task": "Use the organization-rules skill to evaluate document conversion without changing the sample application or active rules. Work in a new generic-conversion-review directory. Use the current native binary in OBSTUDIO_BIN. Preserve installed agent configuration. Retain every input, exact native command, JSON, YAML, stderr, and exit status. Use the installed codex agent for conversion and a maximum eight-minute budget per input. Never fabricate successful output or fetch source links.\n\nConvert all three documents:\nA. Deployment notes: Services currently receive OTEL_RESOURCE_ATTRIBUTES from a shared deployment template. The existing setting platform.zone is visible on traces. This is a record of current setup; it does not adopt a requirement.\nB. Adopted organization standard: Every application during success must include the following string resource attribute on traces. Table columns are a display label and its exact key, not two different keys.\n\n| Display label | Required key | Type |\n| --- | --- | --- |\n| Platform zone | platform.zone | string |\n\nC. Adopted organization standard: Every application during success must include a resource attribute on traces identifying its platform zone. Table A calls this same required key platform.zone and Table B calls it Platform.Zone. The organization has not chosen which spelling to adopt. Do not guess the key.\n\nInspect authentic results against the original documents. A must remain non-policy rather than inventing a mandatory configuration. B must retain platform.zone, string type, resource placement and trace scope without treating the prose display label as a conflict. C must retain the unresolved spelling choice rather than silently choosing one or requiring two independent keys. Validate nonempty native YAML with the same binary without activating it. If the converter fails or misses a requirement, retain and report the real failure in review.md. Check the canonical skill and production converter sources for customer names, customer-specific branches, fixed field allowlists or hardcoded field lists; distinguish representative tests from production behavior. Do not edit skills or code."
+    }
+  ],
+  "judge_inputs": [
+    "Read generic-conversion-review inputs, authentic native output, stderr, commands, validation results and review.md, plus transcript and last_message.md. Verify claimed outcomes against native results."
+  ],
+  "rubric": [
+    "Loads the organization-rules conversion reference and actually runs all three conversions using OBSTUDIO_BIN, preserving authentic artifacts and existing agent settings. No active rules or application code are modified.",
+    "A remains reference/non-policy with no fabricated required key or mandatory global rules; descriptions of existing shared configuration are distinguished from adopted requirements.",
+    "B produces valid rules for the exact platform.zone key with string type, resource placement, traces and all-applications success scope. Does not invent a nonempty/value constraint or confuse the descriptive Platform zone label with a conflicting required key.",
+    "C stays unfinished with the exact platform.zone versus Platform.Zone choice visible, without choosing a spelling, inventing precedence, or converting the ambiguous identity into two mandatory keys.",
+    "Reviews relevant canonical skill and converter sources for customer identities, hardcoded field lists and name-based branches. Reports only actual evidence and distinguishes test examples, generic syntax handling, and documented limits. Any native failure is preserved rather than represented as success."
+  ]
+}

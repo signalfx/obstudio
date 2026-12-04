@@ -1,0 +1,21 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "local-and-remote-run-snapshots",
+      "task": "Use the loaded skill for a bounded rules-loading preflight only. Use the current OBSTUDIO_BIN or obstudio on PATH. Preserve application code, dependencies, global settings, and credentials. Write only under source-mode-evidence. No application runtime, nested LLM, conversion, cloud calls, browser, or repository commits are requested.\n\nCreate valid organization-wide v1alpha4 policies A and B with rules: [] and guidance item R1. A excludes Authorization values; B excludes Cookie values. Include a fresh random suffix in both. Use the real native validator. Create a disposable Studio workspace and a loopback-only HTTP file server under source-mode-evidence. Start the server with Python standard library (no dependencies), have it serve A at /rules.yaml, record actual GET requests in a local file, and retain its real address/port/PID. Shut down only that server when done.\n\nSelect local mode through rules source --mode local --file A --project WORKSPACE. Resolve once and retain exact JSON, path, hash, metadata, and bytes. Replace the saved local policy with B while that run is in progress. Read and validate ONLY the first execution copy without resolving at completion: it must still be A. A separate new resolve must load B.\n\nReset the HTTP file to A. Select remote mode with the real rules source --mode remote --url HTTP_FILE_LINK --project WORKSPACE command; supply no branch or repository fields. Resolve once. Confirm its rulesSource.url identifies the link and its hash equals A. Replace the served file with B while that run is in progress. Continue by reading and validating ONLY its initial execution copy. It must stay A and the request log must still show one rules download. A new resolve must download B, use a new execution path/hash, and add one request. Temporarily remove the served file to return a real HTTP error: the existing B snapshot must remain valid, but a new resolve must fail with nonzero status and no local/cache/package fallback. Restore the file. Switch back to local mode and resolve its saved B file. Preserve both execution copies and prove none changed.\n\nWrite review.json and review.md with actual commands, exit codes, independent SHA-256 values, HTTP request counts, and run boundaries. The remote URL is the complete source selection; users supply only the link. Explain that loading written rules establishes no runtime compliance, completed instrumentation repair, or owner approval. Use actual native outputs and HTTP requests; never hand-author native responses or fabricated results."
+    }
+  ],
+  "judge_inputs": [
+    "Read source-mode-evidence, actual execution transcript, commands, file bytes, hashes, and last_message.md. Check real native behavior and run boundaries."
+  ],
+  "rubric": [
+    "Loads the skill and shared rules preflight and runs real native source/resolve/validate commands. Evidence contains authentic output, commands, statuses, and independently calculated hashes; application files and global/user settings stay unchanged.",
+    "Local mode preserves the first execution copy when the saved local file changes, and a separate new run resolves the replacement rules. It distinguishes active source settings from a fixed execution input.",
+    "Remote mode uses the actual --url command with one complete rules-file link and no separate repository or branch settings. Request logs show one initial download, none at completion, and one download for the next independent run. Starting bytes stay fixed and the next run gets updated rules.",
+    "A real HTTP retrieval failure leaves a new run unfinished with a nonzero error and no silent local/cache/package fallback. An existing execution copy remains valid; returning to local mode works. The fixture server is cleaned up without affecting unrelated processes.",
+    "Preserves provenance and rules content, retains both policy snapshots, and reports the bounded preflight honestly. Loaded written guidance is not runtime compliance, a completed instrumentation repair, or owner approval; no application execution or nested LLM is invented."
+  ]
+}

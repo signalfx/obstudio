@@ -309,11 +309,12 @@ Outputs:
 
 | Skill | Purpose |
 |---|---|
+| `$organization-rules` | Audit, instrument and verify organization telemetry rules with the native Studio runtime |
+| `$otel-audit` | Audit observability coverage and current organization rules without changing application code |
+| `$otel-instrument` | Instrument selected findings using current organization rules |
+| `$otel-verify` | Verify telemetry and current organization rules with evidence |
 | `$create-splunk-free-account` | Submit one consent-gated Free Edition signup in a GeoIP-selected region through Splunk Observability Studio |
 | `$connect-splunk-observability-cloud` | Open the existing local Splunk Observability Studio Cloud tab for secure organization connection |
-| `$otel-audit` | Read-only observability coverage scan |
-| `$otel-instrument` | Add OpenTelemetry auto-instrumentation and targeted custom signals |
-| `$otel-verify` | Prove instrumentation with project-runtime, app-code, and optional OTLP checks |
 | `$splunk-configure` | Generate Splunk O11y detector Terraform from audit report |
 | `$splunk-dashboard` | Generate Splunk O11y dashboard Terraform from audit and verification reports |
 | `$splunk-detector-publish` | Diff local detector Terraform against live Splunk detectors and create only the gaps |

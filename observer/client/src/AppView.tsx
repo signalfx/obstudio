@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { RulesTab } from "./rules/RulesTab";
 import { CloudTab, type CloudConnectionState } from "./cloud/CloudTab";
 import { ConfigTab } from "./config";
 import { useConfigManagerCapability } from "./config/configManagerCapability";
@@ -21,12 +22,12 @@ interface AppViewProps {
   telemetry: TelemetryHandle;
 }
 
-type AppTab = "overview" | "services" | "metrics" | "traces" | "logs" | "validation" | "instrumentation" | "dashboards" | "cloud" | "config";
+type AppTab = "overview" | "services" | "metrics" | "traces" | "logs" | "validation" | "instrumentation" | "dashboards" | "cloud" | "config" | "rules";
 
 /** Tabs whose telemetry the selected repo's service scopes. */
 const REPO_SCOPED_TABS: ReadonlySet<AppTab> = new Set(["services", "metrics", "traces", "logs"]);
 
-const TAB_ORDER: readonly AppTab[] = ["overview", "metrics", "traces", "logs", "services", "validation", "instrumentation", "dashboards", "cloud", "config"];
+const TAB_ORDER: readonly AppTab[] = ["overview", "metrics", "traces", "logs", "services", "validation", "instrumentation", "dashboards", "cloud", "rules", "config"];
 
 /** Main application view with tab navigation, summary cards, and live/paused toggle. */
 export function AppView({ telemetry }: AppViewProps): React.ReactElement {
@@ -34,6 +35,7 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
   const tabsRef = useRef<HTMLDivElement>(null);
   const [tabOverflow, setTabOverflow] = useState({ left: false, right: false });
   const [showHelp, setShowHelp] = useState(false);
+  const [rulesVisited, setRulesVisited] = useState(() => initialTabFromLocation() === "rules");
   const [cloudConnectionState, setCloudConnectionState] = useState<CloudConnectionState | null>(null);
   const capability = useConfigManagerCapability();
   const configManager = capability === "on";
@@ -80,6 +82,7 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
   );
 
   const switchTab = useCallback((tab: AppTab) => {
+    if (tab === "rules") setRulesVisited(true);
     setActiveTab(tab);
   }, []);
 
@@ -324,6 +327,7 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
             Config
           </button>
           ) : null}
+          <button id="tab-rules" type="button" role="tab" aria-selected={activeTab === "rules"} aria-controls={activeTab === "rules" ? "panel-rules" : undefined} tabIndex={activeTab === "rules" ? 0 : -1} className={activeTab === "rules" ? "tab-button is-active" : "tab-button"} onClick={() => switchTab("rules")}>Organization standards</button>
           </div>
           {tabOverflow.right ? (
             <button
@@ -474,6 +478,7 @@ export function AppView({ telemetry }: AppViewProps): React.ReactElement {
         ) : null}
         {activeTab === "cloud" ? <CloudTab onConnectionChange={setCloudConnectionState} /> : null}
         {configManager && activeTab === "config" ? <ConfigTab status={configStatus} /> : null}
+        {rulesVisited ? <div className="rules-tab-container" hidden={activeTab !== "rules"}><RulesTab active={activeTab === "rules"} /></div> : null}
       </section>
 
       {showHelp ? <KeyboardHelp onClose={() => setShowHelp(false)} configManager={configManager} /> : null}
@@ -496,6 +501,7 @@ function initialTabFromLocation(): AppTab {
     case "dashboards":
     case "cloud":
     case "config":
+    case "rules":
       return tab;
     default:
       return "overview";
