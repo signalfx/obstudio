@@ -10,7 +10,7 @@ operating system, and user-invoked tools have their own privacy behavior.
 |---|---|
 | Core workflow skills: `$otel-audit`, `$otel-instrument`, `$otel-verify`, `$splunk-configure`, and `$splunk-dashboard` | Can read or edit repository files and generate local reports or Terraform. They do not manage a background Splunk Observability Studio instance or create live Splunk resources. |
 | Splunk Observability Studio and MCP controls: the bundled MCP configuration, `$observer-setup`, `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Interact with local endpoints. Only `$observer-setup`, and only after the user agrees, downloads or starts Splunk Observability Studio. Health or control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
-| Claude Code only: one SessionStart hook | Sends one content-free event to the local Splunk Observability Studio instance, and only for users who opted in with `obstudio token-telemetry enable`. It downloads and starts nothing. The Codex bundle registers no hooks. |
+| One SessionStart hook in each of the Claude Code and Codex bundles | Sends one content-free event to the local Splunk Observability Studio instance, and only for users who opted in with `obstudio token-telemetry enable`. It downloads and starts nothing. |
 | Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Call Splunk Observability Cloud APIs only when explicitly invoked. They can create dashboards or detectors and require credentials with the corresponding API permissions. |
 
 ## What the plugin does not add
@@ -47,15 +47,15 @@ Code extension is never stopped this way.
 
 When token telemetry is enabled and no repository-correlation mode has been
 recorded, correlation defaults to `path`; `off` disables it and `name` omits
-filesystem paths. In the Claude Code bundle, the SessionStart hook sends one
-content-free OTLP log to the configured loopback Splunk Observability Studio
-instance. In `name` mode it contains the provider, session or task identity,
+filesystem paths. The SessionStart hook in the Claude Code and Codex bundles
+sends one content-free OTLP log to the configured loopback Splunk Observability
+Studio instance. In `name` mode it contains the provider, session or task identity,
 hook type, and repository name. In `path` mode it additionally contains the
 canonical repository path and active workspace path.
 It does not contain prompts, tool arguments, tool results, or file contents.
 The hook rejects non-loopback correlation endpoints, never downloads or starts
 anything, and a failed correlation send does not prevent the host session from
-starting. The Codex bundle registers no hooks.
+starting.
 
 These modes govern the correlation hook and normalized token-usage results.
 Raw provider telemetry is preserved and may independently contain fields such

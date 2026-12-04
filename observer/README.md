@@ -139,9 +139,9 @@ New targets default to `path`. For an existing target, omitting
 
 Claude Code repository correlation requires the Splunk Observability Studio
 plugin's SessionStart hook to emit a session association event. That hook is
-the only one the Claude Code plugin registers, and it never downloads or starts
-anything. The Codex plugin registers no hooks, so Codex derives repository
-context from working-directory data in its task spans.
+the only one the plugin registers in each host, and it never downloads or starts
+anything. Codex can also derive repository context from working-directory data
+in its task spans.
 
 For example:
 

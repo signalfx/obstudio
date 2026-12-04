@@ -366,9 +366,11 @@ automatically discovered as a separate marketplace.
 The Claude and Codex bootstrap (`plugins/obstudio/hooks/bootstrap_obstudio.py`)
 runs only through the plugin-local `observer-setup` skill, after the user
 agrees, and refuses to run without `--host claude|codex` and `--consent`. That
-gate is a prompt-level control, not enforcement. No hook runs it. The Claude
-bundle registers one SessionStart hook that only sends the opt-in repository
-correlation event (`hooks/emit_claude.cjs`); the Codex bundle registers none.
+gate is a prompt-level control, not enforcement. No hook runs it. Each bundle
+registers one SessionStart hook that only sends the opt-in repository
+correlation event (`hooks/emit_repository_correlation.py`, via
+`hooks/claude-hooks.json` or `hooks/codex-hooks.json`). Whether a host accepts
+a lifecycle hook in a directory submission is settled with that host.
 The bootstrap
 downloads only the Observer release matching the plugin version and verifies it
 against `plugins/obstudio/hooks/runtime-manifest.json`, which lists the SHA-256

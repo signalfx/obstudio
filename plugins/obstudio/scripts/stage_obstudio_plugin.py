@@ -476,12 +476,15 @@ def stage_hooks(hooks_output: Path, host: str) -> None:
     hooks_output.mkdir(parents=True, exist_ok=True)
     copy_path(PLUGIN_ROOT / "hooks" / "bootstrap_obstudio.py", hooks_output / "bootstrap_obstudio.py")
     copy_path(PLUGIN_ROOT / runtime_manifest.MANIFEST_RELATIVE_PATH, hooks_output / "runtime-manifest.json")
-    # Only the Claude bundle registers a hook, and it only reports the opt-in
-    # repository correlation event. Codex does not accept lifecycle hooks in a
-    # directory submission, so its bundle carries none.
+    # Each bundle registers one hook that only reports the opt-in repository
+    # correlation event; it downloads and starts nothing. Whether a host accepts
+    # lifecycle hooks in a directory submission is settled with that host.
+    copy_path(PLUGIN_ROOT / "hooks" / "emit_repository_correlation.py", hooks_output / "emit_repository_correlation.py")
     if host in ("all", "claude"):
-        for hook_file in ("emit_repository_correlation.py", "emit_claude.cjs", "claude-hooks.json"):
+        for hook_file in ("emit_claude.cjs", "claude-hooks.json"):
             copy_path(PLUGIN_ROOT / "hooks" / hook_file, hooks_output / hook_file)
+    if host in ("all", "codex"):
+        copy_path(PLUGIN_ROOT / "hooks" / "codex-hooks.json", hooks_output / "codex-hooks.json")
 
 
 def stage_skills(skills_output: Path) -> None:

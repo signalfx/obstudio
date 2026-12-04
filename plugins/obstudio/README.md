@@ -6,9 +6,9 @@ Claude Code.
 It packages the canonical skill sources from `../../skills/`, points both hosts
 at the local Splunk Observability Studio MCP endpoint via [`.mcp.json`](./.mcp.json), and includes
 the `observer-setup` skill, which downloads and starts the local runtime only
-after you agree. The Claude Code bundle also registers one SessionStart hook that
-only reports repository correlation for users who opted in, and it downloads
-and starts nothing. The Codex bundle registers no hooks.
+after you agree. Each bundle also registers one SessionStart hook that only
+reports repository correlation for users who opted in, and it downloads and
+starts nothing.
 
 ## Prerequisites
 
@@ -56,8 +56,9 @@ Splunk publish skills, plus `observer-setup`, `observer-open`, `observer-status`
 - the Splunk Observability Studio MCP configuration in [`.mcp.json`](./.mcp.json);
 - the bootstrap script [`hooks/bootstrap_obstudio.py`](./hooks/bootstrap_obstudio.py)
   and its pinned runtime manifest, run only by `observer-setup`; and
-- in the Claude Code bundle only, a SessionStart hook in
-  [`hooks/claude-hooks.json`](./hooks/claude-hooks.json) that runs
+- a SessionStart hook in [`hooks/claude-hooks.json`](./hooks/claude-hooks.json)
+  (Claude Code) and [`hooks/codex-hooks.json`](./hooks/codex-hooks.json) (Codex)
+  that runs
   [`hooks/emit_repository_correlation.py`](./hooks/emit_repository_correlation.py)
   to send one content-free loopback event when you have opted in with
   `obstudio token-telemetry enable`. It downloads and starts nothing.
@@ -200,5 +201,5 @@ Each staged plugin is intentionally self-contained for its host:
 - The plugin’s bootstrap script can bootstrap the release archive and managed
   local Splunk Observability Studio runtime, but only when `observer-setup`
   runs it after you agree.
-- The Codex bundle registers no hooks. The Claude Code bundle's only hook sends
-  the opt-in repository correlation event and never downloads or starts anything.
+- The only hook in each bundle sends the opt-in repository correlation event and
+  never downloads or starts anything.

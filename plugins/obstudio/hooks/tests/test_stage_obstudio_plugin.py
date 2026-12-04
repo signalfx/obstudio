@@ -37,7 +37,7 @@ class StageObstudioPluginTest(unittest.TestCase):
             self.assertTrue((output / "SECURITY.md").is_file())
             self.assertTrue((output / "hooks" / "bootstrap_obstudio.py").is_file())
             self.assertFalse((output / "hooks" / "bootstrap_claude.cjs").exists())
-            self.assertFalse((output / "hooks" / "codex-hooks.json").exists())
+            self.assertTrue((output / "hooks" / "codex-hooks.json").is_file())
             self.assertTrue((output / "hooks" / "claude-hooks.json").is_file())
             self.assertTrue((output / "hooks" / "emit_claude.cjs").is_file())
             self.assertTrue((output / "hooks" / "emit_repository_correlation.py").is_file())
@@ -83,14 +83,20 @@ class StageObstudioPluginTest(unittest.TestCase):
             self.assertTrue((output / ".codex-plugin" / "plugin.json").is_file())
             self.assertFalse((output / ".claude-plugin").exists())
             self.assertTrue((output / "hooks" / "bootstrap_obstudio.py").is_file())
-            for absent in (
-                "codex-hooks.json",
-                "claude-hooks.json",
-                "emit_claude.cjs",
-                "emit_repository_correlation.py",
-                "bootstrap_claude.cjs",
-            ):
+            self.assertTrue((output / "hooks" / "codex-hooks.json").is_file())
+            self.assertTrue((output / "hooks" / "emit_repository_correlation.py").is_file())
+            for absent in ("claude-hooks.json", "emit_claude.cjs", "bootstrap_claude.cjs"):
                 self.assertFalse((output / "hooks" / absent).exists(), absent)
+
+    def test_claude_stage_carries_only_the_claude_hook(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            output = Path(tempdir) / "obstudio-claude"
+
+            STAGE.stage_plugin(output, host="claude")
+
+            for present in ("claude-hooks.json", "emit_claude.cjs", "emit_repository_correlation.py"):
+                self.assertTrue((output / "hooks" / present).is_file(), present)
+            self.assertFalse((output / "hooks" / "codex-hooks.json").exists())
 
     def test_claude_stage_preserves_source_manifest_version(self):
         with tempfile.TemporaryDirectory() as tempdir:
@@ -564,16 +570,31 @@ class StageObstudioPluginTest(unittest.TestCase):
         self.assertTrue((skills_path / "create-splunk-free-account" / "SKILL.md").is_file())
         self.assertFalse(any(path.is_symlink() for path in skills_path.rglob("*")))
 
-    def test_only_the_claude_manifest_registers_a_hook(self):
+    def test_codex_hook_only_runs_the_correlation_emitter_for_the_codex_host(self):
+        plugin_root = Path(__file__).resolve().parents[2]
+        manifest = json.loads((plugin_root / "hooks" / "codex-hooks.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(list(manifest["hooks"]), ["SessionStart"])
+        entries = manifest["hooks"]["SessionStart"]
+        self.assertEqual([entry["matcher"] for entry in entries], ["startup|resume"])
+        commands = [hook for entry in entries for hook in entry["hooks"]]
+        self.assertEqual(len(commands), 1)
+        for key in ("command", "commandWindows"):
+            self.assertIn("OBSTUDIO_PLUGIN_HOST=codex", commands[0][key].replace('\\"', '"').replace('"', ""))
+            self.assertIn("hooks/emit_repository_correlation.py", commands[0][key])
+            self.assertIn("${PLUGIN_ROOT}", commands[0][key])
+            self.assertNotIn("bootstrap_obstudio", commands[0][key])
+
+    def test_each_manifest_registers_only_its_own_correlation_hook(self):
         plugin_root = Path(__file__).resolve().parents[2]
         codex_manifest = json.loads((plugin_root / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
         claude_manifest = json.loads((plugin_root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
 
-        self.assertNotIn("hooks", codex_manifest)
+        self.assertEqual(codex_manifest["hooks"], "./hooks/codex-hooks.json")
         self.assertEqual(claude_manifest["hooks"], "./hooks/claude-hooks.json")
-        for removed in ("codex-hooks.json", "bootstrap_claude.cjs"):
-            self.assertFalse((plugin_root / "hooks" / removed).exists(), removed)
-        self.assertTrue((plugin_root / "hooks" / "claude-hooks.json").is_file())
+        self.assertFalse((plugin_root / "hooks" / "bootstrap_claude.cjs").exists())
+        for hook_file in ("codex-hooks.json", "claude-hooks.json"):
+            self.assertTrue((plugin_root / "hooks" / hook_file).is_file(), hook_file)
         self.assertNotIn("SessionStart", codex_manifest["interface"]["longDescription"])
         self.assertIn("observer-setup", codex_manifest["interface"]["longDescription"])
         self.assertEqual(codex_manifest["name"], "obstudio")

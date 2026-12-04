@@ -10,9 +10,9 @@ operating system services, or user-invoked third-party tools.
 The plugin contains instructions, skills, assets, materialized skill
 references, local Splunk Observability Studio MCP configuration, and a
 bootstrap script that only the `$observer-setup` skill runs, after the user
-agrees. The Claude Code bundle also registers one SessionStart hook that only
-reports repository correlation for users who opted in, and never downloads or
-starts anything. The Codex bundle registers no hooks. The active host decides
+agrees. Each bundle also registers one SessionStart hook that only reports
+repository correlation for users who opted in, and never downloads or starts
+anything. The active host decides
 which skills to load, which tools to call, and which shell commands require
 approval according to its configuration and product policy.
 
@@ -132,10 +132,10 @@ the one-time release download from GitHub described below.
 | Component | What it does |
 |---|---|
 | `hooks/bootstrap_obstudio.py` | Prepares and starts the local Studio process, then exits. Run only by `$observer-setup`, after the user agrees. |
-| `hooks/emit_claude.cjs` and `hooks/emit_repository_correlation.py` (Claude Code bundle only, SessionStart) | Send one content-free event to a loopback endpoint when the user opted in with `obstudio token-telemetry enable`, then exit. They download and start nothing. |
+| `hooks/emit_repository_correlation.py`, launched by `hooks/emit_claude.cjs` (Claude Code) or directly by `hooks/codex-hooks.json` (Codex), on SessionStart | Send one content-free event to a loopback endpoint when the user opted in with `obstudio token-telemetry enable`, then exit. They download and start nothing. |
 | Studio binary (`obstudio`) | Started by the setup script with `HOST=127.0.0.1`. Serves the UI, REST API, MCP, and OTLP receivers on loopback only. |
 | `.mcp.json` | One HTTP MCP server at `http://127.0.0.1:17900/mcp`. It has no `env`, no `headers`, and no `${...}` expansion, so it forwards no credential. |
-| `.claude-plugin/plugin.json` | Points at the correlation hook and `.mcp.json`. `.codex-plugin/plugin.json` registers no hook. It declares no `env` or `userConfig` and carries no secrets. |
+| `.claude-plugin/plugin.json` | Points at the correlation hook and `.mcp.json`. `.codex-plugin/plugin.json` points at the Codex correlation hook. It declares no `env` or `userConfig` and carries no secrets. |
 | `skills/**` | Markdown instructions that the host agent reads. Any command they mention runs only if the user approves it under the host's own policy. |
 | `skills/otel-instrument/scripts/resolve_ao_resources.py` | Resolves or creates an AO project and agent stream through the installed `splunk_ao` SDK or a loopback-only Studio API origin. It downloads nothing and executes nothing: it imports no `subprocess`, never calls `urlopen`, and never uses `exec`, `eval`, or `__import__`. Its only write is an evidence JSON file named by `--output`. |
 

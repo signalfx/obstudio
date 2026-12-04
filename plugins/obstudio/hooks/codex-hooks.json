@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "OBSTUDIO_PLUGIN_HOST=codex python3 \"${PLUGIN_ROOT}/hooks/emit_repository_correlation.py\"",
+            "commandWindows": "set \"OBSTUDIO_PLUGIN_HOST=codex\" && py -3 \"${PLUGIN_ROOT}/hooks/emit_repository_correlation.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
