@@ -400,3 +400,157 @@ func TestOutputSymlinkAndBadProjectAreSafe(t *testing.T) {
 		t.Fatal("output link followed")
 	}
 }
+
+func TestFailedTargetsPreserveActiveRules(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		for _, target := range []string{"kiro", "cursor"} {
+			name := target
+			if existing {
+				name += "-existing"
+			} else {
+				name += "-new"
+			}
+			t.Run(name, func(t *testing.T) {
+				project := t.TempDir()
+				if existing {
+					if _, err := Install(project, parsed(t, source(), "before"), []string{"cursor"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if target == "cursor" {
+					conflict := filepath.Join(project, ".cursor/skills/demo/SKILL.md")
+					if err := os.MkdirAll(filepath.Dir(conflict), 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(conflict, []byte("user content"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				names := []string{organizationrules.ProjectPath, ".obstudio/rules-origin.json"}
+				before := map[string][]byte{}
+				for _, name := range names {
+					data, err := os.ReadFile(filepath.Join(project, name))
+					if err != nil && !errors.Is(err, fs.ErrNotExist) {
+						t.Fatal(err)
+					}
+					before[name] = data
+				}
+				result, err := Install(project, parsed(t, source(), "after"), []string{target})
+				if err == nil || result == nil || result.Status != "failed" {
+					t.Fatal(result, err)
+				}
+				wantHash := ""
+				if existing {
+					wantHash = organizationrules.Digest(before[organizationrules.ProjectPath])
+				}
+				if result.RulesHash != wantHash || result.RulesAction == "installed" || result.RulesAction == "updated" {
+					t.Fatal("failed result claims a rules change", result)
+				}
+				for _, name := range names {
+					data, err := os.ReadFile(filepath.Join(project, name))
+					if before[name] == nil {
+						if !errors.Is(err, fs.ErrNotExist) {
+							t.Fatalf("failed target wrote %s: %v", name, err)
+						}
+					} else if err != nil || !bytes.Equal(data, before[name]) {
+						t.Fatalf("failed target changed %s", name)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRulesCommitWithFirstSuccessfulTarget(t *testing.T) {
+	project := t.TempDir()
+	conflict := filepath.Join(project, ".cursor/skills/demo/SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(conflict), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conflict, []byte("user content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Install(project, parsed(t, source(), "selected"), []string{"cursor", "claude-code", "codex"})
+	if err == nil || result == nil || len(result.Targets) != 3 {
+		t.Fatal(result, err)
+	}
+	for index, want := range []string{"failed", "installed", "installed"} {
+		if result.Targets[index].Status != want {
+			t.Fatal(result.Targets)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(project, organizationrules.ProjectPath)); err != nil || !bytes.Equal(data, rules("selected")) {
+		t.Fatal("successful target did not commit selected rules", err)
+	}
+	if data, err := os.ReadFile(conflict); err != nil || string(data) != "user content" {
+		t.Fatal("failed target lost user content", err)
+	}
+}
+
+func TestOwnedUpdatesCompareExecutableSemantics(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix checkout modes")
+	}
+	for _, mode := range []fs.FileMode{0600, 0664} {
+		t.Run(mode.String(), func(t *testing.T) {
+			project := t.TempDir()
+			if _, err := Install(project, parsed(t, source(), "observe"), []string{"claude-code"}); err != nil {
+				t.Fatal(err)
+			}
+			skill := filepath.Join(project, ".claude/skills/demo/SKILL.md")
+			script := filepath.Join(project, ".claude/skills/demo/scripts/check.sh")
+			if err := os.Chmod(skill, mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(script, mode|0100); err != nil {
+				t.Fatal(err)
+			}
+			next := source()
+			next["demo/SKILL.md"] = &fstest.MapFile{Data: []byte("updated skill")}
+			next["demo/scripts/check.sh"] = &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 1\n"), Mode: 0755}
+			if _, err := Install(project, parsed(t, next, "observe"), []string{"claude-code"}); err != nil {
+				t.Fatal("checkout permissions blocked content-owned update", err)
+			}
+			if data, err := os.ReadFile(skill); err != nil || string(data) != "updated skill" {
+				t.Fatal(string(data), err)
+			}
+			if err := os.Chmod(skill, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Install(project, parsed(t, source(), "observe"), []string{"claude-code"}); err == nil {
+				t.Fatal("user executable-bit change was overwritten")
+			}
+		})
+	}
+}
+
+func TestImportIfHashInitialMatchingAndStale(t *testing.T) {
+	project := t.TempDir()
+	first, name, err := ImportIfHash(project, rules("first"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := ImportIfHash(project, rules("second"), first.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originPath := filepath.Join(project, ".obstudio/rules-origin.json")
+	origin, err := os.ReadFile(originPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []string{"", first.Hash} {
+		if _, _, err := ImportIfHash(project, rules("third"), stale); !errors.Is(err, ErrRulesChanged) {
+			t.Fatal("stale import accepted", err)
+		}
+		if data, err := os.ReadFile(name); err != nil || !bytes.Equal(data, rules("second")) {
+			t.Fatal("stale import changed rules", err)
+		}
+		if data, err := os.ReadFile(originPath); err != nil || !bytes.Equal(data, origin) {
+			t.Fatal("stale import changed origin", err)
+		}
+	}
+	if second.Hash != organizationrules.Digest(rules("second")) {
+		t.Fatal(second)
+	}
+}

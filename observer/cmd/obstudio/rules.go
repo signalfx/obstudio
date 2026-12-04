@@ -144,7 +144,8 @@ func installSkillsSource(cmd *cobra.Command, rulesPath, skillsPath, project stri
 	if err != nil {
 		return err
 	}
-	return installPreparedSkills(cmd, project, pkg, targets)
+	result, installErr := skillpackage.InstallReplacingRules(project, pkg, targets)
+	return printSkillsInstallResult(cmd, result, installErr)
 }
 
 func openSkillSource(directory string) (fs.FS, func(), error) {
@@ -161,6 +162,10 @@ func openSkillSource(directory string) (fs.FS, func(), error) {
 
 func installPreparedSkills(cmd *cobra.Command, project string, pkg *skillpackage.Package, targets []string) error {
 	result, installErr := skillpackage.Install(project, pkg, targets)
+	return printSkillsInstallResult(cmd, result, installErr)
+}
+
+func printSkillsInstallResult(cmd *cobra.Command, result *skillpackage.InstallResult, installErr error) error {
 	if result != nil {
 		if err := printJSON(cmd.OutOrStdout(), result); err != nil {
 			return errors.Join(installErr, err)

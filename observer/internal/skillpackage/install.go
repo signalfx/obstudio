@@ -98,6 +98,15 @@ func importRules(project string, data []byte, expected *string) (*organizationru
 // Install changes project-local skill files, leaving the existing agent connection alone.
 // A failed target is reported while later targets continue.
 func Install(project string, pkg *Package, requested []string) (*InstallResult, error) {
+	return install(project, pkg, requested, false)
+}
+
+// InstallReplacingRules explicitly selects the supplied rules while installing skills.
+func InstallReplacingRules(project string, pkg *Package, requested []string) (*InstallResult, error) {
+	return install(project, pkg, requested, true)
+}
+
+func install(project string, pkg *Package, requested []string, replaceRules bool) (*InstallResult, error) {
 	if len(requested) == 0 {
 		return nil, errors.New("select at least one installation target")
 	}
@@ -118,7 +127,9 @@ func Install(project string, pkg *Package, requested []string) (*InstallResult, 
 	}
 	action := "installed"
 	active := incoming
-	if current != nil {
+	if current != nil && replaceRules {
+		action = "updated"
+	} else if current != nil {
 		if _, err := organizationrules.Validate(current.Data); err != nil {
 			return nil, fmt.Errorf("current project rules: %w", err)
 		}
@@ -139,13 +150,20 @@ func Install(project string, pkg *Package, requested []string) (*InstallResult, 
 			}
 		}
 	}
+	var pendingRules map[string]*Entry
 	if action != "preserved" {
-		origin, _ := json.Marshal(rulesOrigin{Kind: "package", Hash: organizationrules.Digest(active)})
-		if err := writeBatch(root, map[string]*Entry{organizationrules.ProjectPath: {Data: active, Mode: 0o644}, ".obstudio/rules-origin.json": {Data: append(origin, '\n'), Mode: 0o644}}, atomicWrite); err != nil {
-			return nil, err
+		kind := "package"
+		if replaceRules {
+			kind = "import"
 		}
+		origin, _ := json.Marshal(rulesOrigin{Kind: kind, Hash: organizationrules.Digest(active)})
+		pendingRules = map[string]*Entry{organizationrules.ProjectPath: {Data: active, Mode: 0o644}, ".obstudio/rules-origin.json": {Data: append(origin, '\n'), Mode: 0o644}}
 	}
-	result := &InstallResult{Status: "installed", Project: absolute, RulesPath: filepath.Join(absolute, filepath.FromSlash(organizationrules.ProjectPath)), RulesHash: organizationrules.Digest(active), PackageRulesHash: organizationrules.Digest(incoming), RulesAction: action}
+	result := &InstallResult{Status: "installed", Project: absolute, RulesPath: filepath.Join(absolute, filepath.FromSlash(organizationrules.ProjectPath)), PackageRulesHash: organizationrules.Digest(incoming), RulesAction: "not_installed"}
+	if current != nil {
+		result.RulesHash = organizationrules.Digest(current.Data)
+		result.RulesAction = "preserved"
+	}
 	var failures []error
 	seen := map[string]bool{}
 	for _, target := range requested {
@@ -160,9 +178,13 @@ func Install(project string, pkg *Package, requested []string) (*InstallResult, 
 			status.Error = "package installation supports claude-code, cursor and codex"
 		} else {
 			status.SkillsPath = filepath.Join(absolute, filepath.FromSlash(directory))
-			if err := installTarget(root, directory, target, pkg); err != nil {
+			if err := installTarget(root, directory, target, pkg, pendingRules); err != nil {
 				status.Status = "failed"
 				status.Error = err.Error()
+			} else {
+				result.RulesHash = organizationrules.Digest(active)
+				result.RulesAction = action
+				pendingRules = nil
 			}
 		}
 		if status.Status == "failed" {
@@ -174,7 +196,7 @@ func Install(project string, pkg *Package, requested []string) (*InstallResult, 
 	return result, errors.Join(failures...)
 }
 
-func installTarget(root *os.Root, directory, target string, pkg *Package) error {
+func installTarget(root *os.Root, directory, target string, pkg *Package, rules map[string]*Entry) error {
 	ledgerName := ".obstudio/skills-" + target + ".json"
 	previous, err := readOptional(root, ledgerName)
 	if err != nil {
@@ -229,6 +251,9 @@ func installTarget(root *os.Root, directory, target string, pkg *Package) error 
 		return err
 	}
 	files[ledgerName] = &Entry{Data: append(ledger, '\n'), Mode: 0o644}
+	for name, entry := range rules {
+		files[name] = entry
+	}
 	return writeBatch(root, files, atomicWrite)
 }
 
@@ -338,7 +363,7 @@ func modeEqual(a, b fs.FileMode) bool {
 	if runtime.GOOS == "windows" {
 		return a&0o200 == b&0o200
 	}
-	return a.Perm() == b.Perm()
+	return (a&0o111 != 0) == (b&0o111 != 0)
 }
 
 // WriteArchive atomically publishes a completed ZIP without following an output symlink.

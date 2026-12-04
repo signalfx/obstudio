@@ -311,3 +311,63 @@ func TestSkillsBuildProtectsSourceThroughDirectoryAlias(t *testing.T) {
 		t.Fatal("output through directory alias was accepted inside source")
 	}
 }
+
+func TestDirectInstallSelectsExplicitRulesAndZIPPreservesThem(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, edited := range []bool{false, true} {
+		name := "imported"
+		if edited {
+			name = "edited"
+		}
+		t.Run(name, func(t *testing.T) {
+			project, skills := t.TempDir(), customSkills(t)
+			original, err := os.ReadFile(commandRulesFixture(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runRulesCommand(t, "rules", "import", commandRulesFixture(t), "--project", project); err != nil {
+				t.Fatal(err)
+			}
+			active := filepath.Join(project, organizationrules.ProjectPath)
+			if edited {
+				if err := os.WriteFile(active, append(append([]byte{}, original...), []byte("\n# user edit\n")...), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			selected := append(append([]byte{}, original...), []byte("\n# explicitly selected\n")...)
+			selectedPath := filepath.Join(t.TempDir(), "selected.yaml")
+			if err := os.WriteFile(selectedPath, selected, 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runRulesCommand(t, "install", "--rules", selectedPath, "--skills", skills, "--target", "codex", "--project", project); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(active); err != nil || !bytes.Equal(data, selected) {
+				t.Fatal("direct installation ignored explicitly selected rules", err)
+			}
+			zipPath := filepath.Join(t.TempDir(), "other.zip")
+			if _, err := runRulesCommand(t, "skills", "build", "--rules", commandRulesFixture(t), "--skills", skills, "--output", zipPath); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runRulesCommand(t, "install", zipPath, "--target", "codex", "--project", project); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(active); err != nil || !bytes.Equal(data, selected) {
+				t.Fatal("ZIP overwrote explicit rules selection", err)
+			}
+			conflict := filepath.Join(project, ".cursor/skills/sample/SKILL.md")
+			if err := os.MkdirAll(filepath.Dir(conflict), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(conflict, []byte("user skill"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runRulesCommand(t, "install", "--rules", commandRulesFixture(t), "--skills", skills, "--target", "cursor", "--project", project); err == nil {
+				t.Fatal("conflicted direct install succeeded")
+			}
+			if data, err := os.ReadFile(active); err != nil || !bytes.Equal(data, selected) {
+				t.Fatal("failed direct install changed active rules", err)
+			}
+		})
+	}
+}
