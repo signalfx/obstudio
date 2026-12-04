@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261204T204044212914Z",
+    "run_id": "20261204T210228617545Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -970,7 +970,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "cd7ef04673f5f6276531319de1e2682b9ebbd7697e196d2d2541d5cdffad2438",
+    "digest": "e68443e0e866822b3e08f6900a9a2bf17bc0986211a49cfeb0905f11844a59ee",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1030,7 +1030,7 @@
       "observer/AGENTS.md": "9dc9233e31ba23e042e0bc80bfee6dc6970b603ad1c53b1092152431d516fddf",
       "observer/Dockerfile": "562a2b120c6091ec0fb821939eb5b39b50b124791d21ba7331c39d6912d6f5b7",
       "observer/Makefile": "56ca07ee02006b87de6a65f7be6a66a1caca7696f3e302661b661fbd1a8c2f54",
-      "observer/README.md": "64086a54d5822171b1536e88c8a7a169720d5d4287c0c49c1e1bd54da31557fa",
+      "observer/README.md": "ff170133466d8b4ea7244ccbb044df7d67d4a573755dc1fa31cd85c7f614d88f",
       "observer/builder-config.yaml": "fd548daa8471ee815dce6e114bb1183950f1520e820048318816a29c8ee8c9ca",
       "observer/client/AGENTS.md": "72f28bf28e878ccae4bf2864de1cd3e2460832a5321234528c467fd90dcec134",
       "observer/client/package-lock.json": "21185c4e0797e5141618631ecf65cbf3bd6ea1dac72ae1c63656efd51c658b7d",
