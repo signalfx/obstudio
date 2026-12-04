@@ -60,6 +60,7 @@ func TestGuidanceCannotOverrideFailedChecks(t *testing.T) {
 		}
 		report.Guidance[0].Status = "agent_reviewed"
 		report.Guidance[0].Bindings = bindings
+		report.Guidance[0].Evidence = []GuidanceEvidence{{Path: "main.go", Line: 1, Quote: "redact(secret)"}}
 		report.Finish(bindings)
 		if typed == "PASS" {
 			if report.Status != "REVIEWED" || report.ChecksStatus != "PASS" {
@@ -75,6 +76,7 @@ func TestGuidanceCannotOverrideFailedChecks(t *testing.T) {
 		t.Fatal("unassessed guidance passed", report)
 	}
 	report.Guidance[0].Status = "agent_reviewed"
+	report.Guidance[0].Evidence = []GuidanceEvidence{{Path: "main.go", Line: 1, Quote: "redact(secret)"}}
 	report.Finish(bindings)
 	if report.Status != "REVIEWED" || report.ChecksStatus != "NOT_RUN" {
 		t.Fatal(report)
@@ -95,6 +97,7 @@ func TestGuidanceCompletionStates(t *testing.T) {
 			bindings := Bindings{Code: "current", Rules: "approved"}
 			report := Plan(&File{Guidance: []Guidance{{ID: "R1", Text: "Never log credentials"}}}, Inventory{}, bindings)
 			report.Guidance[0].Status = test.review
+			report.Guidance[0].Evidence = []GuidanceEvidence{{Path: "main.go", Line: 1, Quote: "redact(secret)"}}
 			report.Finish(bindings)
 			if report.Status != test.want || report.ChecksStatus != "NOT_RUN" {
 				t.Fatalf("written rules produced status=%s checks=%s; want %s and NOT_RUN", report.Status, report.ChecksStatus, test.want)
@@ -116,9 +119,28 @@ func TestHumanGuidanceCannotFinishWithAnAgentAssessment(t *testing.T) {
 	for _, status := range []string{"agent_reviewed", "not_applicable"} {
 		report := Plan(&File{Guidance: []Guidance{{ID: "R1", Text: "Owner approval is required", Review: "human"}}}, Inventory{}, bindings)
 		report.Guidance[0].Status = status
+		report.Guidance[0].Evidence = []GuidanceEvidence{{Path: "main.go", Line: 1, Quote: "approved"}}
 		report.Finish(bindings)
 		if report.Status != "BLOCKED" || report.GuidanceStatus != "not_assessed" {
 			t.Fatal("agent assessment completed a human review", report)
+		}
+	}
+}
+
+func TestGuidanceNeedsSourceCitations(t *testing.T) {
+	for _, status := range []string{"agent_reviewed", "not_applicable", "concern"} {
+		for _, evidence := range [][]GuidanceEvidence{
+			nil, {{Path: "main.go", Quote: "redact(secret)"}},
+			{{Line: 1, Quote: "redact(secret)"}}, {{Path: "main.go", Line: 1}},
+		} {
+			bindings := Bindings{Code: "current", Rules: "approved"}
+			report := Plan(&File{Guidance: []Guidance{{ID: "R1", Text: "Never log credentials"}}}, Inventory{}, bindings)
+			report.Guidance[0].Status = status
+			report.Guidance[0].Evidence = evidence
+			report.Finish(bindings)
+			if report.Status != "BLOCKED" || report.GuidanceStatus != "not_assessed" {
+				t.Fatal("uncited assessment became a current conclusion", report)
+			}
 		}
 	}
 }
