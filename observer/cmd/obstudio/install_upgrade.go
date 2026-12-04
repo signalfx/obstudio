@@ -19,6 +19,36 @@ type stagedSkillsInstall struct {
 	mode        fs.FileMode
 }
 
+func pruneRetiredSkillSymlinks(skillsRoot, obstudioDir string, current fs.FS) error {
+	entries, err := os.ReadDir(skillsRoot)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		link := filepath.Join(skillsRoot, entry.Name())
+		destination, err := os.Readlink(link)
+		if err != nil {
+			return err
+		}
+		// The installer creates same-name relative links; preserve other forms.
+		if destination != filepath.Join(filepath.Base(obstudioDir), entry.Name()) {
+			continue
+		}
+		if _, err := fs.Stat(current, entry.Name()+"/SKILL.md"); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := os.Remove(link); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func stageSkillsInstall(destination string) (*stagedSkillsInstall, error) {
 	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
 		return nil, err

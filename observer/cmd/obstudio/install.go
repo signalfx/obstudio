@@ -446,6 +446,7 @@ func runInstallBundle(target, sharedURL string, skillsOnly bool) error {
 	home := userHome()
 	destDir := filepath.Join(home, sharedObserverStateDirName, "bin")
 	var staged *stagedSkillsInstall
+	var skillsFS fs.FS
 
 	if t.skillsDir != nil {
 		destDir = t.skillsDir(home)
@@ -458,7 +459,7 @@ func runInstallBundle(target, sharedURL string, skillsOnly bool) error {
 		defer staged.close()
 		destDir = staged.path
 
-		skillsFS, err := fs.Sub(embeddedSkills, "_skills")
+		skillsFS, err = fs.Sub(embeddedSkills, "_skills")
 		if err != nil {
 			return fmt.Errorf("failed to read embedded skills: %w", err)
 		}
@@ -507,8 +508,11 @@ func runInstallBundle(target, sharedURL string, skillsOnly bool) error {
 		if backup != "" {
 			fmt.Printf("  Previous skills and binary preserved at %s\n", backup)
 		}
-		if err := createSkillSymlinks(filepath.Dir(destDir), destDir); err != nil {
+		if err := createSkillSymlinksFrom(filepath.Dir(destDir), destDir, skillsFS, os.Symlink); err != nil {
 			return fmt.Errorf("create skill discovery links (installed bundle preserved at %s): %w", destDir, err)
+		}
+		if err := pruneRetiredSkillSymlinks(filepath.Dir(destDir), destDir, skillsFS); err != nil {
+			return fmt.Errorf("retire skill discovery links (installed bundle preserved at %s): %w", destDir, err)
 		}
 		fmt.Println("  Skill symlinks created for agent discovery.")
 	}
@@ -1860,6 +1864,15 @@ func createSkillSymlinksWith(
 	obstudioDir string,
 	symlink func(string, string) error,
 ) error {
+	return createSkillSymlinksFrom(skillsRoot, obstudioDir, os.DirFS(obstudioDir), symlink)
+}
+
+func createSkillSymlinksFrom(
+	skillsRoot,
+	obstudioDir string,
+	source fs.FS,
+	symlink func(string, string) error,
+) error {
 	type symlinkPlan struct {
 		name               string
 		link               string
@@ -1871,7 +1884,7 @@ func createSkillSymlinksWith(
 	}
 
 	obstudioName := filepath.Base(obstudioDir)
-	entries, err := os.ReadDir(obstudioDir)
+	entries, err := fs.ReadDir(source, ".")
 	if err != nil {
 		return fmt.Errorf("read obstudio dir: %w", err)
 	}
@@ -1884,7 +1897,7 @@ func createSkillSymlinksWith(
 			continue
 		}
 		name := e.Name()
-		if _, statErr := os.Stat(filepath.Join(obstudioDir, name, "SKILL.md")); statErr != nil {
+		if _, statErr := fs.Stat(source, name+"/SKILL.md"); statErr != nil {
 			continue
 		}
 		link := filepath.Join(skillsRoot, name)

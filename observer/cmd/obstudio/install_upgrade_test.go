@@ -6,10 +6,75 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
+
+func TestSkillsUpgradeRetiresManagedDiscoveryWithoutRemovingUserWork(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink tests require elevated privileges on Windows")
+	}
+	for _, target := range []string{"codex", "claude-code"} {
+		t.Run(target, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			bundle := targets[target].skillsDir(home)
+			root := filepath.Dir(bundle)
+			retired := []string{"splunk-sync", "splunk-dashboard-sync"}
+			for _, name := range append(retired, "unlinked-custom") {
+				if err := os.MkdirAll(filepath.Join(bundle, name), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(bundle, name, "SKILL.md"), []byte("preserve "+name), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range retired {
+				if err := os.Symlink(filepath.Join("obstudio", name), filepath.Join(root, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			userSkill := t.TempDir()
+			if err := os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("user skill"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			links := map[string]string{"user-skill": userSkill, "user-alias": filepath.Join("obstudio", "splunk-sync")}
+			for name, destination := range links {
+				if err := os.Symlink(destination, filepath.Join(root, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(root, "user-notes"), []byte("keep notes"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := runInstallBundle(target, "", true); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range append(retired, "unlinked-custom") {
+				if _, err := os.Lstat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("non-bundled skill has active managed discovery", name, err)
+				}
+				if data, err := os.ReadFile(filepath.Join(bundle, name, "SKILL.md")); err != nil || string(data) != "preserve "+name {
+					t.Fatal("upgrade removed or changed preserved skill", name, err)
+				}
+			}
+			for name, destination := range links {
+				if actual, err := os.Readlink(filepath.Join(root, name)); err != nil || actual != destination {
+					t.Fatal("upgrade changed user link", name, actual, err)
+				}
+			}
+			if data, _ := os.ReadFile(filepath.Join(root, "user-notes")); string(data) != "keep notes" {
+				t.Fatal("upgrade changed user file")
+			}
+			if _, err := os.Stat(filepath.Join(root, "otel-audit", "SKILL.md")); err != nil {
+				t.Fatal("current bundled skill is not discoverable", err)
+			}
+		})
+	}
+}
 
 func TestSkillsOnlyInstallPreservesSettingsAndContinuesAfterUnsupportedTarget(t *testing.T) {
 	home := t.TempDir()
