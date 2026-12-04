@@ -1,0 +1,43 @@
+apiVersion: obstudio.rules/v1alpha3
+scope: organization
+rules:
+  - id: RESOURCE-IDENTITY
+    description: Every application identifies its telemetry.
+    appliesTo: all_applications
+    cases: [success]
+    check:
+      type: resource.attributes
+      signals: [traces, metrics, logs]
+      attributes:
+        service.name: {type: string, nonEmpty: true, notPrefix: unknown_service}
+        deployment.environment.name: {type: string, nonEmpty: true}
+
+  - id: HTTP-SPAN
+    description: Every HTTP route emits a server span.
+    appliesTo: all_http_routes
+    cases: [success]
+    check:
+      type: span.required
+      select: {role: entry}
+      kind: SERVER
+
+  - id: HTTP-DURATION
+    description: Every HTTP route records request duration in seconds.
+    appliesTo: all_http_routes
+    cases: [success]
+    check:
+      type: metric.required
+      name: http.server.request.duration
+      dataType: histogram
+      unit: s
+      temporality: cumulative
+
+  - id: HTTP-ERROR-LOG
+    description: Every HTTP route logs a controlled server failure.
+    appliesTo: all_http_routes
+    cases: [server_error]
+    check:
+      type: log.required
+      eventName: request.failed
+      severity: {min: 17, max: 20}
+      traceContext: entry_span
