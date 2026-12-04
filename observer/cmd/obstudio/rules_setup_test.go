@@ -227,6 +227,9 @@ func TestRulesSetupCancellationAndStartupFailure(t *testing.T) {
 }
 
 func TestRulesResolveSetupFlagsPreserveNoninteractivePaths(t *testing.T) {
+	for _, key := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "JENKINS_URL", "BUILD_BUILDID"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("CI", "true")
 	if _, err := runRulesCommand(t, "rules", "resolve", "--setup", "--project", t.TempDir()); err == nil || !strings.Contains(err.Error(), "interactive") {
 		t.Fatal(err)
@@ -245,5 +248,25 @@ func TestRulesResolveSetupFlagsPreserveNoninteractivePaths(t *testing.T) {
 	}
 	if doc, err := runRulesCommand(t, "rules", "resolve", "--setup", "--project", t.TempDir()); err != nil || doc["exists"] != false {
 		t.Fatal(doc, err)
+	}
+}
+
+func TestRulesResolveSetupRejectsEachCIEnvironment(t *testing.T) {
+	keys := []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "JENKINS_URL", "BUILD_BUILDID"}
+	for _, key := range keys {
+		t.Setenv(key, "")
+	}
+	project := t.TempDir()
+	saveRulesSetupFixture(t, project)
+	for _, key := range keys {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "true")
+			if _, err := runRulesCommand(t, "rules", "resolve", "--required", "--setup", "--project", project); err == nil || !strings.Contains(err.Error(), "interactive") {
+				t.Fatal("accepted interactive setup in CI", err)
+			}
+			if doc, err := runRulesCommand(t, "rules", "resolve", "--required", "--project", project); err != nil || doc["exists"] != true {
+				t.Fatal("CI could not resolve configured rules", doc, err)
+			}
+		})
 	}
 }
