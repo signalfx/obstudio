@@ -205,8 +205,8 @@ def main() -> int:
         plugin_data = resolve_plugin_data()
         plugin_version = read_plugin_version(plugin_root)
         state_path = plugin_data / BOOTSTRAP_STATE_FILE
-        codex_config_path = Path.home() / ".codex" / "config.toml"
-        codex_skills_path = Path.home() / ".codex" / "skills" / "obstudio"
+        codex_config_path = codex_home_directory() / "config.toml"
+        codex_skills_path = codex_home_directory() / "skills" / "obstudio"
         plugin_mcp_path = plugin_root / ".mcp.json"
 
         with bootstrap_lock(plugin_data / BOOTSTRAP_LOCK_FILE):
@@ -475,6 +475,12 @@ def plugin_data_directory_name() -> str:
     return "obstudio"
 
 
+def codex_home_directory() -> Path:
+    """The Codex home: CODEX_HOME when set, else ~/.codex. Config, skills and plugin data all live under it."""
+    codex_home = os.environ.get("CODEX_HOME", "").strip()
+    return Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
+
+
 def resolve_plugin_data() -> Path:
     env_names = ("CLAUDE_PLUGIN_DATA", "PLUGIN_DATA") if plugin_host() == "claude" else ("PLUGIN_DATA", "CLAUDE_PLUGIN_DATA")
     for env_name in env_names:
@@ -489,8 +495,7 @@ def resolve_plugin_data() -> Path:
     else:
         # Codex gives PLUGIN_DATA to plugin hooks only, and the Codex bundle
         # registers none, so a skill-run script falls back to CODEX_HOME.
-        codex_home = os.environ.get("CODEX_HOME", "").strip()
-        data_root = Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
+        data_root = codex_home_directory()
     data = (data_root / "plugins" / "data" / plugin_data_directory_name()).resolve()
     data.mkdir(parents=True, exist_ok=True)
     return data

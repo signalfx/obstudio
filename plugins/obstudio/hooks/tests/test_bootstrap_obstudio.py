@@ -214,6 +214,40 @@ class ClaudeBootstrapTest(unittest.TestCase):
                     # A real marketplace install already has state under <plugin>-<marketplace>.
                     self.assertEqual(data, (home / host / "plugins" / "data" / f"obstudio-{marketplace}").resolve())
 
+    def test_codex_home_directory_follows_codex_home_and_falls_back_to_the_user_home(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            custom = Path(tempdir) / "custom-codex"
+            with mock.patch.dict(os.environ, {"CODEX_HOME": str(custom)}, clear=True):
+                self.assertEqual(BOOTSTRAP.codex_home_directory(), custom)
+            with (
+                mock.patch.dict(os.environ, {"CODEX_HOME": "  "}, clear=True),
+                mock.patch.object(Path, "home", return_value=Path(tempdir) / "home"),
+            ):
+                self.assertEqual(BOOTSTRAP.codex_home_directory(), Path(tempdir) / "home" / ".codex")
+
+    def test_main_reads_the_codex_config_from_codex_home_not_the_user_home(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            custom = Path(tempdir) / "custom-codex"
+            root = Path(tempdir) / "plugin"
+            seen = {}
+
+            def fake_locked(plugin_data, plugin_version, state_path, codex_config_path, codex_skills_path, plugin_mcp_path):
+                seen["config"] = codex_config_path
+                seen["skills"] = codex_skills_path
+                return 0
+
+            with (
+                mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "codex", "CODEX_HOME": str(custom)}, clear=True),
+                mock.patch.object(Path, "home", return_value=Path(tempdir) / "home"),
+                mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=root),
+                mock.patch.object(BOOTSTRAP, "read_plugin_version", return_value="0.0.0"),
+                mock.patch.object(BOOTSTRAP, "bootstrap_locked", side_effect=fake_locked),
+            ):
+                BOOTSTRAP.main()
+
+            self.assertEqual(seen["config"], custom / "config.toml")
+            self.assertEqual(seen["skills"], custom / "skills" / "obstudio")
+
     def test_data_directory_name_defaults_for_a_checkout_or_an_unknown_root(self):
         with tempfile.TemporaryDirectory() as tempdir:
             with mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=Path(tempdir) / "checkout" / "plugins" / "obstudio"):
