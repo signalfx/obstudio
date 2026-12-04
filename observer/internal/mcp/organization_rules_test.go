@@ -97,13 +97,17 @@ func TestOrganizationRulesStdioConversionKeepsUnfinishedDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	var converted struct {
-		Draft organizationrules.Conversion `json:"draft"`
+		Draft       organizationrules.Conversion `json:"draft"`
+		Instruction string                       `json:"instruction"`
 	}
 	if response.Result.IsError || len(response.Result.Content) != 1 {
 		t.Fatal(output.String())
 	}
 	if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &converted); err != nil || converted.Draft.Coverage.Completeness != "partial" {
 		t.Fatal(output.String(), err)
+	}
+	if !strings.Contains(converted.Instruction, "Check the returned requirements and issues") {
+		t.Fatal("incomplete conversion did not give a recovery action", converted.Instruction)
 	}
 	if result := w.Conversion(); result == nil || result.Requirements[0].Outcome != "not_processed" {
 		t.Fatal("lost unfinished draft")

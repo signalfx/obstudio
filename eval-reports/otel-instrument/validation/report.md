@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-instrument |
-| Run ID | 20261203T171239646358Z |
+| Run ID | 20261204T094920431036Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -20,6 +20,12 @@ This report validates eval JSON, eval directory availability, and skill source a
 | go/chi-basic/qual/benchmark-instrument | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/benchmark-instrument.json | 0 | 3 | 0 |
 | go/chi-basic/qual/instrument | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/instrument.json | 0 | 8 | 0 |
 | go/chi-basic/qual/instrument-decision-gated | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/instrument-decision-gated.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-instrument-connection-setup | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-instrument-connection-setup.json | 0 | 6 | 0 |
+| go/chi-basic/qual/otel-instrument-organization-rules | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-organization-rules.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-instrument-organization-selection | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-organization-selection.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-instrument-report-status | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-report-status.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-instrument-source-gaps | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-instrument-source-gaps.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-instrument-source-modes | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-source-modes.json | 0 | 5 | 0 |
 | go/chi-basic/runtime/instrument | go/chi-basic | 1 | evals/go/chi-basic/eval/runtime/instrument.json | 0 | 0 | 1 |
 | go/chi-partial/qual/instrument | go/chi-partial | 2 | evals/go/chi-partial/eval/qual/instrument.json | 0 | 6 | 0 |
 | go/chi-partial/runtime/instrument | go/chi-partial | 1 | evals/go/chi-partial/eval/runtime/instrument.json | 0 | 0 | 1 |

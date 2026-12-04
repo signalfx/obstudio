@@ -94,7 +94,7 @@ checks while keeping its existing reader and conversion workflow.
 [Pydantic AI](https://pydantic.dev/docs/ai/core-concepts/output/) uses output
 validation feedback within a retry budget. Studio applies that pattern with its
 existing native validator rather than adding another agent framework.
-[Goldmark](https://github.com/yuin/goldmark/tree/v1.8.7) supplies the maintained
+[Goldmark](https://github.com/yuin/goldmark) supplies the maintained
 CommonMark and table parser in the native converter. These references explain
 the choices; they are not required downloads for running this skill.
 

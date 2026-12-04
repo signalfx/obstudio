@@ -1,0 +1,12 @@
+# Local organization-rules regression profile. Runtime proof is a separate check.
+[run]
+mode = "with_skill"
+[rubric]
+enabled = true
+[runtime]
+enabled = false
+[models]
+agent = "gpt-6.2-sol"
+judge = "gpt-6.2-sol"
+[agent]
+extra_args = ["--config", 'model_reasoning_effort="medium"']

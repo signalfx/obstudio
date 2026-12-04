@@ -284,7 +284,8 @@ export async function observerFetch(path: string, init?: RequestInit): Promise<R
   if (init?.body !== undefined && typeof init.body !== "string") {
     throw new Error("Splunk Observability Studio host transport accepts only string request bodies.");
   }
-  const bodyLimit = path.split("?")[0] === "/api/organization/rules/convert" ? 2 * 1024 * 1024 : 1024 * 1024;
+  const bodyLimit = ["/api/organization/rules/convert", "/api/organization/rules/jobs"].includes(path.split("?")[0])
+    ? 2 * 1024 * 1024 : 1024 * 1024;
   if (typeof init?.body === "string" && new TextEncoder().encode(init.body).length > bodyLimit) {
     throw new Error("This request is too large for the editor. Use a smaller file or draft.");
   }

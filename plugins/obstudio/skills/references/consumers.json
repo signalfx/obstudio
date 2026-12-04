@@ -44,17 +44,20 @@
   "scripts/observe_report.py": [
     "otel-audit",
     "otel-instrument",
-    "otel-verify"
+    "otel-verify",
+    "splunk-configure"
   ],
   "scripts/observe_report_core.py": [
     "otel-audit",
     "otel-instrument",
-    "otel-verify"
+    "otel-verify",
+    "splunk-configure"
   ],
   "scripts/observe_report_html.py": [
     "otel-audit",
     "otel-instrument",
-    "otel-verify"
+    "otel-verify",
+    "splunk-configure"
   ],
   "signalflow-patterns.md": [
     "splunk-configure",

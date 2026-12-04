@@ -97,14 +97,15 @@ describe("Splunk Observability Studio host transport", () => {
     respond(posted.at(-1), true, null);
     expect(await writing).toBe(false);
   });
-  it("accepts the document upload envelope but rejects oversized requests before waiting on the editor", async () => {
+  it.each(["/api/organization/rules/convert", "/api/organization/rules/jobs"])("accepts the document upload envelope but rejects oversized requests before waiting on the editor (%s)", async (path) => {
     const { posted } = installHost();
-    const body = JSON.stringify({source:{content:"x".repeat(1024 * 1024)}});
-    const pending = observerFetch("/api/organization/rules/convert", {method:"POST",body});
+    const input = {source:{content:"x".repeat(1024 * 1024)}};
+    const body = JSON.stringify(path.endsWith("/jobs") ? { action: "convert", input } : input);
+    const pending = observerFetch(path, {method:"POST",body});
     expect(posted.at(-1)?.request?.body).toBe(body);
     respond(posted.at(-1),true,{status:200,statusText:"OK",body:"{}"});
     expect((await pending).status).toBe(200);
-    await expect(observerFetch("/api/organization/rules/convert", {method:"POST",body:"x".repeat(2 * 1024 * 1024 + 1)})).rejects.toThrow("too large");
+    await expect(observerFetch(path, {method:"POST",body:"x".repeat(2 * 1024 * 1024 + 1)})).rejects.toThrow("too large");
     const health = observerFetch("/api/health");
     respond(posted.at(-1),true,{status:200,statusText:"OK",body:"{}"});
     expect((await health).status).toBe(200);

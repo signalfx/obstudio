@@ -77,9 +77,16 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 			if instrumentationOutput == "" {
 				instrumentationOutput = filepath.Join(project, ".observe/otel-instrumentation.json")
 			}
-			for _, input := range []string{rulesPath, auditPath, inputPath, configPath} {
-				if sameCommandPath(input, output) {
-					return errors.New("verification output must differ from every input")
+			if sameCommandPath(output, instrumentationOutput) {
+				return errors.New("report outputs must differ from each other")
+			}
+			inputPaths := []string{rulesPath, auditPath, inputPath, configPath}
+			if source := readRulesSource(rulesPath); source != nil && source.Mode == "local" && source.Path != "" {
+				inputPaths = append(inputPaths, source.Path)
+			}
+			for _, input := range inputPaths {
+				if sameCommandPath(input, output) || sameCommandPath(input, instrumentationOutput) {
+					return errors.New("report outputs must differ from every input")
 				}
 			}
 			file, inventory, existing, bindings, err := loadOrganizationInputs(cmd.Context(), project, rulesPath, auditPath, inputPath, configPath)

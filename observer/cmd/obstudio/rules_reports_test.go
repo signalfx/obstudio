@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -274,5 +276,59 @@ func TestOrganizationAuditRendersEmbeddedHelperOutsideCheckout(t *testing.T) {
 	saved, err := os.ReadFile(path)
 	if err != nil || string(saved) != string(fixture) {
 		t.Fatal("rendering changed the source audit", err)
+	}
+}
+
+func TestOrganizationVerificationRejectsOutputInputCollisions(t *testing.T) {
+	for _, outputFlag := range []string{"--output", "--instrumentation-output"} {
+		for _, destination := range []string{"rules.yaml", "audit.json", "inputs.json", "configuration.json", "other-output"} {
+			t.Run(outputFlag+"/"+destination, func(t *testing.T) {
+				project := ciCandidate(t)
+				directory := t.TempDir()
+				rules, err := os.ReadFile(commandRulesFixture(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				code, _, err := organizationrules.CodeIdentity(context.Background(), project)
+				if err != nil {
+					t.Fatal(err)
+				}
+				audit, _ := json.Marshal(map[string]any{"inventory": organizationrules.Inventory{Complete: false, CodeHash: code}})
+				inputs := map[string][]byte{"rules.yaml": rules, "audit.json": audit, "inputs.json": []byte(`{"applications":{},"requests":[]}`), "configuration.json": []byte(`{"sampling":"always_on","timeoutSeconds":1,"isolation":"process"}`)}
+				for name, data := range inputs {
+					if err := os.WriteFile(filepath.Join(directory, name), data, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				verification := filepath.Join(directory, "verify.json")
+				instrumentation := filepath.Join(directory, "instrumentation.json")
+				target := filepath.Join(directory, destination)
+				if destination == "other-output" {
+					if outputFlag == "--output" {
+						target = instrumentation
+					} else {
+						target = verification
+					}
+				}
+				if outputFlag == "--output" {
+					verification = target
+				} else {
+					instrumentation = target
+				}
+				cmd := newRulesExecutionCommands()[0]
+				cmd.SetOut(io.Discard)
+				cmd.SetErr(io.Discard)
+				cmd.SetArgs([]string{"--project", project, "--rules", filepath.Join(directory, "rules.yaml"), "--audit", filepath.Join(directory, "audit.json"), "--test-inputs", filepath.Join(directory, "inputs.json"), "--configuration", filepath.Join(directory, "configuration.json"), "--output", verification, "--instrumentation-output", instrumentation})
+				if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "outputs must differ") {
+					t.Fatalf("did not reject colliding report path: %v", err)
+				}
+				for name, expected := range inputs {
+					actual, err := os.ReadFile(filepath.Join(directory, name))
+					if err != nil || !bytes.Equal(actual, expected) {
+						t.Fatalf("input %s was changed: %v", name, err)
+					}
+				}
+			})
+		}
 	}
 }

@@ -296,7 +296,11 @@ func (d *Dispatcher) handleToolsCall(ctx context.Context, req jsonRPCRequest) js
 			result = errorResult(err.Error())
 		} else {
 			d.rulesWorkspace.SetConversion(conversion)
-			result = jsonToolResult(map[string]any{"draft": conversion, "reviewPath": "/?tab=rules", "instruction": "Open Rules, choose Open agent conversion draft, and review before saving. Active rules are unchanged."})
+			instruction := "Open Organization standards and choose Review draft to review the generated rules before saving. Active rules are unchanged."
+			if strings.TrimSpace(conversion.YAML) == "" {
+				instruction = "Conversion did not produce rules. Check the returned requirements and issues, then retry with the missing information. Active rules are unchanged."
+			}
+			result = jsonToolResult(map[string]any{"draft": conversion, "reviewPath": "/?tab=rules", "instruction": instruction})
 		}
 	case "observer_organization_rules":
 		base := d.store.Endpoints().REST
