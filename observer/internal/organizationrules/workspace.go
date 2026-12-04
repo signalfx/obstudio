@@ -1,6 +1,8 @@
 package organizationrules
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,10 +19,15 @@ import (
 // Workspace fixes the rules location once at Studio startup. Callers cannot
 // select another application's policy through a request parameter.
 type Workspace struct {
-	Root       string
-	rootErr    error
-	mu         sync.Mutex
-	conversion *Conversion
+	RepositoryConnections   *ConnectionStore
+	DocumentConnections     *DocumentConnectionStore
+	RemoteDocumentConverter func(context.Context, string, SourceDocument) (Conversion, error)
+	Root                    string
+	rootErr                 error
+	instanceID              string
+	mu                      sync.Mutex
+	staging                 bool
+	conversion              *Conversion
 }
 
 func (w *Workspace) SetConversion(result Conversion) {
@@ -39,13 +46,18 @@ func (w *Workspace) Conversion() *Conversion {
 }
 
 type Document struct {
-	Conversion  *Conversion  `json:"conversion,omitempty"`
-	YAML        string       `json:"yaml"`
-	Path        string       `json:"path,omitempty"`
-	Hash        string       `json:"hash"`
-	File        *File        `json:"file,omitempty"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
-	Exists      bool         `json:"exists"`
+	Conversion   *Conversion   `json:"conversion,omitempty"`
+	Setup        *Setup        `json:"setup,omitempty"`
+	LocalHash    *string       `json:"localHash,omitempty"`
+	SourceConfig *SourceConfig `json:"sourceConfig,omitempty"`
+	RulesSource  *RulesSource  `json:"rulesSource,omitempty"`
+	SourceError  string        `json:"sourceError,omitempty"`
+	YAML         string        `json:"yaml"`
+	Path         string        `json:"path,omitempty"`
+	Hash         string        `json:"hash"`
+	File         *File         `json:"file,omitempty"`
+	Diagnostics  []Diagnostic  `json:"diagnostics"`
+	Exists       bool          `json:"exists"`
 }
 
 type Diagnostic struct {
@@ -56,7 +68,7 @@ type Diagnostic struct {
 
 func NewWorkspace(root string) *Workspace {
 	absolute, err := filepath.Abs(root)
-	return &Workspace{Root: absolute, rootErr: err}
+	return &Workspace{Root: absolute, rootErr: err, instanceID: rand.Text()}
 }
 
 func (w *Workspace) Directory() (string, error) {

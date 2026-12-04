@@ -861,15 +861,7 @@ func codexConversionArgs(home, directory string) ([]string, error) {
 }
 
 func conversionEnvironment(environment []string) []string {
-	result := make([]string, 0, len(environment))
-	for _, entry := range environment {
-		key, _, _ := strings.Cut(entry, "=")
-		if rulesCredentialName(key) || strings.EqualFold(key, "OBSTUDIO_CONFLUENCE_TOKEN") || strings.EqualFold(key, "ATLASSIAN_CLIENT_SECRET") {
-			continue
-		}
-		result = append(result, entry)
-	}
-	return result
+	return rulesChildEnvironment("", environment)
 }
 
 type Conversion struct {
