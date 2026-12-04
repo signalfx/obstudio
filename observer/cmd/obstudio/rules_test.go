@@ -492,3 +492,41 @@ func TestDirectInstallSelectsExplicitRulesAndZIPPreservesThem(t *testing.T) {
 		})
 	}
 }
+
+func TestRulesConvertPartialPrintsJSONAndFailsWithoutChangingRules(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	source := filepath.Join(root, "document.txt")
+	if err := os.WriteFile(source, []byte("Use reviewed telemetry"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	command := newRulesConvertCmd()
+	command.SetOut(&output)
+	command.SetErr(io.Discard)
+	command.SilenceUsage = true
+	command.SilenceErrors = true
+	command.SetArgs([]string{source, "--agent", "codex", "--timeout", "1s"})
+	if err := command.Execute(); err == nil {
+		t.Fatal("partial conversion exited successfully")
+	}
+	var result organizationrules.Conversion
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err, output.String())
+	}
+	if result.Coverage.Completeness != "partial" || len(result.Requirements) != 1 {
+		t.Fatal(result)
+	}
+	if _, err := os.Stat(filepath.Join(root, organizationrules.ProjectPath)); !os.IsNotExist(err) {
+		t.Fatal("conversion wrote active rules")
+	}
+	for _, budget := range []string{"-1s"} {
+		cmd := newRulesConvertCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{source, "--agent", "codex", "--timeout", budget})
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "timeout must") {
+			t.Fatal("accepted invalid budget", budget, err)
+		}
+	}
+}

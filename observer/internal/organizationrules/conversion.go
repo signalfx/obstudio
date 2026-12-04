@@ -9,10 +9,12 @@ import (
 	"github.com/BurntSushi/toml"
 	"golang.org/x/net/html"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +63,11 @@ func documentContentIssues(source SourceDocument) ([]ConversionIssue, error) {
 		return issues, errors.New("document must be UTF-8 and at most 1 MiB")
 	}
 	if strings.EqualFold(source.Format, "html") {
+		for _, issue := range confluenceContentIssues(source.Content, "html") {
+			if !slices.Contains(issues, issue) {
+				issues = append(issues, issue)
+			}
+		}
 		content, err := confluenceStorageHTML(source.Content)
 		if err != nil {
 			return issues, err
@@ -665,6 +672,9 @@ func AgentDraftModel(ctx context.Context, agent, prompt string) ([]byte, error) 
 			}
 		}
 		schema := claudeDraftOutputSchema
+		if units, ok := ctx.Value(conversionBatchOutputKey{}).([]SourceUnit); ok {
+			schema = conversionBatchOutputSchema(units)
+		}
 
 		if intent, _ := ctx.Value(conversionIntentOutputKey{}).(bool); intent {
 			schema = claudeIntentOutputSchema
@@ -860,4 +870,94 @@ func conversionEnvironment(environment []string) []string {
 		result = append(result, entry)
 	}
 	return result
+}
+
+type Conversion struct {
+	Intent       *DocumentIntent      `json:"intent,omitempty"`
+	Status       string               `json:"status"`
+	Original     string               `json:"original"`
+	YAML         string               `json:"yaml"`
+	Issues       []ConversionIssue    `json:"issues"`
+	Diagnostics  []Diagnostic         `json:"diagnostics"`
+	Units        []SourceUnit         `json:"units"`
+	Requirements []RequirementOutcome `json:"requirements"`
+	Coverage     ConversionCoverage   `json:"coverage"`
+	Attempts     []ConversionAttempt  `json:"attempts"`
+}
+
+type DocumentReader func(context.Context, string) (SourceDocument, error)
+
+func CommandDocumentReader(executable string) DocumentReader {
+	return func(ctx context.Context, link string) (SourceDocument, error) {
+		ctx, cancel := context.WithTimeout(ctx, ConversionTimeout)
+		defer cancel()
+		var source SourceDocument
+		u, err := url.Parse(link)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return source, errors.New("document links must be HTTPS URLs without embedded credentials")
+		}
+		if executable == "" {
+			return source, errors.New("document access is not configured; configure OBSTUDIO_DOCUMENT_READER or upload/paste the document")
+		}
+		encoded, _ := json.Marshal(map[string]string{"url": link})
+		cmd := exec.CommandContext(ctx, executable)
+		cmd.Stdin = bytes.NewReader(encoded)
+		out := &boundedOutput{limit: MaxDocumentBytes * 2}
+		cmd.Stdout = out
+		cmd.Stderr = io.Discard
+		boundConversionProcess(cmd)
+		if err := cmd.Run(); err != nil {
+			return source, errors.New("configured document reader could not read the page; check its access")
+		}
+		if err := json.Unmarshal(out.Bytes(), &source); err != nil {
+			return source, errors.New("document reader returned an invalid source document")
+		}
+		return source, nil
+	}
+}
+
+func Convert(ctx context.Context, agent string, source SourceDocument, model DraftModel) (Conversion, error) {
+	reportConversionProgress(ctx, "reading", 0, 0)
+	result := Conversion{Status: "needs_review", Issues: append([]ConversionIssue{}, source.Issues...), Diagnostics: []Diagnostic{}, Units: []SourceUnit{}, Requirements: []RequirementOutcome{}, Attempts: []ConversionAttempt{}, Coverage: ConversionCoverage{Completeness: "partial", ByOutcome: map[string]int{}}}
+	issues, err := documentContentIssues(source)
+	result.Issues = issues
+	if err != nil {
+		return result, err
+	}
+	original, err := sourceText(source)
+	if err != nil {
+		return result, err
+	}
+	result.Original = original
+	if strings.TrimSpace(original) == "" {
+		result.Issues = append(result.Issues, ConversionIssue{Kind: "unreadable", Source: source.Name, Reason: "document contains no readable text"})
+		return result, nil
+	}
+	if model == nil {
+		if agent != "codex" && agent != "claude-code" {
+			return result, errors.New("select codex or claude-code; a configured coding-agent LLM is required")
+		}
+		model = AgentDraftModel
+	}
+	reportConversionProgress(ctx, "classifying", 0, 0)
+	intent, attempts, err := classifyConversionIntent(ctx, agent, original, model)
+	result.Attempts = attempts
+	if err != nil {
+		result.Units = conversionUnits(original)
+		result.Coverage.Units = len(result.Units)
+		result.Coverage.ByOutcome["not_processed"] = len(result.Units)
+		for _, unit := range result.Units {
+			result.Requirements = append(result.Requirements, RequirementOutcome{Unit: unit.ID, Outcome: "not_processed", Reason: "Document purpose could not be assessed; review the source and retry", Rules: []string{}, Uncovered: []string{unit.Text}, Missing: []string{}})
+		}
+		result.Issues = append(result.Issues, ConversionIssue{Kind: "unreadable", Source: "document", Reason: "Document purpose could not be assessed; the conversion remains unfinished"})
+		return result, nil
+	}
+	result.Intent = &intent
+	if intent.Kind == "uncertain" {
+		result.Issues = append(result.Issues, ConversionIssue{Kind: "ambiguous", Source: "document", Reason: intent.Reason})
+	}
+	if intent.Kind == "reference" || intent.Kind == "design" || intent.Kind == "unrelated" {
+		return noRequirementConversion(result), nil
+	}
+	return convertBatches(ctx, agent, result, model), nil
 }

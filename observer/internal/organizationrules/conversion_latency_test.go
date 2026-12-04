@@ -1,6 +1,7 @@
 package organizationrules
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -91,5 +92,78 @@ func BenchmarkConversionFragmentedDocuments(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestConversionCompactInformationalGroupsPreservePerUnitAccounting(t *testing.T) {
+	units := conversionUnits("Redact request logs.\n\nReference heading\n\nAn illustrative example")
+	draft := conversionDraft{
+		Rules:         []json.RawMessage{},
+		Guidance:      []Guidance{{ID: "G-PRIVACY", Review: "agent"}},
+		Outcomes:      []RequirementOutcome{{Unit: units[0].ID, Outcome: "guidance", Guidance: []string{"G-PRIVACY"}, Reason: "Technical code check"}},
+		Informational: []informationalGroup{{Units: []string{units[1].ID, units[2].ID}, Reason: "Reference context and an illustrative example impose no policy"}},
+	}
+	result, err := decodeConversionDraft([]byte(mustJSON(draft)), units, nil)
+	if err != nil || len(result.Outcomes) != 3 || result.Outcomes[1].Outcome != "informational" || result.Outcomes[2].Unit != units[2].ID || result.Outcomes[1].Reason != draft.Informational[0].Reason {
+		t.Fatal(result, err)
+	}
+	for name, ids := range map[string][]string{
+		"duplicate":        {units[1].ID, units[1].ID},
+		"existing outcome": {units[0].ID, units[2].ID},
+		"missing":          {units[1].ID},
+		"context only":     {units[1].ID, "u-context"},
+		"empty group":      {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := draft
+			bad.Informational = []informationalGroup{{Units: ids, Reason: "Context"}}
+			if _, err := decodeConversionDraft([]byte(mustJSON(bad)), units, []SourceUnit{{ID: "u-context", Text: "Read-only context"}}); err == nil {
+				t.Fatal("compact accounting hid a missing or duplicated unit")
+			}
+		})
+	}
+	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+		return json.Marshal(draft)
+	}
+	conversion, err := convertBatchForTest(context.Background(), "codex", SourceDocument{Content: "Redact request logs.\n\nReference heading\n\nAn illustrative example"}, model)
+	if err != nil || conversion.Coverage.Accounted != 3 || conversion.Coverage.ByOutcome["guidance"] != 1 || conversion.Coverage.ByOutcome["informational"] != 2 || conversion.Coverage.Completeness != "accounted" || conversion.Attempts[0].InputBytes == 0 || conversion.Attempts[0].OutputBytes == 0 {
+		t.Fatal(conversion, err)
+	}
+}
+
+func TestConversionRetryExplainsValidationWithoutEchoingRejectedContent(t *testing.T) {
+	source := "Never export credentials in application logs."
+	unit := conversionUnits(source)[0]
+	for _, test := range []struct {
+		name, feedback string
+		first          func() ([]byte, error)
+	}{
+		{"missing input", "needs_input requires a nonempty missing list", func() ([]byte, error) {
+			items := []conversionUnitDraft{{Unit: unit.ID, Outcome: "needs_input", Reason: "rejected-output-canary"}}
+			return json.Marshal(conversionDraft{Units: &items})
+		}},
+		{"reason bound", "Give a reason of 1–512 bytes", func() ([]byte, error) {
+			items := []conversionUnitDraft{{Unit: unit.ID, Outcome: "guidance", Reason: strings.Repeat("rejected-output-canary", 30)}}
+			return json.Marshal(conversionDraft{Units: &items})
+		}},
+		{"json framing", "Return exactly one JSON object", func() ([]byte, error) { return []byte("rejected-output-canary\n{}"), nil }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			result, err := convertBatchForTest(context.Background(), "codex", SourceDocument{Content: source}, func(_ context.Context, _, prompt string) ([]byte, error) {
+				calls++
+				if calls == 1 {
+					return test.first()
+				}
+				if !strings.Contains(prompt, test.feedback) || !strings.Contains(prompt, unit.ID) || strings.Contains(prompt, "rejected-output-canary") {
+					t.Fatal("missing controlled feedback or echoed rejected model content")
+				}
+				items := []conversionUnitDraft{{Unit: unit.ID, Outcome: "guidance", Reason: "Keep the complete privacy requirement"}}
+				return json.Marshal(conversionDraft{Units: &items})
+			})
+			if err != nil || calls != 2 || result.Coverage.Accounted != 1 || result.Attempts[1].Try != 2 || result.Attempts[1].Status != "completed" {
+				t.Fatal(result, err, calls)
+			}
+		})
 	}
 }

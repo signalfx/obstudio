@@ -399,3 +399,26 @@ func TestGuidanceCitationsRequireMeaningfulSourceSpans(t *testing.T) {
 		t.Fatal("trivial citation completed the public review", result)
 	}
 }
+
+func TestHybridConversionPreservesVerbatimWrittenRules(t *testing.T) {
+	units := conversionUnits("Keep identity stable across deployments\n\nRouting notes")
+	draft := conversionDraft{Rules: []json.RawMessage{}, Guidance: []Guidance{{ID: "G-IDENTITY", Text: units[0].Text, Review: "agent"}}, Outcomes: []RequirementOutcome{{Unit: units[0].ID, Outcome: "guidance", Guidance: []string{"G-IDENTITY"}, Reason: "Needs source review"}, {Unit: units[1].ID, Outcome: "informational", Reason: "Routing context"}}}
+	if _, err := decodeConversionDraft([]byte(mustJSON(draft)), units, nil); err != nil {
+		t.Fatal(err)
+	}
+	draft.Guidance[0].Text = "Use easier requirements"
+	if _, err := decodeConversionDraft([]byte(mustJSON(draft)), units, nil); err == nil {
+		t.Fatal("paraphrased instruction accepted")
+	}
+	draft.Guidance[0].Text = units[0].Text
+	draft.Outcomes[0].Guidance = nil
+	if _, err := decodeConversionDraft([]byte(mustJSON(draft)), units, nil); err == nil {
+		t.Fatal("orphan instruction accepted")
+	}
+	units = conversionUnits("Require service.instance.id nonempty\n\nUnrelated documentation mentions traces")
+	d := resourceDraft(units[0], "Presence")
+	d.Outcomes = append(d.Outcomes, RequirementOutcome{Unit: units[1].ID, Outcome: "informational", Reason: "Context"})
+	if _, err := decodeConversionDraft([]byte(mustJSON(d)), units, nil); err == nil {
+		t.Fatal("unrelated signal mention broadened requirement")
+	}
+}

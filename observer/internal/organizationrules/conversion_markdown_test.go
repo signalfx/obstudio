@@ -1,6 +1,7 @@
 package organizationrules
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -97,5 +98,40 @@ func TestConversionMarkdownDoesNotResolveLinksOrHeadingsInsideExamples(t *testin
 		if strings.Contains(unit.Text, "inside-code") && len(unit.Links) != 0 {
 			t.Fatal("code example became a live reference", unit)
 		}
+	}
+}
+
+func TestConversionResolvedReferenceIsValidatedAgainstItsSourceUnit(t *testing.T) {
+	units := conversionUnits("Application logs must follow [privacy][p].\n\n[p]: https://example.invalid/privacy\n")
+	item := conversionUnitDraft{Unit: units[0].ID, Outcome: "needs_input", Reason: "Required policy was not supplied", Missing: []string{"privacy policy"}, Unreadable: []string{"https://example.invalid/privacy"}}
+	items := []conversionUnitDraft{item}
+	if _, err := decodeConversionDraft([]byte(mustJSON(conversionDraft{Units: &items})), units[:1], nil); err != nil {
+		t.Fatal("rejected actual resolved reference", err)
+	}
+	items[0].Unreadable = []string{"https://example.invalid/invented"}
+	if _, err := decodeConversionDraft([]byte(mustJSON(conversionDraft{Units: &items})), units[:1], nil); err == nil {
+		t.Fatal("accepted invented reference")
+	}
+}
+
+func TestConversionReferenceContextIsBoundedAndGapsStayPartial(t *testing.T) {
+	source := strings.Repeat("Logs must follow [privacy][p].\n\n", 20) + "[p]: https://example.invalid/" + strings.Repeat("a", 5000) + "\n"
+	units := conversionUnits(source)
+	metadataBytes, gaps := 0, 0
+	for _, unit := range units {
+		metadataBytes += conversionUnitBytes(unit) - len(unit.Text) - len(unit.ContextIssue)
+		if unit.ContextIssue != "" {
+			gaps++
+		}
+	}
+	if metadataBytes > 64*1024 || gaps == 0 {
+		t.Fatalf("unbounded context or silent truncation: bytes=%d gaps=%d", metadataBytes, gaps)
+	}
+	if batches := planConversionBatches(units); len(batches[0]) != 1 {
+		t.Fatal("reference metadata ignored by batch budget", len(batches[0]))
+	}
+	result, err := convertBatchForTest(context.Background(), "codex", SourceDocument{Content: source}, informationalDraftModel)
+	if err != nil || result.Coverage.Completeness != "partial" || result.Coverage.Unreadable == 0 {
+		t.Fatalf("reference gap became complete: %+v %v", result.Coverage, err)
 	}
 }

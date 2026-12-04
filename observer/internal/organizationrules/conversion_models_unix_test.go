@@ -455,3 +455,46 @@ func TestCodexModelDiscoveryRejectsEmptyOrMalformedRepliesPromptly(t *testing.T)
 		})
 	}
 }
+
+func TestConversionRefinementUsesNativeStructuredOutputForBothAgents(t *testing.T) {
+	for _, agent := range []string{"codex", "claude-code"} {
+		t.Run(agent, func(t *testing.T) {
+			binary := "codex"
+			if agent == "claude-code" {
+				binary = "claude"
+			}
+			installModelTestAgent(t, binary)
+			marker := filepath.Join(t.TempDir(), "args.json")
+			t.Setenv("OBSTUDIO_TEST_MODEL_ARGS", marker)
+			schema := conversionReviewSchema()
+			ctx := context.WithValue(context.Background(), conversionResponseSchemaKey{}, schema)
+			if _, err := AgentDraftModel(ctx, agent, "Review the source"); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := os.ReadFile(marker)
+			var args []string
+			_ = json.Unmarshal(raw, &args)
+			if agent == "codex" {
+				data, err := os.ReadFile(marker + ".schema")
+				if err != nil || string(data) != schema {
+					t.Fatal("Codex did not receive the response schema", err)
+				}
+			} else if !strings.Contains(strings.Join(args, " "), "--json-schema "+schema) {
+				t.Fatal("Claude lost the review schema", args)
+			}
+		})
+	}
+}
+
+func TestConversionReportsUnavailableModelsWithoutLeakingDiagnostics(t *testing.T) {
+	for _, message := range []string{`{"code":"model_not_found"}`, `{"subreason":"model_not_in_accessible_catalog"}`} {
+		diagnostics := &boundedDiagnostics{}
+		_, _ = diagnostics.Write([]byte(message))
+		if diagnostics.category() != "model_unavailable" {
+			t.Fatal("unavailable model was reported as a generic process error")
+		}
+		if reason := conversionFailureReason("agent_failed:" + diagnostics.category()); !strings.Contains(reason, "cannot use this model") || strings.Contains(reason, message) {
+			t.Fatalf("missing bounded actionable feedback: %s", reason)
+		}
+	}
+}
