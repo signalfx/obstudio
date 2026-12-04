@@ -160,6 +160,7 @@ const context = {
     'OTEL-001': { selectable: true }, 'AO-001': { selectable: true }
   },
   findingNextStep: () => 'Select this finding',
+  findingLabel: id => id,
 };
 vm.runInNewContext(payload.source + '\nthis.card = renderFindingCard;', context);
 process.stdout.write(JSON.stringify({
@@ -178,6 +179,7 @@ process.stdout.write(JSON.stringify({
         self.assertIn("<section><h3>Gap</h3>", cards["ordinary"])
         self.assertIn("<section><h4>Gap</h4>", cards["agentObservability"])
         self.assertNotIn("<h3>", cards["agentObservability"])
+
 
     def test_splunk_agent_observability_selection_auto_includes_prerequisites(self) -> None:
         report = MODULE.normalize_audit_report(
@@ -1072,6 +1074,7 @@ process.stdout.write(JSON.stringify({
 const requested = new Set();
 const selected = new Set(["OTEL-001"]);
 const modeGuidance = {{default: {{selection: "Select"}}}};
+const findingLabel = id => id;
 {functions}
 const classes = new Set();
 const label = {{textContent: ""}};
@@ -1145,6 +1148,7 @@ assert(!classes.has("on") && !classes.has("included"), "available state must cle
         )
 
         self.assertEqual(completed.returncode, 0, completed.stderr)
+
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript behavior validation")
     def test_html_terminal_command_normalizes_platform_file_urls(self) -> None:

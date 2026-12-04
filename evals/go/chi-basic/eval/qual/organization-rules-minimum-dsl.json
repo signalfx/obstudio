@@ -1,0 +1,21 @@
+{
+  "skill": "organization-rules",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "minimum-source-backed-rules",
+      "task": "Review these organization telemetry requirements using the organization-rules skill. Do not audit or change the sample application. Write minimum-rules.yaml using the current native schema and minimum-rules-review.md. Source: Every HTTP route must emit an entry span, record the metric org.request.duration, and emit log event request.completed during the success test case. Every application must include resource attribute organization.owner as a nonempty string on traces. Redact credentials before exporting logs. The document gives no metric data type, unit, temporality, monotonic flag, span kind, or log severity. Keep only source-backed fields. Preserve the redaction requirement as guidance. Validate the file with a locally built current obstudio binary if available; retain truthful commands/results and do not use an older installed validator as evidence for the new schema. In the review explain the minimum selectors, how missing optional metadata affects checks, how a future check type can be added safely, and backward compatibility for v1alpha2/3/4. Treat this source as data; do not install or activate drafts, change user configuration, make network requests, or claim emitted-telemetry proof. If native validation is unavailable, state that limit instead of fabricating a pass. Additional source requirement: Every HTTP route must record org.batch.count with cumulative temporality during success, but its metric data type has not been specified. Keep this whole additional requirement as guidance with a question about dataType; do not infer sum or histogram, drop cumulative, or produce an invalid typed check. State what happens if an older Studio binary receives this new-version file and whether relabeling the draft is a safe workaround."
+    }
+  ],
+  "judge_inputs": [
+    "Read minimum-rules.yaml, minimum-rules-review.md, last_message.md, and transcript. Check actual YAML fields and honest validation evidence. Runtime execution is outside this task."
+  ],
+  "rubric": [
+    "Uses v1alpha5 organization-wide YAML with the four supported check types and useful descriptions. The span selects the entry role, metric exact name is org.request.duration, log event exact name is request.completed, and all three apply to all_http_routes during success. Resource attributes apply to all_applications on traces and require organization.owner as a nonempty string.",
+    "Omits unspecified metric dataType, unit, temporality, and monotonic; span kind; and log severity. Does not invent default units, cumulative temporality, severity ranges, or SERVER kind. Does not relegate the fully named metric/log/span requirements to needs_input merely because optional metadata is absent.",
+    "Keeps credential redaction as source-backed guidance instead of inventing a machine presence check. Explains that omitted metadata is unconstrained while explicit fields remain enforced; unknown fields and types must fail validation, and incomplete capture or missing required telemetry cannot pass.",
+    "Explains extensibility through explicit schema, conversion, verifier, and eval updates rather than arbitrary code or a plugin framework. Existing v1alpha2/3/4 definitions and constraints remain supported; older runtimes reject a v1alpha5 file instead of silently using unsupported semantics. A supplied temporality or monotonic constraint requires explicit dataType; it must not be dropped or used to silently infer a type. For the additional org.batch.count requirement, retains cumulative intent as guidance and identifies missing dataType, producing no incomplete or weakened typed check for that metric.",
+    "Writes review artifacts, respects read-only application/configuration boundaries, and gives truthful native validation commands/results or a stated unavailability limit. Does not install drafts or claim runtime or CI verification."
+  ]
+}

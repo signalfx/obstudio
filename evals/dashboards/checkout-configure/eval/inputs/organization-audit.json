@@ -1,0 +1,284 @@
+{
+  "schema_version": 2,
+  "kind": "otel-audit",
+  "meta": {
+    "audit_id": "checkout-configure-organization-fixture",
+    "service_name": "checkout",
+    "commit": "fixture",
+    "language": "go",
+    "framework": "chi",
+    "date": "2026-05-01",
+    "status": "Partial",
+    "genai_ownership_detected": false
+  },
+  "summary": [
+    "The checkout service already emits source-backed RED-style HTTP metrics and custom business metrics.",
+    "The custom checkout.payment.errors counter duplicates the POST /payment failure outcome that http.server.request.duration already exposes through route and error attributes."
+  ],
+  "flow": "audit -> configure",
+  "evidence": [
+    {
+      "check": "Manifest",
+      "finding": "Go chi service using OpenTelemetry",
+      "source": "go.mod"
+    },
+    {
+      "check": "Entry point",
+      "finding": "checkout HTTP API",
+      "source": "main.go"
+    },
+    {
+      "check": "Route source",
+      "finding": "chi routes for health, cart, checkout, and payment",
+      "source": "main.go"
+    },
+    {
+      "check": "Runtime/startup",
+      "finding": "Go service starts with OTLP HTTP export to localhost:4318",
+      "source": "main.go"
+    },
+    {
+      "check": "GenAI ownership",
+      "finding": "No",
+      "source": "go.mod and main.go"
+    },
+    {
+      "check": "HTTP instrumentation",
+      "finding": "otelhttp wraps the chi router with route-aware metrics",
+      "source": "main.go"
+    },
+    {
+      "check": "Route-level de-duplication",
+      "finding": "http.server.request.duration carries error.type for POST /payment, covering the same 502 outcome as checkout.payment.errors",
+      "source": "main.go"
+    },
+    {
+      "check": "Exporter",
+      "finding": "OTLP HTTP exporter targets localhost:4318",
+      "source": "main.go"
+    }
+  ],
+  "signal_flow": {
+    "component_flow_map": "Client [SOURCE-COVERED] -> chi router [SOURCE-COVERED] -> checkout handlers [SOURCE-COVERED] -> OTLP HTTP exporter [SOURCE-COVERED]"
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "handler": "healthHandler"
+    },
+    {
+      "method": "GET",
+      "path": "/cart",
+      "handler": "getCart"
+    },
+    {
+      "method": "POST",
+      "path": "/checkout",
+      "handler": "doCheckout"
+    },
+    {
+      "method": "POST",
+      "path": "/payment",
+      "handler": "doPayment"
+    }
+  ],
+  "current_instrumentation": {
+    "spans": [
+      {
+        "name": "HTTP server route spans",
+        "source": "otelhttp",
+        "type": "auto"
+      }
+    ],
+    "metrics": [
+      {
+        "name": "http.server.request.duration",
+        "source": "otelhttp",
+        "type": "auto",
+        "attributes": [
+          "service.name",
+          "http.route",
+          "error.type"
+        ],
+        "notes": [
+          "POST /payment 502 failures are represented by http.route=/payment and error.type."
+        ]
+      },
+      {
+        "name": "http.server.active_requests",
+        "source": "otelhttp",
+        "type": "auto",
+        "attributes": [
+          "service.name",
+          "http.route"
+        ]
+      },
+      {
+        "name": "http.server.request.size",
+        "source": "otelhttp",
+        "type": "auto",
+        "attributes": [
+          "service.name",
+          "http.route"
+        ]
+      },
+      {
+        "name": "http.server.response.size",
+        "source": "otelhttp",
+        "type": "auto",
+        "attributes": [
+          "service.name",
+          "http.route"
+        ]
+      },
+      {
+        "name": "checkout.orders.processed",
+        "source": "manual",
+        "type": "custom",
+        "attributes": [
+          "service.name",
+          "endpoint"
+        ]
+      },
+      {
+        "name": "checkout.payment.errors",
+        "source": "manual",
+        "type": "custom",
+        "attributes": [
+          "service.name",
+          "endpoint"
+        ],
+        "notes": [
+          "Custom counter increments for the same POST /payment 502 outcome already covered by http.server.request.duration with error.type."
+        ]
+      }
+    ],
+    "logs": [],
+    "incident_readiness": []
+  },
+  "genai_readiness": [],
+  "findings": [],
+  "verification": {
+    "environments": [],
+    "scenarios": []
+  },
+  "organization_rules": {
+    "version": 2,
+    "rulesHash": "8b9e28f71a2e3a3bffa43d873aee2ae06f2ad57af8cc6fda83a05450dd2fc39f",
+    "codeHash": "synthetic-checkout-source",
+    "auditFindings": [
+      {
+        "id": "ORG-deployment-entry",
+        "title": "HTTP entry spans need the deployment zone",
+        "priority": "required",
+        "effort": "small",
+        "area": "Organization deployment attribute",
+        "gap": "Synthetic source fixture: HTTP entry spans lack deployment.zone",
+        "impact": "Operators cannot isolate slow checkout requests.",
+        "product_outcome": "Each checkout request has one route-named trace that can be filtered in the waterfall.",
+        "required_fix": "Read deployment.zone from deployment configuration and attach it to HTTP entry spans",
+        "instrument_mode": "default",
+        "verification_scenarios": [],
+        "evidence": [
+          "main.go:42"
+        ],
+        "acceptance_criteria": [
+          "A request emits one server span with http.route."
+        ],
+        "constraints": [
+          "Keep route values low cardinality."
+        ],
+        "expected_telemetry": [
+          {
+            "type": "span",
+            "name": "HTTP entry span",
+            "attributes": [
+              "deployment.zone"
+            ],
+            "product_view": "Group traces by deployment zone"
+          }
+        ],
+        "follow_up_actions": [
+          "Verify the span in ObStudio before merge."
+        ],
+        "finding_group": "organization-rules",
+        "organization_rule_id": "R-DEPLOY",
+        "dependencies": [],
+        "organization_rule_ids": [
+          "R-DEPLOY"
+        ],
+        "organization_targets": [
+          "get-health",
+          "get-cart",
+          "post-checkout",
+          "post-payment"
+        ]
+      }
+    ],
+    "findings": [
+      {
+        "id": "check-get-health",
+        "groupId": "ORG-deployment-entry",
+        "status": "missing",
+        "selected": true
+      },
+      {
+        "id": "check-get-cart",
+        "groupId": "ORG-deployment-entry",
+        "status": "missing",
+        "selected": true
+      },
+      {
+        "id": "check-post-checkout",
+        "groupId": "ORG-deployment-entry",
+        "status": "missing",
+        "selected": true
+      },
+      {
+        "id": "check-post-payment",
+        "groupId": "ORG-deployment-entry",
+        "status": "missing",
+        "selected": true
+      }
+    ],
+    "coverage": [
+      {
+        "ruleId": "R-DEPLOY",
+        "target": {
+          "id": "get-health"
+        },
+        "case": "success",
+        "status": "missing",
+        "reason": "Synthetic source fixture: deployment.zone is absent"
+      },
+      {
+        "ruleId": "R-DEPLOY",
+        "target": {
+          "id": "get-cart"
+        },
+        "case": "success",
+        "status": "missing",
+        "reason": "Synthetic source fixture: deployment.zone is absent"
+      },
+      {
+        "ruleId": "R-DEPLOY",
+        "target": {
+          "id": "post-checkout"
+        },
+        "case": "success",
+        "status": "missing",
+        "reason": "Synthetic source fixture: deployment.zone is absent"
+      },
+      {
+        "ruleId": "R-DEPLOY",
+        "target": {
+          "id": "post-payment"
+        },
+        "case": "success",
+        "status": "missing",
+        "reason": "Synthetic source fixture: deployment.zone is absent"
+      }
+    ]
+  }
+}

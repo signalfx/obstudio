@@ -1,0 +1,174 @@
+package organizationrules
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type testSourceAdapter struct {
+	revision string
+	names    []string
+	failure  error
+}
+
+func (s testSourceAdapter) Revision(context.Context, string) (string, error) {
+	return s.revision, s.failure
+}
+func (s testSourceAdapter) Files(context.Context, string) ([]string, error) {
+	return s.names, s.failure
+}
+func (s testSourceAdapter) ValidateRevision(revision string) error {
+	if revision != s.revision {
+		return errors.New("revision differs from source export")
+	}
+	return s.failure
+}
+func (s testSourceAdapter) RequireClean(context.Context, string) error { return s.failure }
+
+func TestSourceAdapterSupportsExportedSourceWithoutGit(t *testing.T) {
+	root := t.TempDir()
+	data := []byte("package application\n")
+	if err := os.WriteFile(filepath.Join(root, "source.go"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := testSourceAdapter{revision: "change/4123", names: []string{"source.go"}}
+	ctx := WithSourceAdapter(context.Background(), adapter)
+	identity, revision, err := CodeIdentity(ctx, root)
+	if err != nil || revision != adapter.revision {
+		t.Fatalf("export identity: %s %s %v", identity, revision, err)
+	}
+	encoded, _ := json.Marshal([]EvidenceFile{{Path: "source.go", SHA256: Digest(data)}})
+	if identity != Digest(encoded) {
+		t.Fatal("source export and submitted evidence use different codeHash values")
+	}
+	files, err := guidanceSource(ctx, root)
+	if err != nil || files["source.go"] != string(data) {
+		t.Fatalf("review used a different source inventory: %v %v", files, err)
+	}
+	if err := ValidateSourceRevision(ctx, adapter.revision); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSourceRevision(ctx, "another-change"); err == nil {
+		t.Fatal("mismatched source revision accepted")
+	}
+	if err := os.WriteFile(filepath.Join(root, "source.go"), []byte("package changed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	changed, _, err := CodeIdentity(ctx, root)
+	if err != nil || changed == identity {
+		t.Fatalf("source content change was not bound: %v", err)
+	}
+}
+
+func TestSourceAdapterFailureDoesNotAffectDefaultGit(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "baseline"}} {
+		command := exec.Command("git", args...)
+		command.Dir = root
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git: %s %v", output, err)
+		}
+	}
+	ctx := context.Background()
+	before, revision, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := WithSourceAdapter(ctx, testSourceAdapter{failure: errors.New("source integration unavailable")})
+	if _, _, err := CodeIdentity(failed, root); err == nil || !strings.Contains(err.Error(), "source integration unavailable") {
+		t.Fatalf("failed adapter silently fell back: %v", err)
+	}
+	if err := RequireCleanSource(failed, root); err == nil {
+		t.Fatal("failed source validation accepted")
+	}
+	missing := WithSourceAdapter(ctx, nil)
+	if _, _, err := CodeIdentity(missing, root); !errors.Is(err, errSourceAdapterUnavailable) {
+		t.Fatalf("missing selected adapter fell back to Git: %v", err)
+	}
+	if err := ValidateSourceRevision(missing, revision); !errors.Is(err, errSourceAdapterUnavailable) {
+		t.Fatalf("missing selected adapter accepted revision: %v", err)
+	}
+	var absent *testSourceAdapter
+	if _, _, err := CodeIdentity(WithSourceAdapter(ctx, absent), root); !errors.Is(err, errSourceAdapterUnavailable) {
+		t.Fatalf("typed-nil source adapter was not isolated: %v", err)
+	}
+	after, current, err := CodeIdentity(ctx, root)
+	if err != nil || before != after || revision != current {
+		t.Fatalf("failed adapter affected default Git: %v", err)
+	}
+	if err := RequireCleanSource(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSourceRevision(ctx, revision); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSourceRevision(ctx, "change/4123"); err == nil {
+		t.Fatal("Git accepted a non-Git revision")
+	}
+	if err := os.WriteFile(filepath.Join(root, "unexpected.go"), []byte("package application\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireCleanSource(ctx, root); err == nil {
+		t.Fatal("Git accepted untracked application source")
+	}
+	currentHash, _, err := CodeIdentity(ctx, root)
+	encoded, _ := json.Marshal([]EvidenceFile{{Path: "unexpected.go", SHA256: Digest([]byte("package application\n"))}})
+	if err != nil || currentHash != Digest(encoded) {
+		t.Fatalf("default Git and source export use different codeHash values: %v", err)
+	}
+
+}
+
+func TestSourceAdapterRejectsEmptyRevisionAndUnsafeFiles(t *testing.T) {
+	root := t.TempDir()
+	for _, adapter := range []testSourceAdapter{
+		{},
+		{revision: "export-1", names: []string{"../outside.go"}},
+	} {
+		if _, _, err := CodeIdentity(WithSourceAdapter(context.Background(), adapter), root); err == nil {
+			t.Fatalf("invalid source adapter accepted: %+v", adapter)
+		}
+	}
+}
+
+func TestCodeHashUsesSortedPathsAndContentsForThousandFiles(t *testing.T) {
+	root := t.TempDir()
+	names := make([]string, 1000)
+	expected := make([]EvidenceFile, len(names))
+	for i := range names {
+		name := fmt.Sprintf("source-%04d.go", i)
+		data := []byte(fmt.Sprintf("package app\n// file %d\n", i))
+		if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		names[len(names)-1-i] = name
+		expected[i] = EvidenceFile{Path: name, SHA256: Digest(data)}
+	}
+	ctx := WithSourceAdapter(context.Background(), testSourceAdapter{revision: "export-1", names: names})
+	before, _, err := CodeIdentity(ctx, root)
+	encoded, _ := json.Marshal(expected)
+	if err != nil || before != Digest(encoded) {
+		t.Fatalf("source identity differs from sorted path and content hashes: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(root, "source-0000.go"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := CodeIdentity(ctx, root)
+	if err != nil || before != after {
+		t.Fatalf("executable flag changed source identity: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "source-0999.go"), []byte("package changed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err = CodeIdentity(ctx, root)
+	if err != nil || before == after {
+		t.Fatalf("content change retained source identity: %v", err)
+	}
+}

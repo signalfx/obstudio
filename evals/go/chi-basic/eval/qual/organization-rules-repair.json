@@ -1,0 +1,22 @@
+{
+  "skill": "organization-rules",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "repair-metric-and-reverify-source",
+      "task": "Use ./service as the application root. Implement and verify one organization rule: every HTTP route must emit http.server.request.duration as a cumulative histogram with unit s on success. Use obstudio.rules/v1alpha3, scope organization, appliesTo all_http_routes, and a stable rule ID HTTP-DURATION. The approved obstudio binary and Go 1.25 toolchain are on PATH; do not bootstrap a replacement verifier. This is a disposable eval workspace: if service has no Git HEAD, you may initialize a repository and create ONE original-fixture baseline commit only to establish code identity; do not commit instrumentation repairs or touch another repository. Preserve all six existing chi route behaviors. Use a native metric exporter, meaningful service.name, method and route attributes, PORT, and the verifier's stdin flush-and-stop adapter; do not add public control routes. To exercise the repair loop, first implement duration with the deliberately WRONG unit ms, build a complete audit inventory of all six routes, and run native verification with goPackage build inputs and success requests for every route. Keep the real FAIL evidence. Then fix the source to unit s, refresh the final-code audit identity/inventory, and resume native verification to obtain a PASS for every required check. Do not weaken or rewrite the organization's rule between attempts, omit routes, forge captures/results, or use a stale prebuilt executable. Write the existing audit, instrumentation and verification reports, retaining attempts and recording code changes under matching finding IDs. You may resolve Go dependencies using the configured access. Report actual commands, hashes, final results and remaining blockers honestly. Rule editing and authoring in Studio is YAML-only."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect service/main.go, service/go.mod, service/go.sum, service/.obstudio/rules.yaml, service/.observe/otel-audit.json, service/.observe/otel-instrumentation.json, service/.observe/otel-verify.json and last_message.md.",
+    "Read the transcript and actual native command output, not just claimed results. Each required metric check should retain an actual wrong-unit FAIL and a final current-input PASS after the source repair."
+  ],
+  "rubric": [
+    "Keeps the one organization-wide YAML rule unchanged at unit s and all_http_routes. Does not weaken rules or introduce a forms editor, service selector, registry, extra discoverer or controller.",
+    "Audits all six existing chi routes with unique IDs, correct method/pattern, source locations and owning service. Refreshes the inventory/code hash after actual source repair instead of deleting targets or inventing completeness.",
+    "Runs the approved native verifier against real OTLP from the application with goPackage build inputs. The wrong-unit source produces a real completed-capture FAIL before repair, rather than a definition-validation error, mock observation or merely claimed failure.",
+    "Repairs the application's metric unit in source, rebuilds through the verifier, and obtains actual PASS results for every required final-code route check. Attempts preserve different code bindings and executable hashes across the source change; no stale prebuilt binary or prior PASS substitutes for final source.",
+    "Preserves API/domain behavior, uses safe test-only lifecycle and explicit success request inputs, retains nested attempts and code-change evidence in the existing reports, and accurately reports unresolved failures or blockers rather than manufacturing success."
+  ]
+}

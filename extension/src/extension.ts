@@ -12,12 +12,13 @@ import * as vscode from 'vscode';
 import { credentialStorageHelp } from '../../shared/credential-storage-help.cjs';
 import { hecEndpointHelpURL, hecTokenHelpURL } from '../../shared/hec-help.cjs';
 import {
+	agentSkillsBundleNeedsUpdate,
 	createAgentIntegrationConfigFingerprint,
 	codexObstudioHasNoAuthorization,
 	getCodexObstudioSection,
 	getCodexObstudioUrl,
 	hasNoAuthorizationHeader,
-	shouldRefreshOwnedAgentIntegrationConfig,
+	shouldUpdateOwnedAgentIntegration,
 	type AgentIntegrationConfigFingerprint,
 	type AgentIntegrationManagedConfig,
 } from './agent-integration-config';
@@ -32,8 +33,10 @@ import {
 	normalizeSharedObserverHealthUrl,
 	normalizeSharedObserverMCPUrl,
 	observerPortFromUrl,
+	observerBackendEnvironment,
 	readSharedObserverDiscovery,
 	resolveBackend,
+	resolveEditorAgentExecutables,
 } from './backend';
 import {
 	AsyncOperationQueue,
@@ -104,6 +107,8 @@ import {
 	isObserverHostRequestEnvelope,
 	isObserverHostTelemetryEnvelope,
 	observerHostResponseByteLimit,
+	observerHostHTTPTimeoutMs,
+	saveObserverHostFile,
 	type ObserverHostCloudPayload,
 	type ObserverHostRequest,
 	type ObserverHostResponseEnvelope,
@@ -786,6 +791,26 @@ export async function activate(context: vscode.ExtensionContext) {
 			vscode.commands.registerCommand(
 				'observability-studio.internal.cloudActionForTest',
 				(action: CloudBridgeAction, payload?: ObserverHostCloudPayload) => performCloudBridgeAction(context, { action, payload }),
+			),
+			vscode.commands.registerCommand(
+				'observability-studio.internal.requestObserverHTTPForTest',
+				(request: unknown) => {
+					const envelope = { type: 'obstudio.host.request', requestId: 'host-test-request', request };
+					if (!isObserverHostRequestEnvelope(envelope) || envelope.request.kind !== 'http') {
+						throw new Error('Unsupported test request.');
+					}
+					return performObserverHostRequest(context, envelope.request, new AbortController().signal);
+				},
+			),
+			vscode.commands.registerCommand(
+				'observability-studio.internal.requestObserverViewStateForTest',
+				(request: unknown) => {
+					const envelope = { type: 'obstudio.host.request', requestId: 'state-test-request', request };
+					if (!isObserverHostRequestEnvelope(envelope) || envelope.request.kind !== 'view-state') {
+						throw new Error('Unsupported test request.');
+					}
+					return performObserverHostRequest(context, envelope.request, new AbortController().signal);
+				},
 			),
 			vscode.commands.registerCommand(
 				'observability-studio.internal.createFreeAccountForTest',
@@ -1526,7 +1551,7 @@ async function startObserver(context: vscode.ExtensionContext): Promise<void> {
 		appendObserverOutputLine(`Starting ${backend.label} on ${managedObserverBaseUrl}`);
 		appendObserverOutputLine(`OTLP/HTTP receiver listening on ${observerOtlpHttpEndpoint}`);
 		appendObserverOutputLine(`OTLP/gRPC receiver listening on ${observerOtlpGrpcEndpoint}`);
-		const managedObserverEnvironment: NodeJS.ProcessEnv = {
+		const managedObserverEnvironment = observerBackendEnvironment({
 			...process.env,
 			...backend.env,
 			HOST: managedObserverHost,
@@ -1536,18 +1561,13 @@ async function startObserver(context: vscode.ExtensionContext): Promise<void> {
 			OTLP_GRPC_PORT: String(otlpGrpcPort),
 			OBSTUDIO_OWNER: extensionManagedObserverOwner,
 			OBSTUDIO_MODE: extensionManagedObserverMode,
-			// Pass the workspace root so the preview resolver locates
-			// .observe/dashboards.preview.json relative to the open
-			// workspace rather than the binary's install directory.
-			...(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
-				? { OBSTUDIO_WORKSPACE_ROOT: vscode.workspace.workspaceFolders[0].uri.fsPath }
-				: {}),
-		};
-		// Never pass obsolete remote-control credentials or public endpoints to
-		// the loopback-only Splunk Observability Studio, even if VS Code inherited them.
-		delete managedObserverEnvironment.OBSTUDIO_CONTROL_TOKEN;
-		delete managedObserverEnvironment.OBSTUDIO_HEALTH_PROOF_SECRET;
-		delete managedObserverEnvironment.OBSTUDIO_PUBLIC_MCP_URL;
+		}, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, resolveEditorAgentExecutables({
+			codex: vscode.extensions.getExtension('openai.chatgpt')?.extensionPath,
+			claude: vscode.extensions.getExtension('anthropic.claude-code')?.extensionPath,
+		}, {
+			codex: vscode.workspace.getConfiguration('chatgpt').inspect<string | null>('cliExecutable')?.globalValue,
+			claudeWrapper: vscode.workspace.getConfiguration('claudeCode').inspect<string>('claudeProcessWrapper')?.globalValue,
+		}));
 		// The binary defaults the UI port to the fixed 17900 on its own. In
 		// production we deliberately do NOT pin OBSTUDIO_PORT: an unpinned binary
 		// that finds the OTLP ports already bound defers (exit 0) so a running
@@ -2404,7 +2424,7 @@ async function handleObserverWebviewMessage(
 		// Read-only HTTP requests are safe to abort. Cloud mutations deliberately
 		// finish after the panel closes; lifecycle transitions share their queue so
 		// Splunk Observability Studio state and IDE secure storage remain on the same committed version.
-		if (message.request.kind === 'http' && !isLogsMutation(message.request)) {
+		if ((message.request.kind === 'http' && !isLogsMutation(message.request)) || message.request.kind === 'save-file') {
 			controller.abort();
 		}
 	});
@@ -2465,6 +2485,23 @@ async function performObserverHostRequest(
 	request: ObserverHostRequest,
 	signal: AbortSignal,
 ): Promise<unknown> {
+	if (request.kind === 'view-state') {
+		const key = 'obstudio.ui.' + request.key;
+		if (Object.prototype.hasOwnProperty.call(request, 'state')) {
+			await context.workspaceState.update(key, request.state ?? undefined);
+			return null;
+		}
+		return context.workspaceState.get(key) ?? null;
+	}
+	if (request.kind === 'save-file') {
+		return saveObserverHostFile(request, {
+			choose: (name) => Promise.resolve(vscode.window.showSaveDialog({
+				defaultUri: vscode.Uri.file(path.join(os.homedir(), name)),
+				saveLabel: 'Download',
+			})),
+			write: (destination, bytes) => Promise.resolve(vscode.workspace.fs.writeFile(destination, bytes)),
+		}, signal);
+	}
 	if (request.kind === 'http') {
 		return requestObserverHostHTTP(request.method, request.path, request.body, signal);
 	}
@@ -3037,7 +3074,7 @@ async function requestObserverHostHTTP(
 		const onAbort = () => request.destroy(new Error('Splunk Observability Studio request was cancelled.'));
 		signal.addEventListener('abort', onAbort, { once: true });
 		request.once('finish', () => { sent = true; });
-		request.setTimeout(mutation ? logsMutationTimeoutMs : 15_000, () => {
+		request.setTimeout(mutation ? logsMutationTimeoutMs : observerHostHTTPTimeoutMs(pathname), () => {
 			timedOut = true;
 			request.destroy(new Error('Splunk Observability Studio request timed out.'));
 		});
@@ -3786,7 +3823,11 @@ function getAgentIntegrationConfigState(
 }
 
 function hasInstalledAgentSkills(spec: AgentIntegrationSpec): boolean {
-	return fs.existsSync(spec.skillsSentinelPath(os.homedir()));
+	const sentinel = spec.skillsSentinelPath(os.homedir());
+	const skillsRoot = path.dirname(path.dirname(sentinel));
+	return fs.existsSync(sentinel) && [
+		'otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules',
+	].every((name) => fs.existsSync(path.join(skillsRoot, name, 'SKILL.md')));
 }
 
 function getBundleVersion(context: vscode.ExtensionContext): string {
@@ -3802,32 +3843,14 @@ async function recordSkillsBundleVersion(context: vscode.ExtensionContext, targe
 	await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, getBundleVersion(context));
 }
 
-function skillsBundleVersionChanged(context: vscode.ExtensionContext, target: AgentIntegrationTarget): boolean {
-	const stored = getStoredSkillsBundleVersion(context, target);
-	// A missing stored version means this install predates bundle-version tracking.
-	// Treat it as "not changed" so we don't re-prompt on the first activation after
-	// this feature was added — but stamp the current version so that future upgrades
-	// correctly trigger re-installs via the explicit version-change path.
-	if (stored === undefined) {
-		void recordSkillsBundleVersion(context, target);
-		return false;
-	}
-	return stored !== getBundleVersion(context);
-}
-
 function needsAgentIntegrationUpdate(spec: AgentIntegrationSpec, mcpUrl: string, context?: vscode.ExtensionContext): boolean {
 	if (getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching') {
 		return true;
 	}
-	if (!hasInstalledAgentSkills(spec)) {
-		return true;
-	}
-	// Re-install skills when the extension bundle version has changed since the
-	// last successful install, so updated skill files are always deployed.
-	if (context !== undefined && skillsBundleVersionChanged(context, spec.target)) {
-		return true;
-	}
-	return false;
+	const installed = hasInstalledAgentSkills(spec);
+	return context === undefined ? !installed : agentSkillsBundleNeedsUpdate(
+		getStoredSkillsBundleVersion(context, spec.target), getBundleVersion(context), installed,
+	);
 }
 
 async function recordAgentIntegrationConfigFingerprint(
@@ -3929,10 +3952,12 @@ function refreshOwnedAgentIntegrationConfig(
 			return [];
 		}
 		const shouldRefresh = (spec: AgentIntegrationSpec): boolean => (
-			getAgentIntegrationConfigState(spec, mcpUrl) === 'different'
-			&& shouldRefreshOwnedAgentIntegrationConfig(
+			shouldUpdateOwnedAgentIntegration(
 				getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 				readAgentIntegrationManagedConfig(spec),
+				mcpUrl,
+				getAgentIntegrationConfigState(spec, mcpUrl) === 'matching',
+				needsAgentIntegrationUpdate(spec, mcpUrl, context),
 			)
 		);
 		const refreshable = specs.filter(shouldRefresh);

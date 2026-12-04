@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -16,8 +17,12 @@ def test_audit_declared_tools_scope_edits_to_report_artifacts() -> None:
     frontmatter = source.partition("\n---\n")[0]
     allowed = [line for line in frontmatter.splitlines() if line.startswith("allowed-tools:")]
     assert len(allowed) == 1
-    assert set(allowed[0].removeprefix("allowed-tools:").split()) == {
+    assert set(re.findall(r"[^\s(]+\([^)]*\)|\S+", allowed[0].removeprefix("allowed-tools:"))) == {
         "Read", "Grep", "Glob", "Edit(**/.observe/**)",
+        "Bash(obstudio rules status:*)", "Bash(obstudio rules resolve:*)",
+        "Bash(obstudio rules validate:*)", "Bash(obstudio rules audit:*)",
+        "Bash(obstudio rules verify --code-identity:*)",
+        "mcp__obstudio__observer_organization_rules", "mcp__obstudio__observer_status",
     }
 
 

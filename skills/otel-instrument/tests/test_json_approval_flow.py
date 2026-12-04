@@ -105,6 +105,18 @@ class JsonApprovalFlowGuidanceTest(unittest.TestCase):
         self.assertIn("validate-flow", completed.stdout)
         self.assertIn("render-html", completed.stdout)
         self.assertIn("render-instrumentation-html", completed.stdout)
+        self.assertIn("finalize-instrumentation", completed.stdout)
+
+    def test_verification_is_automatic_before_finalization(self) -> None:
+        skill = " ".join(SKILL.read_text().split())
+        flow = " ".join(FLOW.read_text().split())
+        self.assertIn("Verification is part of this skill run", skill)
+        self.assertIn("../otel-verify/SKILL.md", skill)
+        self.assertIn("The user does not need to request verification or run another command", skill)
+        self.assertIn("An explicit user opt-out is recorded as `Not run` with its reason", skill)
+        self.assertIn("Continue directly into the sibling `otel-verify` workflow", flow)
+        self.assertIn("finalize-instrumentation", flow)
+        self.assertIn("--verify-json .observe/otel-verify.json", flow)
 
     def test_html_reports_use_returned_loopback_links(self) -> None:
         text = " ".join(

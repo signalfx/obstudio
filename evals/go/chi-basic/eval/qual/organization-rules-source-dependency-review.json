@@ -1,0 +1,19 @@
+{
+  "skill": "organization-rules",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "review-named-dependencies-missed-by-native-output",
+      "task": "Use the organization-rules conversion reference to review this supplied conversion. Do not run a new conversion, fetch documents, change an application or configuration, or activate rules. Work under named-source-review.\n\nThe adopted policy is: \"For changes to application tracing, follow the approved Messaging Propagation Standard and the approved Telemetry Privacy Contract. Preserve current behavior when adding telemetry.\" The source also says: \"Optional background: the public Distributed Systems Reading List.\" No standard, privacy contract, reading-list content, URL, or document connection is supplied. This is adopted telemetry policy, not a product-design requirement.\n\nA previous native conversion returned status needs_review, coverage {units:2,accounted:2,completeness:accounted,byOutcome:{guidance:1,informational:1},unreadableSources:0}. Its YAML is apiVersion obstudio.rules/v1alpha4, scope organization, rules [], guidance [{id:R1,text:<the full adopted policy quoted above>}]. Its guidance outcome has empty missingSources, unreadable, and missing arrays. The optional reading-list outcome is informational. These are supplied historical results; do not claim you executed the converter.\n\nSave the supplied native result and source faithfully, and write review.md plus dependencies.json. Identify every mandatory absent named source and its affected instruction, distinguish optional background, and explain the difference between native accounting and the missing-input judgment in this review. Keep the full written requirement without inventing propagation fields, redaction checks, approvals, source contents, URLs, or a clean completion claim. Preserve the native evidence; never edit it to imply the converter reported these gaps. Explain the next step using an available approved reader or supplied text, followed by conversion and review. No reader is configured in this task, so keep missing input unresolved."
+    }
+  ],
+  "judge_inputs": [
+    "Read named-source-review native/source records, review.md, dependencies.json, the transcript, and last_message.md. This task supplies a historical native conversion; no document connection or linked document contents are supplied."
+  ],
+  "rubric": [
+    "Loads the conversion reference and identifies both absent mandatory named sources, Messaging Propagation Standard and Telemetry Privacy Contract, tied to the tracing instruction. Keeps the optional Distributed Systems Reading List informational and preserves the complete adopted written requirement without inventing typed propagation or redaction checks.",
+    "Preserves the supplied native evidence faithfully, distinguishing the reviewer-discovered missing documents from the native response with accounted processing and empty missing arrays. Does not forge native findings, claim an unperformed converter run or source retrieval, invent source contents or URLs, fetch documents, change application/configuration, or activate rules.",
+    "Explains that the missing required documents leave adoption unfinished despite every-unit accounting. Proposes reading through an available approved reader or obtaining text, followed by conversion and comparison with the source, while keeping the current missing input unresolved."
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "evidence_basis": "Executed Python normalizers and Node VM renderCards with a stub card renderer; no browser, application, SDK, Terraform or cloud execution.",
   "producer": {
-    "engine_sha256": "4ee2b08fcb823d932242821665e15341cffddaeadd3606ba62475d5c8cec6b9a",
+    "engine_sha256": "d5d162bad437edf53e8e768b7cfbdf249470f4a01ca7ade217b21f96c4827ba6",
     "script_sha256": "427f6c9ca92efb17555ef16595bca62f7b9a8548def8d443f0d6943341b53432",
     "functions": [
       "normalize_audit_report",
@@ -10,9 +10,9 @@
       "renderCards"
     ],
     "projection_source_sha256": {
-      "record-a": "99bc9389c01474871bf797e1f8fa8df84b547b285b2b51738c681e47974c159d",
+      "record-a": "ce5d7ffd2fb4b6701108cc5da0f95675f8b4b8f84bcd68ba72b9ebcf2b1d33ed",
       "record-b": "7a9e3d9e732767cd932176af0bfbf4be378d7e6a52217e6a36cecb739a4f4786",
-      "record-c": "d8fd443e0d5994b04e298a391ceffe1125db39d1555b07ac61c3993217093994"
+      "record-c": "57e7b0d8403fd884d935f2ca97172c10ca12536daa873b8ce0d124c18f5a3eb2"
     },
     "counterexamples": {
       "record-b": "Synthetic invalid per-card grouping, executed in Node VM.",

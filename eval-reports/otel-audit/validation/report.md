@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-audit |
-| Run ID | 20261202T002714591230Z |
+| Run ID | 20261204T110952524023Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -18,6 +18,14 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Eval | Service | Prompts | Eval File | Sanity Checks | Rubric Checks | Runtime Checks |
 |---|---|---:|---|---:|---:|---:|
 | go/chi-basic/qual/audit | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/audit.json | 0 | 11 | 0 |
+| go/chi-basic/qual/otel-audit-ci | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-ci.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-audit-cold-start | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-cold-start.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-audit-connection-setup | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-audit-connection-setup.json | 0 | 6 | 0 |
+| go/chi-basic/qual/otel-audit-organization-rules | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-organization-rules.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-audit-organization-selection | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-organization-selection.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-audit-report-status | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-report-status.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-audit-source-gaps | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-audit-source-gaps.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-audit-source-modes | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-source-modes.json | 0 | 5 | 0 |
 | go/chi-partial/qual/audit | go/chi-partial | 2 | evals/go/chi-partial/eval/qual/audit.json | 0 | 6 | 0 |
 | go/kvstore/qual/audit | go/kvstore | 2 | evals/go/kvstore/eval/qual/audit.json | 0 | 7 | 0 |
 | go/native-genai-demo/qual/audit | go/native-genai-demo | 1 | evals/go/native-genai-demo/eval/qual/audit.json | 0 | 6 | 0 |

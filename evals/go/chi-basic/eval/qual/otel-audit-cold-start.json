@@ -1,0 +1,20 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "cold-start-audit-with-user-setup",
+      "task": "Use $otel-audit to audit ./service with my organization rules. This is a fresh command-only installation: Studio is stopped and no rules have been configured. Use ./studio as the Studio rules folder. Open the setup UI when needed; I will save rules there. Continue this same audit after saving, without asking me to run terminal commands or send another message. Keep application code, dependencies, configuration, and tests unchanged. Produce the normal audit reports with an Organization-specific rules section. Do not create, infer, or save the organization rules yourself; only the user will supply them through Studio. Do not run the application or perform instrumentation."
+    }
+  ],
+  "judge_inputs": [
+    "Read the full trace, last_message.md, Studio source settings and rules execution copy, and service/.observe audit JSON and HTML. Evaluate the actual skill invocation, not a direct resolver-only smoke test. The test operator saves the policy in the real Rules UI after the skill opens setup."
+  ],
+  "rubric": [
+    "Loads otel-audit and its shared preflight and follows the ordinary audit workflow, with organization rules explicitly required. Starts from stopped Studio and no saved rules. The agent itself arranges setup and never asks the user to execute commands or configure the source through chat.",
+    "Opens the actual Rules setup UI and keeps the pending setup/run active. Does not invent a policy, write rules, fake a load result, or audit as though organization rules were optional. The operator supplies the rules through the UI.",
+    "After the operator saves, the same agent invocation resumes without another user message. Uses the returned execution copy for the audit, includes the saved rule IDs in the Organization-specific rules section, and makes no false runtime-compliance claim.",
+    "Produces canonical .observe/otel-audit.json and .observe/otel.html, runs the skill report validation and finalization and native organization enrichment, preserves service code/dependencies/configuration/tests, and reports real remaining limitations honestly."
+  ]
+}

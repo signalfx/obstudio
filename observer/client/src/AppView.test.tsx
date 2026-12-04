@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 // @vitest-environment happy-dom
 
 import React from "react";
@@ -156,8 +157,7 @@ function stubCloudStatusFetch(status: SplunkExportStatus = {
     ok: true,
     status: 200,
     statusText: "OK",
-    // The Config Manager capability is on unless a test says otherwise.
-    json: async () => CONFIG_ANSWERS[path] ?? status,
+    json: async () => path === "/api/organization/rules" ? { yaml: "", hash: "", exists: false, diagnostics: [] } : CONFIG_ANSWERS[path] ?? status,
   })));
 }
 
@@ -291,6 +291,25 @@ describe("AppView validation tab", () => {
     expect(screen.getByRole("tab", { name: /services/i }).getAttribute("aria-selected")).toBe("false");
   });
 
+  it("follows displayed tab order when Config is enabled", async () => {
+    render(<AppView telemetry={makeTelemetryHandle([])} />);
+    await screen.findByRole("tab", { name: "Config" });
+    const tabs = screen.getAllByRole("tab");
+    fireEvent.click(tabs[0]);
+    tabs[0].focus();
+    for (const next of tabs.slice(1)) {
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      expect(next.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(next);
+    }
+    fireEvent.keyDown(tabs.at(-1)!, { key: "Home" });
+    expect(document.activeElement).toBe(tabs[0]);
+    fireEvent.keyDown(tabs[0], { key: "End" });
+    expect(document.activeElement).toBe(tabs.at(-1));
+    fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tabs[0]);
+  });
+
   it("falls back to the stats metric count until the metric list loads", () => {
     const telemetry = makeTelemetryHandle([]);
     telemetry.state.metrics = [];
@@ -416,6 +435,24 @@ describe("AppView validation tab", () => {
     expect(helpMap["9"]).toMatch(/config/i);
     expect(helpMap["0"]).toMatch(/instrumentation/i);
     expect(helpMap["P"]).toMatch(/pause/i);
+  });
+
+  it("opens Organization standards and preserves unsaved YAML while switching tabs", async () => {
+    stubCloudStatusFetch();
+    render(<AppView telemetry={makeTelemetryHandle([])} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Organization standards" }));
+    const editor = await screen.findByRole("textbox", { name: "Rules YAML" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Change source" }).hasAttribute("disabled")).toBe(false));
+    act(() => EditorView.findFromDOM(editor)!.dispatch({ changes: { from: 0, to: EditorView.findFromDOM(editor)!.state.doc.length, insert: "# Unsaved author comment\nrules: [" } }));
+    fireEvent.click(screen.getByRole("tab", { name: /overview/i }));
+    expect(screen.queryByRole("textbox", { name: "Rules YAML" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Organization standards" }));
+    expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "Rules YAML" }))!.state.doc.toString()).toBe("# Unsaved author comment\nrules: [");
+    const content = screen.getByRole("textbox", { name: "Rules YAML" });
+    fireEvent.keyDown(content.querySelector(".cm-line")!, {key: "1"});
+    fireEvent.keyDown(content, {key: "p"});
+    expect(screen.getByRole("tab", {name: "Organization standards"}).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Forms" })).toBeNull();
   });
 
   it("switches to the Cloud tab with the 8 shortcut", async () => {
@@ -604,10 +641,11 @@ describe("AppView main tab keyboard navigation", () => {
 
   it("ArrowRight wraps focus from last tab back to first", async () => {
     stubCloudStatusFetch();
-    window.history.replaceState({}, "", "/?tab=config");
+    window.history.replaceState({}, "", "/?tab=rules");
     const telemetry = makeTelemetryHandle([]);
     render(<AppView telemetry={telemetry} />);
-    expect((await screen.findByRole("tab", { name: "Config" })).getAttribute("aria-selected")).toBe("true");
+    await screen.findByRole("tab", { name: "Config" });
+    expect(screen.getByRole("tab", { name: "Organization standards" }).getAttribute("aria-selected")).toBe("true");
 
     const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
     fireEvent.keyDown(tablist, { key: "ArrowRight" });
@@ -627,9 +665,9 @@ describe("AppView main tab keyboard navigation", () => {
     const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
     fireEvent.keyDown(tablist, { key: "ArrowLeft" });
 
-    const configTab = screen.getByRole("tab", { name: "Config" });
-    expect(configTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(configTab);
+    const lastTab = screen.getByRole("tab", { name: "Organization standards" });
+    expect(lastTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(lastTab);
   });
 
   it("End key moves focus to the last tab", async () => {
@@ -641,9 +679,9 @@ describe("AppView main tab keyboard navigation", () => {
     const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
     fireEvent.keyDown(tablist, { key: "End" });
 
-    const configTab = screen.getByRole("tab", { name: "Config" });
-    expect(configTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(configTab);
+    const lastTab = screen.getByRole("tab", { name: "Organization standards" });
+    expect(lastTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(lastTab);
   });
 
   it("Home key moves focus to the first tab from any position", () => {

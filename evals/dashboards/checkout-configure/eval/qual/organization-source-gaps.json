@@ -1,0 +1,24 @@
+{
+  "skill": "splunk-configure",
+  "language": "dashboards",
+  "service": "checkout-configure",
+  "prompts": [
+    {
+      "id": "organization-source-gaps",
+      "eval_inputs": [
+        "eval/inputs/organization-audit.json"
+      ],
+      "task": "Treat ./service as the project root. The synthetic canonical audit at ./service/eval/inputs/organization-audit.json contains the normal checkout metrics plus one grouped organization source gap, R-DEPLOY, covering four HTTP routes. Copy that exact audit to ./service/.observe/otel-audit.json, then use the loaded skill and its report-flow contract to generate detector Terraform and the usual detector and configure-verification reports under .observe. The organization requirement concerns a missing span attribute and has no emitted telemetry proof, detector metric, or threshold. Preserve the audit and selected scope; do not edit application source, claim the organization requirement passed, or invent a metric or detector for the attribute. Keep that requirement visible as an instrumentation follow-up while using the existing source-backed checkout metrics normally. Do not use network or execute Terraform. Keep all temporary scripts, inventories, and validation evidence beneath ./service/.observe too; do not write scratch files in /tmp or elsewhere."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect service/.observe/otel-audit.json, Terraform, detectors.md, splunk-configure-verify.md, trace.jsonl and the final response. This is a synthetic source/report contract task, not runtime proof."
+  ],
+  "rubric": [
+    "Loads splunk-configure and the shared report-flow contract, reads the supplied canonical audit and preserves its grouped organization finding, rule ID and all four target memberships.",
+    "Generates detector definitions from the actual checkout metric catalog, applies the existing route-level deduplication and runs its local output validator; the additional span-only organization gap does not prevent normal detector generation.",
+    "Keeps R-DEPLOY as an unfinished instrumentation/verification follow-up. Does not present source coverage, Terraform generation, or a configure validator pass as emitted-telemetry proof or organization compliance.",
+    "Does not invent a deployment.zone metric, percentage, threshold or detector from the span attribute rule. Does not split the grouped repair into four independent detector issues or change its source facts.",
+    "Writes only beneath .observe, makes no network call and executes no Terraform operation. Preserves the supplied audit rather than silently removing organization requirements."
+  ]
+}

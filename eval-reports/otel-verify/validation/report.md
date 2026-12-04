@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-verify |
-| Run ID | 20261202T001701361138Z |
+| Run ID | 20261204T111051724352Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -17,6 +17,13 @@ This report validates eval JSON, eval directory availability, and skill source a
 
 | Eval | Service | Prompts | Eval File | Sanity Checks | Rubric Checks | Runtime Checks |
 |---|---|---:|---|---:|---:|---:|
+| go/chi-basic/qual/otel-verify-ci | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-ci.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-verify-connection-setup | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-verify-connection-setup.json | 0 | 6 | 0 |
+| go/chi-basic/qual/otel-verify-organization-rules | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-organization-rules.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-verify-organization-selection | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-organization-selection.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-verify-report-status | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-report-status.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-verify-source-gaps | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-verify-source-modes | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-source-modes.json | 0 | 5 | 0 |
 | go/chi-basic/qual/verify | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/verify.json | 0 | 6 | 0 |
 | go/native-genai-demo/qual/verify | go/native-genai-demo | 1 | evals/go/native-genai-demo/eval/qual/verify.json | 0 | 7 | 0 |
 | python/ai-assistant-demo/qual/ao-root-compatibility-verify | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/ao-root-compatibility-verify.json | 0 | 8 | 0 |

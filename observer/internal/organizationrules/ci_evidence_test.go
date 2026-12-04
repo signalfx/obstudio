@@ -1,0 +1,339 @@
+package organizationrules
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func ciEvidenceFixture(t *testing.T) (string, *File) {
+	t.Helper()
+	root, _, _ := guidanceFixture(t)
+	raw, err := os.ReadFile("testdata/rules.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := Validate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := CodeIdentity(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := Bindings{Code: code, Rules: file.Hash}
+	report := Verification{Status: "PASS", Bindings: bindings}
+	for _, rule := range file.Rules {
+		report.Checks = append(report.Checks, RequiredCheck{Rule: rule, Attempts: []Attempt{{Status: "PASS", Bindings: bindings}}})
+	}
+	if err := os.Mkdir(filepath.Join(root, ".observe"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeCIJSON(t, filepath.Join(root, InstrumentationPath), map[string]any{"organization_rules": report})
+	evidence, err := CreateEvidence(context.Background(), root, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEvidence(root, evidence); err != nil {
+		t.Fatal(err)
+	}
+	return root, file
+}
+
+func writeCIJSON(t *testing.T, path string, value any) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCIBasicEvidenceDetectsMissingStaleAndChangedInputs(t *testing.T) {
+	for _, scenario := range []struct {
+		name, code string
+		change     func(*testing.T, string, *File)
+	}{
+		{"current", "", func(*testing.T, string, *File) {}},
+		{"missing_folder", "evidence_missing", func(t *testing.T, r string, _ *File) {
+			if err := os.RemoveAll(filepath.Join(r, ".observe")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"missing_evidence", "evidence_missing", func(t *testing.T, r string, _ *File) {
+			if err := os.Remove(filepath.Join(r, EvidencePath)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"missing_report", "report_missing", func(t *testing.T, r string, _ *File) {
+			if err := os.Remove(filepath.Join(r, InstrumentationPath)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"changed_source", "source_file_changed", func(t *testing.T, r string, _ *File) {
+			if err := os.WriteFile(filepath.Join(r, "app.py"), []byte("changed\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"added_source", "source_file_changed", func(t *testing.T, r string, _ *File) {
+			if err := os.WriteFile(filepath.Join(r, "another.py"), []byte("added\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"deleted_source", "source_file_deleted", func(t *testing.T, r string, _ *File) {
+			if err := os.Remove(filepath.Join(r, "app.py")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"renamed_source", "source_file_deleted", func(t *testing.T, r string, _ *File) {
+			if err := os.Rename(filepath.Join(r, "app.py"), filepath.Join(r, "renamed.py")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"report_formatting", "", func(t *testing.T, r string, _ *File) {
+			p := filepath.Join(r, InstrumentationPath)
+			data, _ := os.ReadFile(p)
+			if err := os.WriteFile(p, append(data, '\n'), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"failed_report", "report_invalid", func(t *testing.T, r string, _ *File) {
+			p := filepath.Join(r, InstrumentationPath)
+			data, _ := os.ReadFile(p)
+			data = []byte(strings.Replace(string(data), `"status":"PASS"`, `"status":"FAIL"`, 1))
+			if err := os.WriteFile(p, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"invalid_report", "report_invalid", func(t *testing.T, r string, _ *File) {
+			if err := os.WriteFile(filepath.Join(r, InstrumentationPath), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"invalid_evidence", "evidence_invalid", func(t *testing.T, r string, _ *File) {
+			if err := os.WriteFile(filepath.Join(r, EvidencePath), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"changed_approved_rules", "rules_mismatch", func(_ *testing.T, _ string, f *File) { f.Hash = Digest([]byte("new policy")) }},
+		{"changed_rules_version", "rules_version_mismatch", func(_ *testing.T, _ string, f *File) { f.APIVersion = "obstudio.rules/v1alpha4" }},
+		{"checkout_umask", "", func(t *testing.T, r string, _ *File) {
+			if err := os.Chmod(filepath.Join(r, "app.py"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"executable_flag", "", func(t *testing.T, r string, _ *File) {
+			if err := os.Chmod(filepath.Join(r, "app.py"), 0755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"generated_other_report", "", func(t *testing.T, r string, _ *File) {
+			writeCIJSON(t, filepath.Join(r, ".observe/other.json"), map[string]string{"status": "other"})
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			root, file := ciEvidenceFixture(t)
+			scenario.change(t, root, file)
+			report := CheckEvidence(context.Background(), root, "revision", file)
+			if scenario.code == "" {
+				if report.Status != "PASS" || len(report.Issues) != 0 {
+					t.Fatalf("%+v", report)
+				}
+				return
+			}
+			if report.Status != "BLOCKED" {
+				t.Fatalf("%+v", report)
+			}
+			for _, issue := range report.Issues {
+				if issue.Code == scenario.code {
+					return
+				}
+			}
+			t.Fatalf("missing %s: %+v", scenario.code, report)
+		})
+	}
+}
+
+func TestCIEvidenceReadsLegacyModesWithoutBindingPermissions(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "permissions_only", true: "source_changed"}[changed], func(t *testing.T) {
+			root, file := ciEvidenceFixture(t)
+			raw, err := os.ReadFile(filepath.Join(root, EvidencePath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var evidence SubmittedEvidence
+			if err := json.Unmarshal(raw, &evidence); err != nil {
+				t.Fatal(err)
+			}
+			for i := range evidence.Files {
+				evidence.Files[i].Mode = "100644"
+			}
+			evidence.APIVersion = "obstudio.evidence/v1"
+			encoded, _ := json.Marshal(evidence.Files)
+			evidence.CodeHash = Digest(encoded)
+			writeCIJSON(t, filepath.Join(root, EvidencePath), evidence)
+			raw, err = os.ReadFile(filepath.Join(root, InstrumentationPath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var document struct {
+				Rules Verification `json:"organization_rules"`
+			}
+			if err := json.Unmarshal(raw, &document); err != nil {
+				t.Fatal(err)
+			}
+			document.Rules.Bindings.Code = evidence.CodeHash
+			for i := range document.Rules.Checks {
+				for j := range document.Rules.Checks[i].Attempts {
+					document.Rules.Checks[i].Attempts[j].Bindings.Code = evidence.CodeHash
+				}
+			}
+			writeCIJSON(t, filepath.Join(root, InstrumentationPath), document)
+			if err := os.Chmod(filepath.Join(root, "app.py"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if changed {
+				if err := os.WriteFile(filepath.Join(root, "app.py"), []byte("changed source\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := CheckEvidence(context.Background(), root, "revision", file)
+			if !changed && report.Status != "PASS" || changed && report.Status != "BLOCKED" {
+				t.Fatal(report)
+			}
+		})
+	}
+}
+
+func TestCIBasicCannotStampOldOrUnfinishedInstrumentation(t *testing.T) {
+	for _, scenario := range []string{"stale", "failed", "empty_checks", "bad_json"} {
+		t.Run(scenario, func(t *testing.T) {
+			root, file := ciEvidenceFixture(t)
+			path := filepath.Join(root, InstrumentationPath)
+			data, _ := os.ReadFile(path)
+			switch scenario {
+			case "stale":
+				if err := os.WriteFile(filepath.Join(root, "app.py"), []byte("new source"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "failed":
+				data = []byte(strings.Replace(string(data), `"status":"PASS"`, `"status":"FAIL"`, 1))
+			case "empty_checks":
+				var doc map[string]map[string]any
+				_ = json.Unmarshal(data, &doc)
+				doc["organization_rules"]["checks"] = []any{}
+				data, _ = json.Marshal(doc)
+			case "bad_json":
+				data = []byte("[]")
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := CreateEvidence(context.Background(), root, file); err == nil {
+				t.Fatal("stamped invalid results")
+			}
+		})
+	}
+}
+
+func TestCIEvidenceRejectsReportAndDirectoryLinks(t *testing.T) {
+	for _, name := range []string{EvidencePath, InstrumentationPath, ".observe"} {
+		t.Run(name, func(t *testing.T) {
+			root, file := ciEvidenceFixture(t)
+			path := filepath.Join(root, name)
+			moved := filepath.Join(t.TempDir(), "original")
+			if err := os.Rename(path, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(moved, path); err != nil {
+				t.Skip(err)
+			}
+			if report := CheckEvidence(context.Background(), root, "revision", file); report.Status != "BLOCKED" {
+				t.Fatal(report)
+			}
+			if name != EvidencePath {
+				if _, err := CreateEvidence(context.Background(), root, file); err == nil {
+					t.Fatal("accepted linked report")
+				}
+			}
+		})
+	}
+}
+
+func TestCIEvidenceRejectsMalformedHashesAndManifestChanges(t *testing.T) {
+	for _, field := range []string{"codeHash", "rulesHash"} {
+		t.Run(field, func(t *testing.T) {
+			root, file := ciEvidenceFixture(t)
+			path := filepath.Join(root, EvidencePath)
+			raw, _ := os.ReadFile(path)
+			var doc map[string]any
+			_ = json.Unmarshal(raw, &doc)
+			doc[field] = ""
+			writeCIJSON(t, path, doc)
+			if report := CheckEvidence(context.Background(), root, "revision", file); report.Status != "BLOCKED" || report.Issues[0].Code != "evidence_invalid" {
+				t.Fatal(report)
+			}
+		})
+	}
+}
+
+func TestCIEvidenceUsesCodeHashAndRulesHashWithoutReportHash(t *testing.T) {
+	root, file := ciEvidenceFixture(t)
+	raw, err := os.ReadFile(filepath.Join(root, EvidencePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := document["reportHash"]; ok {
+		t.Fatal("new evidence still contains reportHash")
+	}
+	if _, ok := document["reportCodeHash"]; ok {
+		t.Fatal("new evidence contains a second code hash")
+	}
+	if document["apiVersion"] != EvidenceVersion {
+		t.Fatal("new evidence uses an earlier format")
+	}
+	for _, file := range document["files"].([]any) {
+		if _, ok := file.(map[string]any)["mode"]; ok {
+			t.Fatal("new evidence includes file permissions")
+		}
+	}
+	code, _, err := CodeIdentity(context.Background(), root)
+	if err != nil || document["codeHash"] != code || document["rulesHash"] != file.Hash {
+		t.Fatal(document, code, err)
+	}
+	// Older evidence remains readable; its removed reportHash is ignored.
+	document["reportHash"] = "legacy-unused-value"
+	legacyCode := Digest([]byte("legacy runtime source identity"))
+	document["reportCodeHash"] = legacyCode
+	var legacy struct {
+		Rules Verification `json:"organization_rules"`
+	}
+	raw, err = os.ReadFile(filepath.Join(root, InstrumentationPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	legacy.Rules.Bindings.Code = legacyCode
+	for i := range legacy.Rules.Checks {
+		for j := range legacy.Rules.Checks[i].Attempts {
+			legacy.Rules.Checks[i].Attempts[j].Bindings.Code = legacyCode
+		}
+	}
+	writeCIJSON(t, filepath.Join(root, InstrumentationPath), legacy)
+	writeCIJSON(t, filepath.Join(root, EvidencePath), document)
+	if report := CheckEvidence(context.Background(), root, "revision", file); report.Status != "PASS" {
+		t.Fatal(report)
+	}
+}

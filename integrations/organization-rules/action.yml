@@ -1,0 +1,63 @@
+name: Studio organization rules
+description: Validate organization reports or run Studio audit and verification skills
+inputs:
+  installation:
+    description: Absolute directory containing an installed Studio CI bundle
+    default: /opt/organization-rules
+  bundle:
+    description: Optional local CI bundle archive to install for this job
+    default: ''
+  bundle-sha256:
+    description: Required SHA-256 checksum when supplying a bundle archive
+    default: ''
+  candidate:
+    description: Application checkout directory
+    default: .
+  commit:
+    description: Commit checked out in the application directory
+    default: ${{ github.event.pull_request.head.sha || github.sha }}
+  mode:
+    description: basic validates reports; agent runs audit and verification skills
+    default: basic
+  rules-url:
+    description: Optional remote rules link, fetched once before checks
+    default: ''
+outputs:
+  reports:
+    description: Directory containing CI results and skill reports
+    value: ${{ steps.verify.outputs.reports }}
+runs:
+  using: composite
+  steps:
+    - name: Check organization rules
+      id: verify
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}
+        INSTALLATION: ${{ inputs.installation }}
+        BUNDLE: ${{ inputs.bundle }}
+        BUNDLE_SHA256: ${{ inputs.bundle-sha256 }}
+        APPLICATION: ${{ inputs.candidate }}
+        CANDIDATE_SHA: ${{ inputs.commit }}
+        ORG_RULES_MODE: ${{ inputs.mode }}
+        APPROVED_RULES_URL: ${{ inputs.rules-url }}
+      run: |
+        set -euo pipefail
+        export OBSTUDIO_CI_ROOT="$INSTALLATION"
+        if [[ -n "$BUNDLE" ]]; then
+          OBSTUDIO_CI_ROOT=$(mktemp -d "$RUNNER_TEMP/obstudio-install.XXXXXXXX")
+          rmdir "$OBSTUDIO_CI_ROOT"
+          python3 "$ACTION_ROOT/install.py" --archive "$BUNDLE" --sha256 "$BUNDLE_SHA256" --destination "$OBSTUDIO_CI_ROOT"
+        fi
+        export CANDIDATE
+        CANDIDATE=$(cd "$APPLICATION" && pwd -P)
+        ORG_RULES_ARTIFACTS=$(mktemp -d "$RUNNER_TEMP/obstudio-reports.XXXXXXXX")
+        rmdir "$ORG_RULES_ARTIFACTS"
+        export ORG_RULES_ARTIFACTS
+        printf 'reports=%s\n' "$ORG_RULES_ARTIFACTS" >> "$GITHUB_OUTPUT"
+        result=0
+        bash "$OBSTUDIO_CI_ROOT/run-package.sh" || result=$?
+        if [[ -f "$ORG_RULES_ARTIFACTS/organization-rules-ci.md" ]]; then
+          cat "$ORG_RULES_ARTIFACTS/organization-rules-ci.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$result"

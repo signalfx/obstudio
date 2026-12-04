@@ -103,9 +103,13 @@ export interface ObserverHostTelemetryMessage {
 
 interface VSCodeWebviewAPI {
   postMessage(message: unknown): void;
+  getState?(): unknown;
+  setState?(state: unknown): void;
 }
 
 type ObserverHostRequest =
+  | { kind: "view-state"; key: "organization-rules-draft"; state?: unknown }
+  | { kind: "save-file"; fileName: string; content: string }
   | {
     body?: string;
     kind: "http";
@@ -162,7 +166,17 @@ function isLogsMutation(request: ObserverHostRequest): boolean {
 }
 
 function requestTimeoutMs(request: ObserverHostRequest): number {
-  if (request.kind === "http") return isLogsMutation(request) ? logsHostRequestTimeoutMs : hostRequestTimeoutMs;
+  if (request.kind === "save-file") return 5 * 60_000;
+  if (request.kind === "view-state") return hostRequestTimeoutMs;
+  if (request.kind === "http" && request.path === "/api/organization/rules/models") return 30_000;
+  if (request.kind === "http" && isLogsMutation(request)) return logsHostRequestTimeoutMs;
+  if (request.kind === "http") {
+    const path = request.path;
+    if (path === "/api/organization/rules/source" || path === "/api/organization/rules/resolve") return 600_000;
+    if (path === "/api/organization/rules/convert") return 500_000;
+    if (path.startsWith("/api/organization/rules/connections/") || path.startsWith("/api/organization/rules/documents/")) return 60_000;
+    return hostRequestTimeoutMs;
+  }
   if (cimdCloudActions.has(request.action)) return cimdCloudRequestTimeoutMs;
   if (request.action === "initialize") return cloudInitializeHostRequestTimeoutMs;
   if (connectionCloudActions.has(request.action)) return cloudHostRequestTimeoutMs;
@@ -201,6 +215,64 @@ export function isObserverIDEHost(): boolean {
   return observerHostAPI() !== null;
 }
 
+function hasHostCapability(name: string): boolean {
+  return window.document.querySelector('meta[name="obstudio-host-capabilities"]')?.getAttribute("content")?.split(" ").includes(name) ?? false;
+}
+
+export async function readObserverViewState(key: "organization-rules-draft"): Promise<unknown> {
+  const api = observerHostAPI();
+  if (api && hasHostCapability("view-state")) {
+    try { return await callObserverHost({ kind: "view-state", key }); } catch { /* Use the webview snapshot if host storage is unavailable. */ }
+  }
+  try {
+    const state = api?.getState?.();
+    return state && typeof state === "object" && !Array.isArray(state)
+      ? (state as Record<string, unknown>)[key] : undefined;
+  } catch { return undefined; }
+}
+
+export async function writeObserverViewState(key: "organization-rules-draft", value: unknown): Promise<boolean> {
+  const api = observerHostAPI();
+  if (!api) return true;
+  let supportedSize = false;
+  try { supportedSize = new TextEncoder().encode(JSON.stringify(value)).length <= 3 * 1024 * 1024; } catch { /* Ignore an invalid snapshot without touching other host state. */ }
+  const snapshot = supportedSize ? value : null;
+  try {
+    if (api.getState && api.setState) {
+      const state = api.getState();
+      if (state == null || (typeof state === "object" && !Array.isArray(state)))
+        api.setState({ ...(state as Record<string, unknown> | null), [key]: snapshot });
+    }
+    if (hasHostCapability("view-state")) await callObserverHost({ kind: "view-state", key, state: snapshot });
+    return supportedSize;
+  } catch { return false; }
+}
+
+export async function saveObserverFile(fileName: string, content: string): Promise<"saved" | "cancelled" | "started"> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(fileName))
+    throw new Error("Choose a file name without folders or special characters.");
+  if (new TextEncoder().encode(content).length > 1024 * 1024)
+    throw new Error("File downloads must be smaller than 1 MiB.");
+  if (observerHostAPI()) {
+    if (!hasHostCapability("save-file"))
+      throw new Error("File downloads need an updated Studio extension in this editor. Update it and reload the window.");
+    const result = await callObserverHost({ kind: "save-file", fileName, content });
+    if (!result || typeof result !== "object" || typeof (result as { saved?: unknown }).saved !== "boolean")
+      throw new Error("The editor did not confirm the file download. Try again.");
+    return (result as { saved: boolean }).saved ? "saved" : "cancelled";
+  }
+  const url = URL.createObjectURL(new Blob([content], { type: "application/yaml" }));
+  const anchor = window.document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  window.document.body.append(anchor);
+  try { anchor.click(); } finally {
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return "started";
+}
+
 export async function observerFetch(path: string, init?: RequestInit): Promise<Response> {
   const api = observerHostAPI();
   if (!api) return fetch(path, init);
@@ -211,6 +283,11 @@ export async function observerFetch(path: string, init?: RequestInit): Promise<R
   }
   if (init?.body !== undefined && typeof init.body !== "string") {
     throw new Error("Splunk Observability Studio host transport accepts only string request bodies.");
+  }
+  const bodyLimit = ["/api/organization/rules/convert", "/api/organization/rules/jobs"].includes(path.split("?")[0])
+    ? 2 * 1024 * 1024 : 1024 * 1024;
+  if (typeof init?.body === "string" && new TextEncoder().encode(init.body).length > bodyLimit) {
+    throw new Error("This request is too large for the editor. Use a smaller file or draft.");
   }
 
   const result = await callObserverHost({
@@ -335,7 +412,7 @@ function callObserverHost(request: ObserverHostRequest, signal?: AbortSignal): P
         if (!pending) return;
         pendingHostRequests.delete(requestId);
         pending.cleanup?.();
-        if (request.kind === "http" && !isLogsMutation(request)) {
+        if (request.kind !== "cloud" && !(request.kind === "http" && isLogsMutation(request))) {
           api.postMessage({ requestId, type: "obstudio.host.cancel" } satisfies ObserverHostCancelEnvelope);
           reject(new Error("The IDE did not respond. Try again."));
           return;
