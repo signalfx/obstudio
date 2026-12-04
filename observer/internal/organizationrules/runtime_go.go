@@ -102,7 +102,7 @@ func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
 			environment = append(environment, entry)
 		}
 	}
-	fixed := []string{"GOFLAGS= ", "GOWORK=off", "GOTOOLCHAIN=local", "GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "GOEXPERIMENT=", "GO111MODULE=on"}
+	fixed := []string{"GOFLAGS= ", "GOWORK=off", "GOTOOLCHAIN=local", "GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "GOEXPERIMENT=", "GO111MODULE=on", "CGO_ENABLED=0"}
 	query := exec.CommandContext(ctx, tool, append([]string{"env", "-json"}, transport...)...)
 	query.Dir = os.TempDir()
 	query.Env = append(append([]string{}, environment...), fixed...)
@@ -239,7 +239,7 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 	}
 	data, err := run("list", "-deps", "-json", "-mod="+auditedModuleMode(directory), target)
 	if err != nil {
-		return err
+		return fmt.Errorf("audited runtime requires a Go build with CGO_ENABLED=0; provide a pure Go package: %w", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	for {
@@ -262,6 +262,9 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 		}
 		if !within(root, actual) {
 			return fmt.Errorf("Go build dependency is outside audited source: %s", pkg.Dir)
+		}
+		if len(pkg.CgoFiles)+len(pkg.CFiles)+len(pkg.CXXFiles)+len(pkg.MFiles)+len(pkg.FFiles)+len(pkg.SFiles)+len(pkg.SwigFiles)+len(pkg.SwigCXXFiles)+len(pkg.SysoFiles) > 0 {
+			return fmt.Errorf("local assembly or native inputs require a separately bound build and are unsupported by the Go runtime verifier: %s", pkg.Dir)
 		}
 		inputs := [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.CFiles, pkg.CXXFiles, pkg.MFiles, pkg.HFiles, pkg.FFiles, pkg.SFiles, pkg.SwigFiles, pkg.SwigCXXFiles, pkg.SysoFiles, pkg.EmbedFiles}
 		for _, group := range inputs {

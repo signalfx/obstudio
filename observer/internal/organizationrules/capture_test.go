@@ -5,8 +5,10 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,95 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 )
+
+func TestRawCaptureRejectsNonfiniteNumbersWithoutLosingFiniteZero(t *testing.T) {
+	for _, value := range []struct {
+		name  string
+		value float64
+		valid bool
+	}{{"NaN", math.NaN(), false}, {"positive-infinity", math.Inf(1), false}, {"negative-infinity", math.Inf(-1), false}, {"finite-zero", 0, true}} {
+		for _, location := range []string{"gauge", "sum", "histogram-sum", "histogram-bounds", "resource", "nested-resource", "attributes", "nested-attributes", "log-body", "nested-log-body"} {
+			t.Run(value.name+"/"+location, func(t *testing.T) {
+				signal := "metrics"
+				var body []byte
+				var err error
+				if location == "gauge" || location == "sum" || strings.HasPrefix(location, "histogram-") {
+					data := pmetric.NewMetrics()
+					resource := data.ResourceMetrics().AppendEmpty()
+					resource.Resource().Attributes().PutStr("service.name", "orders")
+					metric := resource.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+					metric.SetName("measurement")
+					if strings.HasPrefix(location, "histogram-") {
+						histogram := metric.SetEmptyHistogram()
+						histogram.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+						point := histogram.DataPoints().AppendEmpty()
+						point.SetStartTimestamp(100)
+						point.SetTimestamp(201)
+						point.SetCount(1)
+						point.SetSum(value.value)
+						point.BucketCounts().FromRaw([]uint64{1})
+						if location == "histogram-bounds" {
+							point.SetSum(0)
+							point.ExplicitBounds().FromRaw([]float64{value.value})
+							point.BucketCounts().FromRaw([]uint64{1, 0})
+						}
+					} else {
+						points := metric.SetEmptyGauge().DataPoints()
+						if location == "sum" {
+							sum := metric.SetEmptySum()
+							sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+							points = sum.DataPoints()
+						}
+						point := points.AppendEmpty()
+						point.SetStartTimestamp(100)
+						point.SetTimestamp(201)
+						point.SetDoubleValue(value.value)
+					}
+					body, err = (&pmetric.ProtoMarshaler{}).MarshalMetrics(data)
+				} else {
+					signal = "logs"
+					data := plog.NewLogs()
+					resource := data.ResourceLogs().AppendEmpty()
+					resource.Resource().Attributes().PutStr("service.name", "orders")
+					record := resource.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+					record.SetTimestamp(201)
+					container := record.Attributes()
+					if strings.Contains(location, "resource") {
+						container = resource.Resource().Attributes()
+					}
+					if location == "log-body" {
+						record.Body().SetDouble(value.value)
+					} else if location == "nested-log-body" {
+						record.Body().SetEmptyMap().PutEmptySlice("values").AppendEmpty().SetEmptyMap().PutDouble("measurement", value.value)
+					} else if strings.HasPrefix(location, "nested-") {
+						container.PutEmptyMap("nested").PutEmptySlice("values").AppendEmpty().SetDouble(value.value)
+					} else {
+						container.PutDouble("measurement", value.value)
+					}
+					body, err = (&plog.ProtoMarshaler{}).MarshalLogs(data)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				capture := roundtripCapture(t, signal, body)
+				if _, err := json.Marshal(capture); err != nil {
+					t.Fatal("receiver retained an unpersistable number", err)
+				}
+				wantRows, wantRejected, wantStatus := 0, uint64(1), "BLOCKED"
+				if value.valid {
+					wantRows, wantRejected, wantStatus = 1, 0, "PASS"
+				}
+				if len(capture.Observations) != wantRows || capture.Rejected != wantRejected {
+					t.Fatal("nonfinite loss accounting or finite zero changed", capture)
+				}
+				check := RequiredCheck{Rule: Rule{Check: map[string]any{"type": "resource.attributes", "signals": []any{signal}, "attributes": map[string]any{"service.name": map[string]any{"present": true}}}}, Target: Target{Service: "orders"}}
+				if status, reason := Evaluate(check, capture); status != wantStatus {
+					t.Fatal("invalid capture became an observation result", status, reason)
+				}
+			})
+		}
+	}
+}
 
 func TestRawCaptureSnapshotDoesNotWaitForRequestBody(t *testing.T) {
 	collector := NewRawCapture(Capture{})

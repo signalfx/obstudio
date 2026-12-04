@@ -2,6 +2,7 @@ package organizationrules
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -441,6 +442,42 @@ func TestTypedRuntimeCancellationPreservesHistoryAndUnfinishedChecks(t *testing.
 		}
 		if index > 0 && !strings.Contains(check.Attempts[1].Reason, "interrupted") {
 			t.Fatal("remaining check did not stay unfinished", check.ID)
+		}
+	}
+}
+
+func TestRuntimePersistsNonfiniteCaptureAsBlockedAndKeepsEveryAttempt(t *testing.T) {
+	file, inventory, bindings, _ := verificationFixture(t)
+	bindings = runtimeSourceBindings(t, "../..", bindings)
+	inventory.CodeHash = bindings.Code
+	report := Plan(file, inventory, bindings)
+	for index := range report.Checks {
+		report.Checks[index].Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Reason: "prior attempt"}}
+	}
+	inputs := TestInputs{Applications: map[string]ApplicationInput{"app": {GoPackage: "./internal/organizationrules/testdata/rawapp", Env: map[string]string{"BROKEN": "nonfinite"}, ShutdownPath: "/shutdown"}}}
+	for _, target := range []string{"app", "get-orders"} {
+		inputs.Requests = append(inputs.Requests, RequestInput{Target: target, Case: "success", Method: "GET", Path: "/orders", ExpectedStatus: 200}, RequestInput{Target: target, Case: "server_error", Method: "GET", Path: "/orders?error=1", ExpectedStatus: 500})
+	}
+	path := filepath.Join(t.TempDir(), "otel-verify.json")
+	persisted := 0
+	persist := func(value Verification) error { persisted++; return MergeSection(path, "organization_rules", value) }
+	if err := RunChecks(context.Background(), "../..", &report, inputs, RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}, persist); err != nil {
+		t.Fatal("invalid telemetry prevented a blocked report from being persisted", err)
+	}
+	report.Finish(bindings)
+	if err := persist(report); err != nil {
+		t.Fatal(err)
+	}
+	var stored struct {
+		Organization Verification `json:"organization_rules"`
+	}
+	data, err := ReadReport(path)
+	if err != nil || json.Unmarshal(data, &stored) != nil || stored.Organization.Status != "BLOCKED" || persisted != len(report.Checks)+1 {
+		t.Fatal("incomplete stream lost its report or remaining checks", err)
+	}
+	for _, check := range stored.Organization.Checks {
+		if len(check.Attempts) != 2 || check.Attempts[0].Reason != "prior attempt" || check.Attempts[1].Status != "BLOCKED" || check.Attempts[1].Capture == nil || check.Attempts[1].Capture.Rejected != 1 {
+			t.Fatal("invalid stream lost history or became proof", check.ID)
 		}
 	}
 }

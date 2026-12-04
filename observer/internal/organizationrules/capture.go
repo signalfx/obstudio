@@ -3,6 +3,7 @@ package organizationrules
 import (
 	"compress/gzip"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"strings"
@@ -113,11 +114,41 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *RawCapture) add(row Observation) {
+	if containsNonfinite(row.Resource) || containsNonfinite(row.Attributes) || containsNonfinite(row.Body) || containsNonfinite(row.Value) {
+		c.data.Rejected++
+		return
+	}
 	if len(c.data.Observations) >= 100000 {
 		c.data.Dropped++
 		return
 	}
 	c.data.Observations = append(c.data.Observations, row)
+}
+
+func containsNonfinite(value any) bool {
+	switch value := value.(type) {
+	case float64:
+		return math.IsNaN(value) || math.IsInf(value, 0)
+	case map[string]any:
+		for _, child := range value {
+			if containsNonfinite(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range value {
+			if containsNonfinite(child) {
+				return true
+			}
+		}
+	case []float64:
+		for _, child := range value {
+			if math.IsNaN(child) || math.IsInf(child, 0) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *RawCapture) traces(data ptrace.Traces) {

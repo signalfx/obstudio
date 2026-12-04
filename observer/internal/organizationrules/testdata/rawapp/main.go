@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -76,6 +77,9 @@ func main() {
 		p.SetTimestamp(pcommon.NewTimestampFromTime(time.Now()))
 		p.SetCount(1)
 		p.SetSum(.01)
+		if os.Getenv("BROKEN") == "nonfinite" {
+			p.SetSum(math.NaN())
+		}
 		p.BucketCounts().FromRaw([]uint64{1})
 		attrs(p.Attributes())
 		logs = plog.NewLogs()

@@ -220,3 +220,80 @@ func TestGoBuildRejectsReportMetadataAsCompiledSource(t *testing.T) {
 		t.Fatal("compiled report data deliberately excluded from code identity")
 	}
 }
+
+func TestGoBuildDisablesCgoAndBlocksLocalNativeInputs(t *testing.T) {
+	tool := filepath.Join(runtime.GOROOT(), "bin", "go")
+	config := RuntimeConfig{TimeoutSeconds: 30, GoBinary: tool}
+	t.Run("cgo-policy", func(t *testing.T) {
+		t.Setenv("CGO_ENABLED", "1")
+		environment, err := auditedGoEnvironment(context.Background(), tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(strings.Join(environment, "\n"), "CGO_ENABLED=0\n") {
+			t.Fatal("audited build retained an ambient cgo compiler")
+		}
+	})
+	t.Run("external-c-header", func(t *testing.T) {
+		compiler, err := exec.LookPath("cc")
+		if err != nil {
+			t.Skip("actual cgo regression requires the platform C compiler")
+		}
+		t.Setenv("CC", compiler)
+		header := filepath.Join(t.TempDir(), "value.h")
+		if err := os.WriteFile(header, []byte("static int answer(void) { return 41; }\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		root := runtimeBuildFixture(t, map[string]string{"go.mod": "module native-fixture\n\ngo 1.26.0\n", "main.go": "package main\n/*\n#include \"" + filepath.ToSlash(header) + "\"\n*/\nimport \"C\"\nimport \"fmt\"\nfunc main(){fmt.Print(C.answer())}\n"})
+		app, cleanup, err := prepareGoApplication(context.Background(), root, ApplicationInput{GoPackage: "."}, config)
+		if err == nil {
+			defer cleanup()
+			output, runErr := exec.Command(app.Command[0]).CombinedOutput()
+			t.Fatalf("unbound external C header produced an application: output=%q error=%v", output, runErr)
+		}
+		if !strings.Contains(err.Error(), "CGO_ENABLED=0") {
+			t.Fatal("cgo-only application did not explain the supported build mode", err)
+		}
+	})
+	for _, mode := range []string{"outside-header", "ignored-header", "inventoried-header"} {
+		t.Run(mode, func(t *testing.T) {
+			var instructions string
+			switch runtime.GOARCH {
+			case "arm64":
+				instructions = "MOVD $ANSWER, R0\nMOVD R0, ret+0(FP)\nRET\n"
+			case "amd64":
+				instructions = "MOVQ $ANSWER, AX\nMOVQ AX, ret+0(FP)\nRET\n"
+			default:
+				t.Skip("actual assembly fixture supports amd64 and arm64")
+			}
+			header := "value.h"
+			files := map[string]string{"go.mod": "module native-fixture\n\ngo 1.26.0\n", "main.go": "package main\nimport \"fmt\"\nfunc answer() int64\nfunc main(){fmt.Print(answer())}\n"}
+			if mode == "outside-header" {
+				header = filepath.ToSlash(filepath.Join(t.TempDir(), "outside.h"))
+				if err := os.WriteFile(header, []byte("#define ANSWER 41\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if mode == "ignored-header" {
+				files[".gitignore"] = "value.h\n"
+			} else {
+				files[header] = "#define ANSWER 41\n"
+			}
+			files["answer.s"] = "#include \"textflag.h\"\n#include \"" + header + "\"\nTEXT ·answer(SB),NOSPLIT,$0-8\n" + instructions
+			root := runtimeBuildFixture(t, files)
+			if mode == "ignored-header" {
+				if err := os.WriteFile(filepath.Join(root, header), []byte("#define ANSWER 41\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app, cleanup, err := prepareGoApplication(context.Background(), root, ApplicationInput{GoPackage: "."}, config)
+			if err == nil {
+				defer cleanup()
+				output, runErr := exec.Command(app.Command[0]).CombinedOutput()
+				t.Fatalf("unbound local native input produced an application: output=%q error=%v", output, runErr)
+			}
+			if !strings.Contains(err.Error(), "native") && !strings.Contains(err.Error(), "absent from audited inventory") {
+				t.Fatal("local native build did not explain its unsupported input", err)
+			}
+		})
+	}
+}
