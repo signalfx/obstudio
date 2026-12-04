@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func rulesChildEnvironment(configuration string) []string {
+func rulesChildEnvironment() []string {
 	environment := make([]string, 0, len(os.Environ()))
 	credentialNames := map[string]bool{"RULES_READ_TOKEN": true, "CI_JOB_TOKEN": true}
 	for _, entry := range os.Environ() {

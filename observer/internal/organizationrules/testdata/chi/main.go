@@ -34,11 +34,22 @@ func main() {
 func run() error {
 	ctx := context.Background()
 	broken := os.Getenv("BROKEN")
-	attributes := []attribute.KeyValue{attribute.String("service.name", os.Getenv("OTEL_SERVICE_NAME"))}
-	if broken != "resource" {
+	attributes := []attribute.KeyValue{}
+	identityMode := os.Getenv("SOURCE_RESOURCE_MODE")
+	if identityMode != "default_service" && identityMode != "declared_resource" {
+		attributes = append(attributes, attribute.String("service.name", "orders"))
+	}
+	if broken != "resource" && identityMode != "declared_resource" {
 		attributes = append(attributes, attribute.String("deployment.environment.name", "test"))
 	}
 	res := resource.NewWithAttributes("", attributes...)
+	if identityMode == "default_service" || identityMode == "declared_resource" {
+		combined, err := resource.Merge(resource.Default(), res)
+		if err != nil {
+			return err
+		}
+		res = combined
+	}
 	te, err := otlptracehttp.New(ctx)
 	if err != nil {
 		return err
@@ -79,6 +90,9 @@ func run() error {
 		}
 	}()
 	router.Get("/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if broken == "slow_request" {
+			time.Sleep(1200 * time.Millisecond)
+		}
 		incoming := propagation.TraceContext{}.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 		kind := trace.SpanKindServer
 		if broken == "span" {
@@ -89,7 +103,9 @@ func run() error {
 		attrs := []attribute.KeyValue{attribute.String("http.request.method", r.Method), attribute.String("http.route", chi.RouteContext(r.Context()).RoutePattern())}
 		span.SetAttributes(attrs...)
 		record := log.Record{}
-		record.SetTimestamp(time.Now())
+		if broken != "observed_timestamp_only" {
+			record.SetTimestamp(time.Now())
+		}
 		record.SetBody(log.StringValue("request completed"))
 		record.SetEventName("request.completed")
 		record.SetSeverity(log.SeverityInfo)

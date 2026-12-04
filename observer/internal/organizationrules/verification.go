@@ -158,6 +158,7 @@ type Observation struct {
 	Monotonic      bool           `json:"monotonic,omitempty"`
 	Start          uint64         `json:"start,omitempty"`
 	Time           uint64         `json:"time"`
+	ObservedTime   uint64         `json:"observedTime,omitempty"`
 	Value          any            `json:"value,omitempty"`
 	ValueType      string         `json:"valueType,omitempty"`
 }
@@ -223,7 +224,11 @@ func Evaluate(check RequiredCheck, capture Capture) (string, string) {
 		if typeName != "resource.attributes" && row.Resource["service.name"] != check.Target.Service {
 			continue
 		}
-		if row.Time < capture.RequestStarted {
+		timestamp := row.Time
+		if row.Signal == "logs" && timestamp == 0 {
+			timestamp = row.ObservedTime
+		}
+		if timestamp < capture.RequestStarted {
 			continue
 		}
 		switch row.Signal {

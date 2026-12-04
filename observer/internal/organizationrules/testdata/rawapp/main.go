@@ -34,7 +34,7 @@ func main() {
 		parentID := pcommon.SpanID([8]byte(parentBytes))
 		spanID := pcommon.SpanID{1, 2, 3, 4, 5, 6, 7, 8}
 		resource := func(attrs pcommon.Map) {
-			attrs.PutStr("service.name", os.Getenv("OTEL_SERVICE_NAME"))
+			attrs.PutStr("service.name", "orders")
 			if os.Getenv("BROKEN") != "resource" {
 				attrs.PutStr("deployment.environment.name", "test")
 			}

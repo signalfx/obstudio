@@ -1,9 +1,13 @@
 package organizationrules
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,9 +53,19 @@ func prepareGoApplication(parent context.Context, directory string, app Applicat
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(config.TimeoutSeconds)*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, tool, "build", "-mod=readonly", "-o", binary, app.GoPackage)
+	environment, err := auditedGoEnvironment(ctx, tool)
+	if err != nil {
+		cleanup()
+		return app, noop, err
+	}
+	if err := validateGoBuildInputs(ctx, tool, directory, app.GoPackage, environment); err != nil {
+		cleanup()
+		return app, noop, err
+	}
+	command := exec.CommandContext(ctx, tool, "build", "-mod="+auditedModuleMode(directory), "-o", binary, app.GoPackage)
 	command.Dir = directory
-	command.Env = rulesChildEnvironment("")
+	command.Env = environment
+	boundConversionProcess(command)
 	output := &boundedOutput{limit: 64 << 10}
 	command.Stdout = output
 	command.Stderr = output
@@ -60,14 +74,223 @@ func prepareGoApplication(parent context.Context, directory string, app Applicat
 		if ctx.Err() != nil {
 			return app, noop, errors.New("audited Go application build timed out or was interrupted")
 		}
-		return app, noop, fmt.Errorf("audited Go application build failed (%v): %s", err, strings.TrimSpace(output.String()))
+		return app, noop, fmt.Errorf("audited Go application build failed (%v): %s", err, redactGoDiagnostic(output.String(), environment))
 	}
 	data, err := os.ReadFile(binary)
 	if err != nil {
 		cleanup()
 		return app, noop, err
 	}
-	app.Command = []string{binary}
+	arguments := []string{}
+	if len(app.Command) > 1 {
+		arguments = app.Command[1:]
+	}
+	app.Command = append([]string{binary}, arguments...)
 	app.artifact = Digest(data)
 	return app, cleanup, nil
+}
+
+// Build selection cannot depend on ambient flags, workspace discovery or Go's
+// per-user environment file. The audited module still supplies dependency sums.
+func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
+	selectors := map[string]bool{"GOFLAGS": true, "GOWORK": true, "GOTOOLCHAIN": true, "GOOS": true, "GOARCH": true, "GOEXPERIMENT": true, "GOROOT": true, "GO111MODULE": true, "CGO_ENABLED": true, "CGO_CFLAGS": true, "CGO_CPPFLAGS": true, "CGO_CXXFLAGS": true, "CGO_FFLAGS": true, "CGO_LDFLAGS": true}
+	transport := []string{"GOPROXY", "GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOSUMDB", "GOVCS", "GOAUTH", "GOINSECURE", "GOPATH", "GOMODCACHE", "GOCACHE", "GOCACHEPROG"}
+	environment := []string{}
+	for _, entry := range rulesChildEnvironment() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !selectors[name] {
+			environment = append(environment, entry)
+		}
+	}
+	fixed := []string{"GOFLAGS= ", "GOWORK=off", "GOTOOLCHAIN=local", "GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "GOEXPERIMENT=", "GO111MODULE=on"}
+	query := exec.CommandContext(ctx, tool, append([]string{"env", "-json"}, transport...)...)
+	query.Dir = os.TempDir()
+	query.Env = append(append([]string{}, environment...), fixed...)
+	boundConversionProcess(query)
+	output := &boundedOutput{limit: 1 << 20}
+	query.Stdout = output
+	query.Stderr = &boundedOutput{limit: 64 << 10}
+	if err := query.Run(); err != nil {
+		return nil, errors.New("read Go dependency routing configuration failed; inspect the selected Go installation")
+	}
+	values := map[string]string{}
+	if json.Unmarshal(output.Bytes(), &values) != nil {
+		return nil, errors.New("selected Go installation returned invalid dependency routing configuration")
+	}
+	blocked := map[string]bool{"GOENV": true}
+	for name := range selectors {
+		blocked[name] = true
+	}
+	for _, name := range transport {
+		blocked[name] = true
+	}
+	result := []string{}
+	for _, entry := range environment {
+		name, _, _ := strings.Cut(entry, "=")
+		if !blocked[name] {
+			result = append(result, entry)
+		}
+	}
+	result = append(result, fixed...)
+	result = append(result, "GOENV=off")
+	for _, name := range transport {
+		result = append(result, name+"="+values[name])
+	}
+	return result, nil
+}
+
+func redactGoDiagnostic(message string, environment []string) string {
+	for _, entry := range environment {
+		name, value, _ := strings.Cut(entry, "=")
+		if name != "GOPROXY" && name != "GOSUMDB" && name != "GOAUTH" && name != "GOCACHEPROG" {
+			continue
+		}
+		for _, route := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '|' || r == ' ' }) {
+			parsed, err := url.Parse(route)
+			if err == nil && parsed.Scheme != "" && (parsed.User != nil || parsed.RawQuery != "") {
+				return "Go tool diagnostics omitted because dependency routing contains credentials"
+			}
+		}
+	}
+	return strings.TrimSpace(message)
+}
+
+type goBuildModule struct {
+	Dir     string
+	GoMod   string
+	Version string
+	Replace *goBuildModule
+}
+
+type goBuildPackage struct {
+	Dir                                                                                                                 string
+	Standard                                                                                                            bool
+	Module                                                                                                              *goBuildModule
+	GoFiles, CgoFiles, CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles, SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles []string
+}
+
+func validateGoBuildInputs(ctx context.Context, tool, directory, target string, environment []string) error {
+	root, err := filepath.Abs(directory)
+	if err != nil {
+		return err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	files, _, err := EvidenceSource(ctx, directory)
+	if err != nil {
+		return fmt.Errorf("read audited build inventory: %w", err)
+	}
+	inventory := map[string]bool{}
+	for _, file := range files {
+		inventory[filepath.ToSlash(file.Path)] = true
+	}
+	if !inventory["go.mod"] {
+		return errors.New("audited application must contain an inventoried go.mod at its root")
+	}
+	if auditedModuleMode(directory) == "vendor" && !inventory["vendor/modules.txt"] {
+		return errors.New("vendor module manifest is absent from audited inventory")
+	}
+
+	run := func(args ...string) ([]byte, error) {
+		command := exec.CommandContext(ctx, tool, args...)
+		command.Dir = root
+		command.Env = environment
+		boundConversionProcess(command)
+		output := &boundedOutput{limit: 16 << 20}
+		diagnostic := &boundedOutput{limit: 64 << 10}
+		command.Stdout = output
+		command.Stderr = diagnostic
+		if err := command.Run(); err != nil {
+			return nil, fmt.Errorf("inspect audited Go build inputs: %w: %s", err, redactGoDiagnostic(diagnostic.String(), environment))
+		}
+		return output.Bytes(), nil
+	}
+	cacheBytes, err := run("env", "GOMODCACHE")
+	if err != nil {
+		return err
+	}
+	moduleCache := strings.TrimSpace(string(cacheBytes))
+	if actual, e := filepath.EvalSymlinks(moduleCache); e == nil {
+		moduleCache = actual
+	}
+	within := func(base, path string) bool {
+		relative, err := filepath.Rel(base, path)
+		return err == nil && filepath.IsLocal(relative)
+	}
+	validateLocalInput := func(path string) error {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil || !within(root, resolved) {
+			return fmt.Errorf("Go build input escapes audited source: %s", path)
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		resolvedRelative, err := filepath.Rel(root, resolved)
+		if err != nil {
+			return err
+		}
+		if excludedSourcePath(filepath.ToSlash(resolvedRelative)) || (!inventory[filepath.ToSlash(relative)] && !inventory[filepath.ToSlash(resolvedRelative)]) {
+			return fmt.Errorf("Go build input is absent from audited inventory: %s", relative)
+		}
+		return nil
+	}
+	data, err := run("list", "-deps", "-json", "-mod="+auditedModuleMode(directory), target)
+	if err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var pkg goBuildPackage
+		if err := decoder.Decode(&pkg); err == io.EOF {
+			break
+		} else if err != nil {
+			return fmt.Errorf("decode audited Go build inputs: %w", err)
+		}
+		if pkg.Standard {
+			continue
+		}
+		actual, err := filepath.EvalSymlinks(pkg.Dir)
+		if err != nil {
+			return err
+		}
+		localReplace := pkg.Module != nil && pkg.Module.Replace != nil && pkg.Module.Replace.Version == ""
+		if !localReplace && pkg.Module != nil && pkg.Module.Version != "" && within(moduleCache, actual) {
+			continue
+		}
+		if !within(root, actual) {
+			return fmt.Errorf("Go build dependency is outside audited source: %s", pkg.Dir)
+		}
+		inputs := [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.CFiles, pkg.CXXFiles, pkg.MFiles, pkg.HFiles, pkg.FFiles, pkg.SFiles, pkg.SwigFiles, pkg.SwigCXXFiles, pkg.SysoFiles, pkg.EmbedFiles}
+		for _, group := range inputs {
+			for _, name := range group {
+				if err := validateLocalInput(filepath.Join(pkg.Dir, name)); err != nil {
+					return err
+				}
+			}
+		}
+
+		if pkg.Module != nil && pkg.Module.GoMod != "" {
+			for _, moduleInput := range []string{pkg.Module.GoMod, filepath.Join(filepath.Dir(pkg.Module.GoMod), "go.sum")} {
+				if _, err := os.Stat(moduleInput); errors.Is(err, os.ErrNotExist) {
+					continue
+				} else if err != nil {
+					return err
+				}
+				if err := validateLocalInput(moduleInput); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func auditedModuleMode(directory string) string {
+	if info, err := os.Stat(filepath.Join(directory, "vendor", "modules.txt")); err == nil && info.Mode().IsRegular() {
+		return "vendor"
+	}
+	return "readonly"
 }

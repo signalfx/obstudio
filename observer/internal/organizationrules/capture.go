@@ -1,7 +1,9 @@
 package organizationrules
 
 import (
+	"compress/gzip"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -31,19 +33,39 @@ func (c *RawCapture) Snapshot(complete bool) Capture {
 }
 
 func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	fail := func(message string) { c.data.Rejected++; http.Error(w, message, http.StatusBadRequest) }
+	fail := func(message string) {
+		c.mu.Lock()
+		c.data.Rejected++
+		c.mu.Unlock()
+		http.Error(w, message, http.StatusBadRequest)
+	}
 	if r.Method != "POST" {
 		fail("use POST")
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, (16<<20)+1))
+	var reader io.Reader = r.Body
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) {
+	case "", "identity":
+	case "gzip":
+		decoded, err := gzip.NewReader(r.Body)
+		if err != nil {
+			fail("malformed compressed OTLP body")
+			return
+		}
+		defer decoded.Close()
+		reader = decoded
+	default:
+		fail("unsupported OTLP content encoding")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(reader, (16<<20)+1))
 	if err != nil || len(body) > 16<<20 {
 		fail("OTLP body exceeds limit or is unreadable")
 		return
 	}
-	proto := r.Header.Get("Content-Type") == "application/x-protobuf"
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	proto := mediaType == "application/x-protobuf"
+	var ingest func()
 	switch r.URL.Path {
 	case "/v1/traces":
 		var data ptrace.Traces
@@ -53,7 +75,7 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data, err = (&ptrace.JSONUnmarshaler{}).UnmarshalTraces(body)
 		}
 		if err == nil {
-			c.traces(data)
+			ingest = func() { c.traces(data) }
 		}
 	case "/v1/metrics":
 		var data pmetric.Metrics
@@ -63,7 +85,7 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data, err = (&pmetric.JSONUnmarshaler{}).UnmarshalMetrics(body)
 		}
 		if err == nil {
-			c.metrics(data)
+			ingest = func() { c.metrics(data) }
 		}
 	case "/v1/logs":
 		var data plog.Logs
@@ -73,7 +95,7 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data, err = (&plog.JSONUnmarshaler{}).UnmarshalLogs(body)
 		}
 		if err == nil {
-			c.logs(data)
+			ingest = func() { c.logs(data) }
 		}
 	default:
 		fail("unknown signal path")
@@ -83,6 +105,9 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail("malformed OTLP payload")
 		return
 	}
+	c.mu.Lock()
+	ingest()
+	c.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte("{}"))
 }
@@ -105,6 +130,10 @@ func (c *RawCapture) traces(data ptrace.Traces) {
 			c.data.Dropped += uint64(ss.Scope().DroppedAttributesCount())
 			for k := 0; k < ss.Spans().Len(); k++ {
 				span := ss.Spans().At(k)
+				if span.TraceID().IsEmpty() || span.SpanID().IsEmpty() {
+					c.data.Rejected++
+					continue
+				}
 				c.data.Dropped += uint64(span.DroppedAttributesCount()) + uint64(span.DroppedEventsCount()) + uint64(span.DroppedLinksCount())
 				if span.Flags()&1 == 0 {
 					c.data.Sampling = "sampled_or_unknown"
@@ -126,7 +155,7 @@ func (c *RawCapture) logs(data plog.Logs) {
 			for k := 0; k < sl.LogRecords().Len(); k++ {
 				row := sl.LogRecords().At(k)
 				c.data.Dropped += uint64(row.DroppedAttributesCount())
-				c.add(Observation{Signal: "logs", Resource: resource, ResourceTypes: mapValueTypes(rl.Resource().Attributes()), Attributes: row.Attributes().AsRaw(), AttributeTypes: mapValueTypes(row.Attributes()), Name: row.EventName(), TraceID: row.TraceID().String(), SpanID: row.SpanID().String(), Severity: int(row.SeverityNumber()), Body: row.Body().AsRaw(), BodyType: valueType(row.Body()), Time: uint64(row.Timestamp())})
+				c.add(Observation{Signal: "logs", Resource: resource, ResourceTypes: mapValueTypes(rl.Resource().Attributes()), Attributes: row.Attributes().AsRaw(), AttributeTypes: mapValueTypes(row.Attributes()), Name: row.EventName(), TraceID: row.TraceID().String(), SpanID: row.SpanID().String(), Severity: int(row.SeverityNumber()), Body: row.Body().AsRaw(), BodyType: valueType(row.Body()), Time: uint64(row.Timestamp()), ObservedTime: uint64(row.ObservedTimestamp())})
 			}
 		}
 	}
@@ -163,14 +192,18 @@ func (c *RawCapture) metrics(data pmetric.Metrics) {
 						row.AttributeTypes = mapValueTypes(p.Attributes())
 						row.Start = uint64(p.StartTimestamp())
 						row.Time = uint64(p.Timestamp())
-						if p.ValueType() == pmetric.NumberDataPointValueTypeInt {
+						if p.Flags().NoRecordedValue() {
+							continue
+						}
+						switch p.ValueType() {
+						case pmetric.NumberDataPointValueTypeInt:
 							row.Value = p.IntValue()
 							row.ValueType = "Int"
-						} else {
+						case pmetric.NumberDataPointValueTypeDouble:
 							row.Value = p.DoubleValue()
 							row.ValueType = "Double"
-						}
-						if p.Flags().NoRecordedValue() {
+						default:
+							c.data.Rejected++
 							continue
 						}
 						c.add(row)

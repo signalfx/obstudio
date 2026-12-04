@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -143,12 +142,10 @@ func ReadReport(path string) ([]byte, error) {
 
 type ApplicationInput struct {
 	Service      string `json:"service,omitempty"`
-	Image        string `json:"image,omitempty"`
 	GoPackage    string `json:"goPackage,omitempty"`
 	artifact     string
 	Command      []string          `json:"command"`
 	Env          map[string]string `json:"env"`
-	ReadyPath    string            `json:"readyPath"`
 	ShutdownPath string            `json:"shutdownPath"`
 }
 
@@ -168,28 +165,22 @@ type TestInputs struct {
 }
 
 type RuntimeConfig struct {
-	SkillCommand          []string `json:"skillCommand,omitempty"`
-	CIMode                string   `json:"ciMode,omitempty"`
-	ReviewCommand         []string `json:"reviewCommand,omitempty"`
-	Isolation             string   `json:"isolation"`
-	GoBinary              string   `json:"goBinary,omitempty"`
-	Sampling              string   `json:"sampling"`
-	TimeoutSeconds        int      `json:"timeoutSeconds"`
-	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
-	ReviewAgent           string   `json:"reviewAgent,omitempty"`
-}
-
-func Run(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error) error {
-	return runRuntime(ctx, directory, report, inputs, config, persist, true)
+	Isolation      string `json:"isolation"`
+	GoBinary       string `json:"goBinary,omitempty"`
+	Sampling       string `json:"sampling"`
+	TimeoutSeconds int    `json:"timeoutSeconds"`
 }
 
 func RunChecks(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error) error {
-	return runRuntime(ctx, directory, report, inputs, config, persist, false)
-}
-
-func runRuntime(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error, review bool) error {
 	if config.TimeoutSeconds <= 0 || config.TimeoutSeconds > 120 {
 		return errors.New("timeoutSeconds must be between 1 and 120")
+	}
+	sourceReason := ""
+	if config.Isolation != "" && config.Isolation != "process" {
+		sourceReason = "container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application"
+	}
+	if sourceReason == "" && len(report.Checks) > 0 {
+		sourceReason = runtimeSourceReason(ctx, directory, report.Bindings)
 	}
 	history := map[string][]Attempt{}
 	prepared := map[string]ApplicationInput{}
@@ -204,9 +195,25 @@ func runRuntime(ctx context.Context, directory string, report *Verification, inp
 		history[check.ID] = check.Attempts
 	}
 	for index := range report.Checks {
+		if err := ctx.Err(); err != nil {
+			for remaining := index; remaining < len(report.Checks); remaining++ {
+				check := &report.Checks[remaining]
+				check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: "verification interrupted before this check completed"})
+			}
+			report.Status = "BLOCKED"
+			if persist != nil {
+				if persistErr := persist(*report); persistErr != nil {
+					return errors.Join(err, persistErr)
+				}
+			}
+			return err
+		}
 		check := &report.Checks[index]
 		attempt := Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: check.Blocked}
-		if check.Blocked == "" {
+		if sourceReason != "" {
+			attempt.Reason = sourceReason
+		}
+		if attempt.Reason == "" {
 			var request *RequestInput
 			for i := range inputs.Requests {
 				candidate := &inputs.Requests[i]
@@ -224,7 +231,7 @@ func runRuntime(ctx context.Context, directory string, report *Verification, inp
 				appID = check.Target.ID
 			}
 			app, found := inputs.Applications[appID]
-			if found && config.Isolation != "container" {
+			if found {
 				if ready, ok := prepared[appID]; ok {
 					app = ready
 				} else if _, attempted := buildErrors[appID]; !attempted {
@@ -245,12 +252,20 @@ func runRuntime(ctx context.Context, directory string, report *Verification, inp
 			} else if config.Sampling != "always_on" {
 				attempt.Reason = "application sampling configuration must be always_on"
 			} else {
-				capture, err := captureRequest(ctx, directory, app, *request, check.Target, config)
-				attempt.Capture = &capture
-				if err != nil {
-					attempt.Reason = err.Error()
+				if changed := runtimeSourceReason(ctx, directory, report.Bindings); changed != "" {
+					attempt.Reason = changed
 				} else {
-					attempt.Status, attempt.Reason = Evaluate(*check, capture)
+					capture, err := captureRequest(ctx, directory, app, *request, check.Target, config)
+					attempt.Capture = &capture
+					if err != nil {
+						attempt.Reason = err.Error()
+					} else {
+						if changed := runtimeSourceReason(ctx, directory, report.Bindings); changed != "" {
+							attempt.Reason = changed
+						} else {
+							attempt.Status, attempt.Reason = Evaluate(*check, capture)
+						}
+					}
 				}
 			}
 		}
@@ -262,10 +277,24 @@ func runRuntime(ctx context.Context, directory string, report *Verification, inp
 			}
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
-func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, config RuntimeConfig) (Capture, error) {
+func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings) string {
+	code, revision, err := CodeIdentity(ctx, directory)
+	if err != nil {
+		return "audited source identity is unavailable: " + err.Error()
+	}
+	if code != bindings.Code || revision != bindings.Commit {
+		return "audited source changed since planning; refresh audit and verification inputs"
+	}
+	return ""
+}
+
+func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, config RuntimeConfig) (result Capture, resultErr error) {
+	if config.Isolation != "" && config.Isolation != "process" {
+		return Capture{}, errors.New("container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application")
+	}
 	if app.Service != "" && app.Service != target.Service {
 		return Capture{}, errors.New("configured application service differs from audited service")
 	}
@@ -281,17 +310,18 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	ctx, cancel := context.WithTimeout(parent, time.Duration(config.TimeoutSeconds)*time.Second)
 	defer cancel()
 	artifact := app.artifact
-	if config.Isolation == "container" {
-		artifact = app.Image
-	}
 	data := Capture{Artifact: artifact, Sampling: config.Sampling, Isolated: true, Started: uint64(time.Now().UnixNano()), TraceID: randomHex(16), ParentID: randomHex(8), Observations: []Observation{}}
 	collector := NewRawCapture(data)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return data, err
 	}
-	server := &http.Server{Handler: collector, ReadHeaderTimeout: 5 * time.Second}
-	defer server.Close()
+	server := &http.Server{Handler: collector, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Duration(config.TimeoutSeconds) * time.Second}
+	complete := false
+	defer func() {
+		_ = server.Close()
+		result = collector.Snapshot(complete)
+	}()
 	go func() { _ = server.Serve(listener) }()
 	portListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -308,54 +338,13 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		}
 	}
 	for key, value := range app.Env {
-		if strings.ContainsAny(key, "=\x00") || strings.HasPrefix(key, "OTEL_") || key == "PORT" {
+		if strings.ContainsAny(key, "=\x00") || (strings.HasPrefix(key, "OTEL_") && key != "OTEL_SERVICE_NAME" && key != "OTEL_RESOURCE_ATTRIBUTES") || key == "PORT" {
 			return data, errors.New("application env cannot override verifier telemetry settings or PORT")
 		}
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	cmd.Env = append(cmd.Env, fmt.Sprintf("PORT=%d", port), "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+listener.Addr().String(), "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on", "OTEL_SERVICE_NAME="+target.Service)
-	if config.Isolation == "container" {
-		if !regexp.MustCompile(`^(?:[^\s]+@)?sha256:[0-9a-f]{64}$`).MatchString(app.Image) {
-			return data, errors.New("CI application image must be pinned by SHA-256 digest")
-		}
-		absolute, err := filepath.Abs(directory)
-		if err != nil {
-			return data, err
-		}
-		if strings.Contains(absolute, ",") {
-			return data, errors.New("container candidate path cannot contain commas")
-		}
-		containerDir, err := os.MkdirTemp("", "obstudio-application-container-*")
-		if err != nil {
-			return data, err
-		}
-		defer os.RemoveAll(containerDir)
-		cidfile := filepath.Join(containerDir, "id")
-		defer func() {
-			if id, err := os.ReadFile(cidfile); err == nil {
-				cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
-				defer stop()
-				_ = exec.CommandContext(cleanup, "docker", "rm", "--force", strings.TrimSpace(string(id))).Run()
-			}
-		}()
-		args := []string{"run", "--interactive", "--rm", "--cidfile", cidfile, "--network", "host", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128", "--user=65534:65534", "--tmpfs=/tmp:rw,noexec,nosuid,size=536870912", "--tmpfs=/obstudio-build:rw,exec,nosuid,nodev,size=134217728,uid=65534,gid=65534,mode=0700", "--tmpfs=/candidate/.git:ro,noexec,nosuid,size=4096,mode=000", "--mount", "type=bind,source=" + absolute + ",target=/candidate,readonly", "--workdir=/candidate"}
-		for _, setting := range cmd.Env {
-			key, _, _ := strings.Cut(setting, "=")
-			if key == "PORT" || strings.HasPrefix(key, "OTEL_") {
-				args = append(args, "--env", setting)
-			}
-		}
-		for key, value := range app.Env {
-			args = append(args, "--env", key+"="+value)
-		}
-		args = append(args, app.Image)
-		args = append(args, app.Command...)
-		cmd = exec.CommandContext(ctx, "docker", args...)
-	} else if config.Isolation != "" && config.Isolation != "process" {
-		return data, errors.New("isolation must be process or container")
-	}
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+	cmd.Env = append(cmd.Env, fmt.Sprintf("PORT=%d", port), "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+listener.Addr().String(), "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
+	boundConversionProcess(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return data, err
@@ -368,13 +357,21 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	go func() { done <- cmd.Wait() }()
 	waited := false
 	defer func() {
+		_ = stdin.Close()
+		_ = cmd.Cancel()
 		if !waited {
-			_ = cmd.Process.Kill()
-			<-done
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				complete = false
+				if resultErr == nil {
+					resultErr = errors.New("application cleanup did not finish")
+				}
+			}
 		}
 	}()
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -390,9 +387,9 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		select {
 		case err := <-done:
 			waited = true
-			return collector.Snapshot(false), fmt.Errorf("application exited before ready: %v", err)
+			return data, fmt.Errorf("application exited before ready: %v", err)
 		case <-ctx.Done():
-			return collector.Snapshot(false), errors.New("application readiness timed out or was interrupted")
+			return data, errors.New("application readiness timed out or was interrupted")
 		case <-ticker.C:
 		}
 	}
@@ -402,37 +399,40 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	collector.mu.Unlock()
 	req, err := http.NewRequestWithContext(ctx, request.Method, base+request.Path, strings.NewReader(request.Body))
 	if err != nil {
-		return collector.Snapshot(false), err
+		return data, err
 	}
 	for key, value := range request.Headers {
 		if strings.EqualFold(key, "traceparent") || strings.EqualFold(key, "tracestate") || strings.EqualFold(key, "host") {
-			return collector.Snapshot(false), errors.New("test headers cannot replace verifier trace context or host")
+			return data, errors.New("test headers cannot replace verifier trace context or host")
 		}
 		req.Header.Set(key, value)
 	}
 	req.Header.Set("traceparent", "00-"+data.TraceID+"-"+data.ParentID+"-01")
 	response, err := client.Do(req)
 	if err != nil {
-		return collector.Snapshot(false), fmt.Errorf("test request: %w", err)
+		return data, fmt.Errorf("test request: %w", err)
 	}
 	_, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
 	response.Body.Close()
 	if readErr != nil || response.StatusCode != request.ExpectedStatus {
-		return collector.Snapshot(false), fmt.Errorf("test request returned %d; expected %d", response.StatusCode, request.ExpectedStatus)
+		if readErr != nil {
+			return data, fmt.Errorf("read test response: %w", readErr)
+		}
+		return data, fmt.Errorf("test request returned %d; expected %d", response.StatusCode, request.ExpectedStatus)
 	}
 	if app.ShutdownPath != "" {
 		shutdown, _ := http.NewRequestWithContext(ctx, "POST", base+app.ShutdownPath, bytes.NewReader(nil))
 		response, err = client.Do(shutdown)
 		if err != nil {
-			return collector.Snapshot(false), errors.New("application shutdown/flush request failed")
+			return data, errors.New("application shutdown/flush request failed")
 		}
 		response.Body.Close()
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			return collector.Snapshot(false), errors.New("application did not accept shutdown/flush")
+			return data, errors.New("application did not accept shutdown/flush")
 		}
 	} else {
 		if _, err := io.WriteString(stdin, "obstudio:flush-and-stop\n"); err != nil {
-			return collector.Snapshot(false), errors.New("application did not accept shutdown/flush control")
+			return data, errors.New("application did not accept shutdown/flush control")
 		}
 		stdin.Close()
 	}
@@ -440,17 +440,18 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	case err := <-done:
 		waited = true
 		if err != nil {
-			return collector.Snapshot(false), errors.New("application exited without successful telemetry flush")
+			return data, errors.New("application exited without successful telemetry flush")
 		}
 	case <-ctx.Done():
-		return collector.Snapshot(false), errors.New("application flush timed out or was interrupted")
+		return data, errors.New("application flush timed out or was interrupted")
 	}
 	shutdownCtx, stop := context.WithTimeout(context.Background(), time.Second)
 	defer stop()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		return collector.Snapshot(false), errors.New("OTLP capture did not finish")
+		return data, errors.New("OTLP capture did not finish")
 	}
-	return collector.Snapshot(true), nil
+	complete = true
+	return data, nil
 }
 
 func localPath(path string) bool {
