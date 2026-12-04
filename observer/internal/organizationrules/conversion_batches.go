@@ -1,7 +1,9 @@
 package organizationrules
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"unicode"
@@ -301,4 +303,55 @@ func conversionPromptContext(units []SourceUnit) []map[string]any {
 		context = append(context, value)
 	}
 	return context
+}
+
+type boundedDiagnostics struct{ bytes.Buffer }
+
+func (b *boundedDiagnostics) ReadFrom(reader io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{b}, reader)
+}
+
+func (b *boundedDiagnostics) Write(p []byte) (int, error) {
+	n := len(p)
+	if b.Len() < 32768 {
+		left := 32768 - b.Len()
+		if len(p) > left {
+			p = p[:left]
+		}
+		_, _ = b.Buffer.Write(p)
+	}
+	return n, nil
+}
+
+func (b *boundedDiagnostics) category() string {
+	text := strings.ToLower(b.String())
+	if strings.Contains(text, "--safe-mode") && (strings.Contains(text, "unknown option") || strings.Contains(text, "unexpected argument")) {
+		return "isolation_unsupported"
+	}
+	for _, category := range []struct {
+		label string
+		terms []string
+	}{{"auth", []string{"unauthorized", "not signed in", "authentication"}}, {"permission", []string{"operation not permitted", "permission denied"}}, {"rate_limited", []string{"rate limit"}}, {"model_unavailable", []string{"model not found", "unsupported model", "model_not_found", "model_not_in_accessible_catalog"}}, {"stream_error", []string{"stream disconnected", "connection reset"}}} {
+		for _, term := range category.terms {
+			if strings.Contains(text, term) {
+				return category.label
+			}
+		}
+	}
+	if regexp.MustCompile(`\b(?:http|status(?: code)?)[ :=]*401\b`).MatchString(text) {
+		return "auth"
+	}
+	if regexp.MustCompile(`\b(?:http|status(?: code)?)[ :=]*429\b`).MatchString(text) {
+		return "rate_limited"
+	}
+	return "process_error"
+}
+
+func safeConversionFailure(err error) string {
+	for _, code := range []string{"invalid_json", "incomplete_accounting", "invalid_rules", "unproven_literals", "unattributed_rule", "inconsistent_outcome", "agent_unavailable", "agent_stalled", "agent_deadline", "agent_canceled", "agent_output_missing", "agent_output_limit", "agent_failed:auth", "agent_failed:permission", "agent_failed:rate_limited", "agent_failed:model_unavailable", "agent_failed:isolation_unsupported", "agent_failed:stream_error", "agent_failed:process_error"} {
+		if err.Error() == code {
+			return code
+		}
+	}
+	return "invalid_response"
 }

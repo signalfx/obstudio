@@ -3,6 +3,8 @@ package organizationrules
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -425,6 +427,110 @@ func TestConversionLeadInKeepsLooseListWithoutFollowingParagraph(t *testing.T) {
 		_, units := parityUnits(t, SourceDocument{Format: format, Content: content})
 		if len(units) != 1 || !strings.Contains(units[0].Text, "Applications must:") || !strings.Contains(units[0].Text, "Rotate keys yearly") {
 			t.Fatal("lead-in lost a loose-list member", format, units)
+		}
+	}
+}
+
+func TestClaudeConversionKeepsModelAndAuthenticationButDisablesHooks(t *testing.T) {
+	args := strings.Join(claudeConversionArgs(), " ")
+	for _, required := range []string{"--safe-mode", "--tools  ", "--strict-mcp-config", `{"mcpServers":{}}`, "--disable-slash-commands", `{"disableAllHooks":true}`, "--no-chrome", "--no-session-persistence"} {
+		if !strings.Contains(args, required) {
+			t.Fatalf("missing isolation argument %q", required)
+		}
+	}
+	for _, forbidden := range []string{"--model", "--effort", "--bare", "--setting-sources", "--dangerously-skip-permissions"} {
+		if strings.Contains(args, forbidden) {
+			t.Fatalf("changed provider/model or permissions: %s", forbidden)
+		}
+	}
+}
+
+func TestCodexConversionKeepsProviderAndDisablesConfiguredTools(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.toml")
+	settings := []byte("model = \"chosen-model\"\nmodel_provider = \"organization\"\nprofile = \"work\"\n[model_providers.organization]\nbase_url = \"https://provider.example.invalid\"\nenv_key = \"PRIVATE_PROVIDER_KEY\"\n[mcp_servers.documents]\ncommand = \"private-connector\"\n[profiles.work.mcp_servers.another]\ncommand = \"another-connector\"\n")
+	if err := os.WriteFile(path, settings, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "work.config.toml"), []byte("[mcp_servers.profile_only]\ncommand=\"connector\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args, err := codexConversionArgs(home, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, required := range []string{`mcp_servers.documents.enabled=false`, `mcp_servers.another.enabled=false`, `mcp_servers.profile_only.enabled=false`, `features.shell_tool=false`, `features.plugins=false`, `features.multi_agent=false`} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("missing override %s", required)
+		}
+	}
+	for _, private := range []string{"PRIVATE_PROVIDER_KEY", "provider.example.invalid", "private-connector", "--ignore-user-config"} {
+		if strings.Contains(joined, private) {
+			t.Fatal("provider settings were copied into command arguments or ignored")
+		}
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(settings) {
+		t.Fatal("rewrote user-owned agent configuration")
+	}
+}
+
+func TestCodexConversionRejectsUnisolatedServerNames(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[mcp_servers.\"name.with.dot\"]\ncommand=\"connector\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codexConversionArgs(home, t.TempDir()); err == nil {
+		t.Fatal("unsafe server name must block conversion")
+	}
+}
+
+func TestConversionEnvironmentKeepsAgentAuthButDropsDocumentCredentials(t *testing.T) {
+	environment := conversionEnvironment([]string{"PATH=/bin", "OPENAI_API_KEY=agent-provider", "ANTHROPIC_AUTH_TOKEN=agent-provider", "PRIVATE_PROVIDER_KEY=agent-provider", "OBSTUDIO_CONFLUENCE_TOKEN=document-secret", "ATLASSIAN_CLIENT_SECRET=broker-secret", "RULES_READ_TOKEN=rules-secret", "CI_JOB_TOKEN=ci-secret", "OBSTUDIO_RULES_PRIVATE=rules-secret", "obstudio_rules_private=rules-secret", "rules_read_token=rules-secret"})
+	joined := strings.Join(environment, "\n")
+	if strings.Contains(joined, "secret") || !strings.Contains(joined, "OPENAI_API_KEY=agent-provider") || !strings.Contains(joined, "ANTHROPIC_AUTH_TOKEN=agent-provider") || !strings.Contains(joined, "PRIVATE_PROVIDER_KEY=agent-provider") {
+		t.Fatal(environment)
+	}
+}
+
+func TestClaudeStructuredDraftUsesValidatedObjectAndSanitizesFailures(t *testing.T) {
+	data, err := claudeStructuredDraft([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"Earlier draft text followed by a correction","structured_output":{"units":[],"informational":[]}}`), &boundedDiagnostics{})
+	if err != nil || string(data) != `{"units":[],"informational":[]}` {
+		t.Fatal("used prose instead of the structured result", string(data), err)
+	}
+	for _, input := range []string{`{"units":[]}`, `{"type":"result","subtype":"success","result":"{}"}`, `{"type":"result","subtype":"success","structured_output":null}`, `{"type":"result","subtype":"success","structured_output":[]}`} {
+		if _, err := claudeStructuredDraft([]byte(input), &boundedDiagnostics{}); err == nil || err.Error() != "agent_output_missing" {
+			t.Fatal("accepted a missing structured object", err)
+		}
+	}
+	_, err = claudeStructuredDraft([]byte(`{"type":"result","subtype":"error","is_error":true,"api_error_status":401,"result":"authentication failed: PRIVATE-SECRET"}`), &boundedDiagnostics{})
+	if err == nil || err.Error() != "agent_failed:auth" || strings.Contains(err.Error(), "PRIVATE") {
+		t.Fatal("lost failure category or exposed agent diagnostics", err)
+	}
+	_, err = claudeStructuredDraft([]byte(`{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"result":"HTTP 401 and 429 must set span status ERROR"}`), &boundedDiagnostics{})
+	if err == nil || err.Error() != "invalid_response" {
+		t.Fatal("policy text was mistaken for an authentication failure", err)
+	}
+}
+
+func TestRulesAndAgentFiltersAgreeOnReservedCredentials(t *testing.T) {
+	names := []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "rules_read_token", "ci_job_token", "obstudio_rules_private"}
+	for _, name := range names {
+		t.Setenv(name, "test-unrelated-secret")
+	}
+	t.Setenv("PRIVATE_PROVIDER_KEY", "test-provider-auth")
+	for _, environment := range [][]string{rulesChildEnvironment(), conversionEnvironment(os.Environ())} {
+		for _, entry := range environment {
+			name, _, _ := strings.Cut(entry, "=")
+			for _, forbidden := range names {
+				if strings.EqualFold(name, forbidden) {
+					t.Fatal("reserved credential reached a child process", name)
+				}
+			}
+		}
+		if !strings.Contains(strings.Join(environment, "\n"), "PRIVATE_PROVIDER_KEY=test-provider-auth") {
+			t.Fatal("custom provider authentication was removed")
 		}
 	}
 }

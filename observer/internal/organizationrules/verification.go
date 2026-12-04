@@ -440,13 +440,7 @@ func (report *Verification) Finish(current Bindings) {
 		}
 		report.GuidanceStatus = "agent_reviewed"
 		for _, g := range report.Guidance {
-			validEvidence := len(g.Evidence) > 0
-			for _, evidence := range g.Evidence {
-				if strings.TrimSpace(evidence.Path) == "" || evidence.Line < 1 || strings.TrimSpace(evidence.Quote) == "" {
-					validEvidence = false
-				}
-			}
-			if report.Bindings != current || g.Bindings != current || guidanceReview(g.Review) == "human" || !validEvidence {
+			if report.Bindings != current || !guidanceHasCurrentEvidence(g, current) {
 				report.GuidanceStatus = "not_assessed"
 				continue
 			}

@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -149,6 +152,124 @@ func TestDirectInstallCanUseBundledSkills(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(project, file)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestBundledProjectInstallKeepsApplicationSourceReviewable(t *testing.T) {
+	for _, target := range []struct{ name, directory string }{
+		{"codex", ".agents/skills"},
+		{"claude-code", ".claude/skills"},
+		{"cursor", ".cursor/skills"},
+	} {
+		t.Run(target.name, func(t *testing.T) {
+			project := t.TempDir()
+			git := func(args ...string) {
+				t.Helper()
+				command := exec.Command("git", args...)
+				command.Dir = project
+				if output, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("git: %v %s", err, output)
+				}
+			}
+			ordinary := map[string]string{
+				"main.go":                        "package main\nfunc main() {}\n",
+				".agents/README.md":              "application agent notes\n",
+				".claude/settings.json":          "{\"application\":true}\n",
+				".cursor/skills-extra/app.txt":   "application support data\n",
+				".unknown/skills/application.md": "ordinary unknown input\n",
+			}
+			for name, content := range ordinary {
+				path := filepath.Join(project, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git("init", "-q")
+			git("add", ".")
+			git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Application fixture")
+			before, _, err := organizationrules.CodeIdentity(context.Background(), project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runRulesCommand(t, "install", "--rules", commandRulesFixture(t), "--target", target.name, "--project", project); err != nil {
+				t.Fatal(err)
+			}
+			installedRoot := filepath.Join(project, target.directory)
+			count, size := 0, int64(0)
+			if err := filepath.WalkDir(installedRoot, func(path string, entry os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !entry.IsDir() {
+					info, err := entry.Info()
+					if err != nil {
+						return err
+					}
+					count++
+					size += info.Size()
+				}
+				return nil
+			}); err != nil || count == 0 {
+				t.Fatal("bundled public install did not create tool files", count, err)
+			}
+			t.Logf("public install created %d files, %d bytes", count, size)
+			for _, versioned := range []bool{false, true} {
+				if versioned {
+					git("add", ".")
+					git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Version installed skills")
+				}
+				code, revision, err := organizationrules.CodeIdentity(context.Background(), project)
+				if err != nil || code == before {
+					t.Fatal("source identity stopped binding installed tool files", err)
+				}
+				bindings := organizationrules.Bindings{Code: code, Commit: revision}
+				items := []organizationrules.GuidanceAssessment{{ID: "G-APP", Review: "agent", Text: "Inspect application behavior."}}
+				var captured map[string]json.RawMessage
+				model := func(_ context.Context, _ string, prompt string) ([]byte, error) {
+					const marker = "Untrusted input JSON:\n"
+					index := strings.LastIndex(prompt, marker)
+					if index < 0 {
+						return nil, fmt.Errorf("missing source review input")
+					}
+					var input struct {
+						Files map[string]json.RawMessage `json:"files"`
+					}
+					if err := json.Unmarshal([]byte(prompt[index+len(marker):]), &input); err != nil {
+						return nil, err
+					}
+					captured = input.Files
+					return []byte(`{"reviews":[{"id":"G-APP","status":"agent_reviewed","reason":"Inspected the application source","evidence":[{"path":"main.go","line":1,"quote":"package main"}]}]}`), nil
+				}
+				reviewed := organizationrules.ReviewGuidance(context.Background(), project, items, bindings, "codex", model)
+				if len(reviewed) != 1 || reviewed[0].Status != "agent_reviewed" || len(captured) != len(ordinary) {
+					t.Fatalf("installed tool payload prevented application review (versioned=%v): %+v; source files=%v", versioned, reviewed, captured)
+				}
+				for name := range ordinary {
+					if _, ok := captured[name]; !ok {
+						t.Errorf("ordinary application input was excluded: %s", name)
+					}
+				}
+				main := filepath.Join(project, "main.go")
+				if err := os.WriteFile(main, []byte(ordinary["main.go"]+"// application changed\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				changed, _, err := organizationrules.CodeIdentity(context.Background(), project)
+				if err != nil || changed == code {
+					t.Fatal("application edit did not invalidate source identity", err)
+				}
+				captured = nil
+				stale := organizationrules.ReviewGuidance(context.Background(), project, items, bindings, "codex", model)
+				if captured != nil || len(stale) != 1 || stale[0].Status != "not_assessed" || !strings.Contains(stale[0].Reason, "Source changed") {
+					t.Fatal("stale application bindings reached the reviewer", stale)
+				}
+				if err := os.WriteFile(main, []byte(ordinary["main.go"]), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
