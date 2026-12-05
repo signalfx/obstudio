@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-audit |
-| Run ID | 20261117T172214042372Z |
+| Run ID | 20261205T230801508244Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-audit | python/ai-assistant-demo | 1 | 100% (7/7), avg score 100 | 605.1K | 4.8m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | 1 | 100% (5/5), avg score 100 | 1.2M | 4.5m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-audit | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 1/1 recognized | 596224 | 529792 | 0 | 8918 | 952 | unknown | 605142 |
+| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1218852 | 1140352 | 0 | 12709 | 2220 | unknown | 1231561 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-audit | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 1/1 recognized | 411851 | 330624 | 0 | 2922 | 222 | unknown | 414773 |
+| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 307972 | 251008 | 0 | 2392 | 305 | unknown | 310364 |
 
 ## Rubric Failures
 

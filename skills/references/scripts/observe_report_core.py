@@ -52,7 +52,7 @@ PROOF_LEVEL_ALIASES = {
     "either": "either",
 }
 SIGNAL_TYPES = {"span", "metric", "log", "resource", "configuration"}
-FINDING_GROUPS = {"splunk-agent-observability"}
+FINDING_GROUPS = {"splunk-agent-observability", "organization-rules"}
 AO_TARGET_SCOPES = {"resource-routing"}
 REQUIRED_INPUT_GROUPS = (
     {
@@ -643,6 +643,16 @@ def normalize_finding(
         report["finding_group"] = finding_group
     if ao_target_scope is not None:
         report["ao_target_scope"] = ao_target_scope
+    if finding_group == "organization-rules":
+        report["organization_rule_id"] = stable_id(row.get("organization_rule_id"), f"{path}.organization_rule_id")
+        report["selection_blocked_reason"] = optional_text(row.get("selection_blocked_reason"), f"{path}.selection_blocked_reason")
+        if "organization_rule_ids" in row:
+            ids = string_list(row["organization_rule_ids"], f"{path}.organization_rule_ids")
+            if not ids or len(ids) != len(set(ids)) or report["organization_rule_id"] not in ids:
+                fail(f"{path}.organization_rule_ids must include the primary rule without duplicates")
+            report["organization_rule_ids"] = sorted(stable_id(value, f"{path}.organization_rule_ids") for value in ids)
+        if "organization_targets" in row:
+            report["organization_targets"] = sorted(set(string_list(row["organization_targets"], f"{path}.organization_targets")))
     if audit_schema_version == CURRENT_AUDIT_SCHEMA_VERSION:
         for index, value in enumerate(report["follow_up_actions"]):
             validate_audit_review_next_step(
@@ -688,10 +698,16 @@ def normalize_audit_report(data: dict[str, Any]) -> dict[str, Any]:
 
     current = as_object(data.get("current_instrumentation", {}), "current_instrumentation")
     verification = normalize_verification(data.get("verification", {}))
+    organization = normalize_organization_section(data.get("organization_rules"), audit_schema_version)
+    organization_ids = {row["id"] for row in organization["auditFindings"]} if organization else set()
 
     findings = []
     finding_ids = set()
     for index, row in enumerate(object_list(data.get("findings", []), "findings")):
+        if row.get("finding_group") == "organization-rules":
+            if row.get("id") not in organization_ids:
+                fail("organization findings need a current organization_rules section; rerun obstudio rules audit")
+            continue
         finding = normalize_finding(
             row,
             f"findings[{index}]",
@@ -704,7 +720,7 @@ def normalize_audit_report(data: dict[str, Any]) -> dict[str, Any]:
 
     if status == "Pass" and findings:
         fail("meta.status Pass requires zero source-visible findings")
-    if status == "Partial" and not findings:
+    if status == "Partial" and not findings and not organization_ids:
         fail("meta.status Partial requires at least one source-visible finding")
 
     scenarios_by_id = {row["id"]: row for row in verification["scenarios"]}
@@ -1062,6 +1078,14 @@ def normalize_audit_report(data: dict[str, Any]) -> dict[str, Any]:
     unmapped_findings = sorted(set(areas) - flow_gap_areas)
     if unmapped_findings:
         fail(f"findings are not associated with a component-flow gap marker: {unmapped_findings}")
+    if organization is not None:
+        duplicates = organization_ids & finding_ids
+        if duplicates:
+            fail(f"organization finding IDs collide with ordinary findings: {sorted(duplicates)}")
+        report["organization_rules"] = organization
+        report["findings"].extend(organization["auditFindings"])
+        if organization_ids and report["meta"]["status"] == "Pass":
+            report["meta"]["status"] = "Partial"
     return report
 
 
@@ -1194,6 +1218,8 @@ def finding_selection_eligibility(
     if finding is None:
         fail(f"selection references undefined finding: {finding_id}")
     mode = finding["instrument_mode"]
+    if finding.get("selection_blocked_reason"):
+        return {"selectable": False, "blockers": [], "reason": finding["selection_blocked_reason"]}
     answers = decision_answer_map(decision_answers)
     blockers = selection_blockers(report, finding_id, answers)
     if mode == "manual decision":
@@ -2321,7 +2347,13 @@ def load_selection(
             report,
             "audit.review_selection",
         )
-    return empty_selection(report)
+    selection = empty_selection(report)
+    defaults = report.get("organization_rules", {}).get("default_selected_ids", [])
+    if defaults:
+        selection["requested_ids"] = list(defaults)
+        selection["approved_ids"] = dependency_closure(report, defaults)
+    return selection
+
 
 
 def selection_candidate_paths(
@@ -2393,3 +2425,68 @@ def try_load_bound_selection(path: Path, report: dict[str, Any]) -> tuple[dict[s
         return normalize_selection(data, report, str(path)), None
     except ReportError as exc:
         return None, str(exc)
+
+
+def finding_labels(report: dict[str, Any]) -> dict[str, str]:
+    labels = {finding["id"]: finding["id"] for finding in report["findings"]}
+    organization = [finding for finding in report["findings"] if finding.get("finding_group") == "organization-rules"]
+    organization.sort(key=lambda finding: PRIORITY_RANK[finding["priority"]])
+    for index, finding in enumerate(organization, 1):
+        labels[finding["id"]] = f"org-{index}"
+    return labels
+
+
+
+def normalize_organization_section(data: Any, schema_version: int) -> dict[str, Any] | None:
+    if data is None:
+        return None
+    section = as_object(data, "organization_rules")
+    if "auditFindings" not in section and not section.get("findings") and not section.get("guidance"):
+        return None
+    rows = []
+    seen = set()
+    for index, raw in enumerate(object_list(section.get("auditFindings", []), "organization_rules.auditFindings")):
+        finding = normalize_finding(raw, f"organization_rules.auditFindings[{index}]", schema_version)
+        if finding.get("finding_group") != "organization-rules" or finding["id"] in seen:
+            fail("organization audit findings need unique IDs and the organization-rules group")
+        seen.add(finding["id"])
+        rows.append(finding)
+    if "default_selected_ids" in section:
+        defaults = string_list(section["default_selected_ids"], "organization_rules.default_selected_ids")
+    else:
+        defaults = [row.get("groupId") or row["id"] for row in object_list(section.get("findings", []), "organization_rules.findings") if row.get("selected") is True and row.get("status") in {"proposed", "missing", "partial"}]
+        defaults += ["ORG-G-" + stable_id(row.get("id"), "organization_rules.guidance.id") for row in object_list(section.get("guidance", []), "organization_rules.guidance") if row.get("review") != "human"]
+    defaults = [row["id"] for row in rows if row["id"] in defaults and not row.get("selection_blocked_reason") and row["status"] not in {"done", "rejected", "deferred"}]
+    result = {
+        "rulesHash": text(section.get("rulesHash"), "organization_rules.rulesHash") if rows else optional_text(section.get("rulesHash"), "organization_rules.rulesHash") or "",
+        "codeHash": text(section.get("codeHash"), "organization_rules.codeHash") if rows else optional_text(section.get("codeHash"), "organization_rules.codeHash") or "",
+        "auditFindings": rows,
+        "default_selected_ids": defaults,
+        "needs_refresh": bool(section.get("needs_refresh")) or ("auditFindings" not in section and bool(section.get("findings") or section.get("guidance"))),
+    }
+    if section.get("version") == 2:
+        result["version"] = 2
+        if "discovery" in section:
+            discovery = as_object(section["discovery"], "organization_rules.discovery")
+            if not isinstance(discovery.get("complete"), bool):
+                fail("organization_rules.discovery.complete must be a boolean")
+            result["discovery"] = {
+                "complete": discovery["complete"],
+                "limitations": string_list(discovery.get("limitations", []), "organization_rules.discovery.limitations"),
+            }
+        coverage = []
+        seen_checks = set()
+        for index, raw in enumerate(object_list(section.get("coverage", []), "organization_rules.coverage")):
+            path = f"organization_rules.coverage[{index}]"
+            target = as_object(raw.get("target"), f"{path}.target")
+            rule_id = stable_id(raw.get("ruleId"), f"{path}.ruleId")
+            status = text(raw.get("status"), f"{path}.status")
+            if status not in {"covered", "missing", "partial", "not_assessed", "not_applicable"}:
+                fail(f"{path}.status is not a source-coverage status")
+            key = (rule_id, target.get("id", ""), raw.get("case", ""))
+            if not all(isinstance(value, str) for value in key) or key in seen_checks:
+                fail(f"{path} repeats or misidentifies a rule, target or case")
+            seen_checks.add(key)
+            coverage.append({"ruleId": rule_id, "target": dict(target), "case": key[2], "status": status, "reason": text(raw.get("reason"), f"{path}.reason"), "evidence": object_list(raw.get("evidence", []), f"{path}.evidence")})
+        result["coverage"] = sorted(coverage, key=lambda row: (row["ruleId"], row["target"].get("id", ""), row["case"]))
+    return result
