@@ -244,14 +244,14 @@ jobs:
           python3 plugins/obstudio/scripts/stage_obstudio_plugin.py \
             --host claude --release-tag "$RELEASE_TAG" --output "$RUNNER_TEMP/obstudio-plugin"
 
-      - name: Run the SessionStart hook against the published release
+      - name: Run the consented bootstrap against the published release
         env:
           OBSTUDIO_PLUGIN_HOST: claude
           CLAUDE_PLUGIN_ROOT: ${{ runner.temp }}/obstudio-plugin
           CLAUDE_PLUGIN_DATA: ${{ runner.temp }}/obstudio-data
         run: |
           set -euo pipefail
-          python3 "$CLAUDE_PLUGIN_ROOT/hooks/bootstrap_obstudio.py" < /dev/null
+          python3 "$CLAUDE_PLUGIN_ROOT/hooks/bootstrap_obstudio.py" --consent < /dev/null
 
       - name: Assert the running runtime is healthy and matches the release version
         env:

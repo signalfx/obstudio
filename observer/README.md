@@ -138,8 +138,10 @@ New targets default to `path`. For an existing target, omitting
 | `off` | No normalized repository correlation. |
 
 Claude Code repository correlation requires the Splunk Observability Studio
-plugin's SessionStart hook to emit a session association event. Codex can also
-derive repository context from working-directory data in its task spans.
+plugin's SessionStart hook to emit a session association event. That hook is
+the only one the plugin registers in each host, and it never downloads or starts
+anything. Codex can also derive repository context from working-directory data
+in its task spans.
 
 For example:
 
@@ -269,6 +271,14 @@ breaks those skills — if `17900` is occupied, free it in preference to moving
 obstudio. `OBSTUDIO_WORKSPACE_ROOT` selects the workspace used for audit and
 dashboard files, while `OBSTUDIO_AUDIT_REPORT` selects the audit shown in
 Overview. Use `./obstudio --env-file <path>` for another startup env file.
+
+`OBSTUDIO_IDLE_TIMEOUT` sets how long a runtime started for an agent session
+(by `obstudio start` or by the Claude Code or Codex plugin's setup) waits with
+no agent activity before it stops itself. It takes a duration such as `90m`,
+defaults to `4h`, and `off` or `0` disables it. MCP calls, OTLP ingest on
+`4317` and `4318`, and requests that change state count as activity. UI
+polling, health checks, and open websockets do not. A standalone run, and a
+runtime owned by the VS Code extension, never stop this way.
 
 ## Troubleshooting
 

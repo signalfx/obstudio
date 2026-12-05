@@ -364,11 +364,20 @@ marketplace update flow. A sibling `marketplace.local.json` file is not
 automatically discovered as a separate marketplace.
 
 The Claude and Codex bootstrap (`plugins/obstudio/hooks/bootstrap_obstudio.py`)
+runs only through the plugin-local `observer-setup` skill, after the user
+agrees, and refuses to run without `--host claude|codex` and `--consent`. That
+gate is a prompt-level control, not enforcement. No hook runs it. Each bundle
+registers one SessionStart hook that only sends the opt-in repository
+correlation event (`hooks/emit_repository_correlation.py`, via
+`hooks/claude-hooks.json` or `hooks/codex-hooks.json`). Whether a host accepts
+a lifecycle hook in a directory submission is settled with that host.
+The bootstrap
 downloads only the Observer release matching the plugin version and verifies it
 against `plugins/obstudio/hooks/runtime-manifest.json`, which lists the SHA-256
 of each runtime archive. There is no `releases/latest` fallback, no use of the
 release `checksums.txt`, and no verification bypass; a missing, mismatched, or
-unsupported entry makes the hook fail closed. If a healthy Observer is already
+unsupported entry makes setup fail closed. A runtime started by the plugin stops
+itself after `OBSTUDIO_IDLE_TIMEOUT` (default 4h; `off` or `0` disables). If a healthy Observer is already
 running at a different version, the host reports the mismatch and reuses the
 shared runtime.
 

@@ -9,16 +9,19 @@ operating system services, or user-invoked third-party tools.
 
 The plugin contains instructions, skills, assets, materialized skill
 references, local Splunk Observability Studio MCP configuration, and a
-SessionStart bootstrap hook. The active host decides which skills to load,
-which tools to call, and which shell commands require approval according to its
-configuration and product policy.
+bootstrap script that only the `$observer-setup` skill runs, after the user
+agrees. Each bundle also registers one SessionStart hook that only reports
+repository correlation for users who opted in, and never downloads or starts
+anything. The active host decides
+which skills to load, which tools to call, and which shell commands require
+approval according to its configuration and product policy.
 
 ## Trust levels
 
 | Capability | Access |
 |---|---|
 | Core workflow skills: `$otel-audit`, `$otel-instrument`, `$otel-verify`, `$splunk-configure`, and `$splunk-dashboard` | Can read or edit repository files, run project verification commands, and generate local reports or Terraform. These skills do not manage a background Splunk Observability Studio instance or create live Splunk resources. |
-| Splunk Observability Studio and MCP controls: the bundled MCP configuration, SessionStart hook, and `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Can connect to local endpoints and may download, start, or manage Splunk Observability Studio. Local health and control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
+| Splunk Observability Studio and MCP controls: the bundled MCP configuration, `$observer-setup`, `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Can connect to local endpoints. Only `$observer-setup`, after the user agrees, downloads or starts Splunk Observability Studio. Local health and control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
 | Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Can call Splunk Observability Cloud APIs and create confirmed detector or dashboard gaps when explicitly invoked with credentials that have the required permissions. |
 
 Configured OTLP exporters can send telemetry to their configured destinations.
@@ -48,11 +51,19 @@ context, report `sandbox-unverified`, not unhealthy.
 
 ## Managed bootstrap boundary
 
-The SessionStart hook requires Python 3 on `PATH` (`python3`, `python`, or
-Windows `py -3`) to run the shared bootstrap. If no supported interpreter is
-available, the hook exits with code 2 and the managed runtime is not prepared.
+The `$observer-setup` skill runs the bootstrap script with Python 3 on `PATH`
+(`python3`, `python`, or Windows `py -3`). If no supported interpreter is
+available, setup cannot run and the managed runtime is not prepared.
 
-If the user trusts the SessionStart hook, the bootstrap may:
+Nothing is downloaded or started until the user agrees when `$observer-setup`
+asks. The script refuses to run without `--consent`, and it needs `--host claude`
+or `--host codex` so that state and ownership are recorded for the right host.
+The question is a prompt-level control: the agent is instructed to ask first,
+and the flag records nothing and cannot prove that a person answered. Treat it
+as a guardrail on a cooperative agent, not as enforcement against a hostile one.
+The skill asks again whenever the runtime is not running.
+
+After the user agrees, the bootstrap may:
 
 - download the Splunk Observability Studio release binary whose version matches
   `plugin.json`, and only that version;
@@ -64,14 +75,26 @@ If the user trusts the SessionStart hook, the bootstrap may:
 - start or reuse a local Splunk Observability Studio process unless the active
   host's bootstrap controls opt out of managed local startup.
 
-Do not trust the hook if you do not want plugin-managed binary download,
-checksum validation, or local process startup.
+Decline setup if you do not want plugin-managed binary download, checksum
+validation, or local process startup.
+
+The runtime stops itself after a period with no agent activity: 4 hours by
+default, set with `OBSTUDIO_IDLE_TIMEOUT`, and disabled with `off` or `0`. MCP
+calls, OTLP ingest, and requests that change state count as activity. UI
+polling, health checks, and open websockets do not, so a forgotten browser tab
+cannot keep it running. OTLP counts from any sender on this machine, because
+the receiver cannot tell agent telemetry from the telemetry of an application
+you are observing. An instrumented app or collector that keeps exporting
+therefore keeps the runtime running, and the countdown starts once the traffic
+stops. This is intentional: stopping the runtime under a live exporter would
+drop that data without warning. A runtime owned by the VS Code extension is never
+stopped this way. `$observer-stop` stops the runtime sooner.
 
 ### Pinned runtime
 
 The runtime hashes are part of the reviewed plugin, not something fetched at
 run time. `hooks/runtime-manifest.json` lists the SHA-256 of the archive for
-each supported platform at the plugin's exact version. The hook:
+each supported platform at the plugin's exact version. The setup script:
 
 - downloads only `releases/download/v<plugin version>` and has no
   `releases/latest` path or fallback to another version;
@@ -113,23 +136,24 @@ the one-time release download from GitHub described below.
 
 | Component | What it does |
 |---|---|
-| `hooks/bootstrap_claude.cjs` and `hooks/bootstrap_obstudio.py` (SessionStart) | Prepare and start the local Studio process, then exit. |
-| Studio binary (`obstudio`) | Started by the hook with `HOST=127.0.0.1`. Serves the UI, REST API, MCP, and OTLP receivers on loopback only. |
+| `hooks/bootstrap_obstudio.py` | Prepares and starts the local Studio process, then exits. Run only by `$observer-setup`, after the user agrees. |
+| `hooks/emit_repository_correlation.py`, launched by `hooks/emit_claude.cjs` (Claude Code) or directly by `hooks/codex-hooks.json` (Codex), on SessionStart | Send one content-free event to a loopback endpoint when the user opted in with `obstudio token-telemetry enable`, then exit. They download and start nothing. |
+| Studio binary (`obstudio`) | Started by the setup script with `HOST=127.0.0.1`. Serves the UI, REST API, MCP, and OTLP receivers on loopback only. |
 | `.mcp.json` | One HTTP MCP server at `http://127.0.0.1:17900/mcp`. It has no `env`, no `headers`, and no `${...}` expansion, so it forwards no credential. |
-| `.claude-plugin/plugin.json` | Points at the hook and `.mcp.json`. It declares no `env` or `userConfig` and carries no secrets. |
+| `.claude-plugin/plugin.json` | Points at the correlation hook and `.mcp.json`. `.codex-plugin/plugin.json` points at the Codex correlation hook. It declares no `env` or `userConfig` and carries no secrets. |
 | `skills/**` | Markdown instructions that the host agent reads. Any command they mention runs only if the user approves it under the host's own policy. |
 | `skills/otel-instrument/scripts/resolve_ao_resources.py` | Resolves or creates an AO project and agent stream through the installed `splunk_ao` SDK or a loopback-only Studio API origin. It downloads nothing and executes nothing: it imports no `subprocess`, never calls `urlopen`, and never uses `exec`, `eval`, or `__import__`. Its only write is an evidence JSON file named by `--output`. |
 
 ### What is downloaded, and how it is verified
 
-- Studio release zip (bootstrap hook). Fetched only from
+- Studio release zip (setup script, after the user agrees). Fetched only from
   `https://github.com/signalfx/obstudio/releases/download/v<plugin version>`,
   the release matching the plugin version. Before anything is extracted or
-  executed, the hook checks the zip entries for path traversal and verifies the
+  executed, the script checks the zip entries for path traversal and verifies the
   archive SHA-256 against `hooks/runtime-manifest.json`, which ships inside the
   reviewed plugin (see "Pinned runtime"). It does not fetch `checksums.txt` and
   does not fall back to another release. A missing or invalid manifest, a missing
-  platform entry, or a hash mismatch stops the hook before extraction.
+  platform entry, or a hash mismatch stops setup before extraction.
 - OpenTelemetry Java agent (documentation only). `java.md` shows a template for
   the user's build or setup step. It requires an explicit pinned version from
   Maven Central and a SHA-256 the user records for that version, checked before
@@ -141,19 +165,27 @@ the one-time release download from GitHub described below.
 
 ### Which credentials are read, and where they go
 
-- The hook reads no credentials. The environment variables it reads are
-  `OBSTUDIO_HEALTH_URL`, `OBSTUDIO_PLUGIN_HOST`, `PLUGIN_ROOT`,
-  `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`,
-  `OBSTUDIO_HOOK_EXECUTION_DEADLINE_SECONDS`,
-  `OBSTUDIO_TOKEN_TELEMETRY_STATE_PATH`, and `CLAUDE_CONFIG_DIR`.
-- `CLAUDE_CONFIG_DIR` is used only to locate a plugin data directory
-  (`<config dir>/plugins/data/obstudio`, default `~/.claude`). The hook reads no
-  file from that directory for configuration or secrets.
+- The setup script and the correlation hook read no credentials. The setup
+  script reads these environment variables: `OBSTUDIO_HEALTH_URL`,
+  `OBSTUDIO_PLUGIN_HOST`, `PLUGIN_ROOT`, `CLAUDE_PLUGIN_ROOT`,
+  `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and
+  `OBSTUDIO_HOOK_EXECUTION_DEADLINE_SECONDS`. The correlation hook reads only
+  `OBSTUDIO_PLUGIN_HOST` and `OBSTUDIO_TOKEN_TELEMETRY_STATE_PATH`.
+- `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are used only to locate a plugin data
+  directory (`<config dir>/plugins/data/<plugin>-<marketplace>`, default
+  `~/.claude` or `~/.codex`). Neither script reads a file from that directory
+  for configuration or secrets.
 - Files read: the plugin manifest, `.mcp.json`, `~/.obstudio/token-telemetry.json`
-  (repository-correlation settings, no credentials), and for Codex only
-  `~/.codex/config.toml`.
+  (repository-correlation settings, no credentials, read by the correlation
+  hook), and for Codex only `$CODEX_HOME/config.toml` (default
+  `~/.codex/config.toml`).
 - The repository-correlation event is POSTed only to a loopback
   `/v1/logs` endpoint. The hook rejects any other host or path.
+- After the user agrees to a start, the setup script runs the same emitter once
+  (`--current-session`) in a separate process, so the session that started the
+  runtime is also correlated. It reads the session id from `CLAUDE_CODE_SESSION_ID`
+  or `CODEX_SESSION_ID` (`CODEX_THREAD_ID` as a fallback), sends nothing without
+  one or without the opt-in record, and its failure never affects setup.
 - The Studio child process receives an allowlisted environment (`PATH`, `HOME`,
   temp and locale variables, proxy and CA-bundle variables, `WEAVER_PATH`,
   `MAX_FLOW_NODE_SPAN_LIST_SIZE`, the Linux session-bus address, and Studio

@@ -210,6 +210,23 @@ func run(config runConfig) error {
 		otlp.WithTracesExporter(splunkTracesController),
 		otlp.WithLogsExporter(logsController),
 	}
+	// A runtime started for an agent session (by `obstudio start` or by a
+	// plugin bootstrap) stops itself after a period with no agent activity, so
+	// it does not outlive the sessions that asked for it. Standalone runs and
+	// IDE-extension-owned runs are never stopped this way.
+	var idle *idleTracker
+	var idleTimeout time.Duration
+	if idleTimeoutApplies(managedLaunchAuthorized, envOr("OBSTUDIO_OWNER", "cli"), envOr("OBSTUDIO_MODE", "standalone")) {
+		timeout, err := parseIdleTimeout(os.Getenv(idleTimeoutEnv))
+		if err != nil {
+			log.Printf("%v; using the default %s", err, defaultIdleTimeout)
+			timeout = defaultIdleTimeout
+		}
+		if timeout > 0 {
+			idle, idleTimeout = newIdleTracker(nil), timeout
+			receiverOptions = append(receiverOptions, otlp.WithActivityCallback(idle.Touch))
+		}
+	}
 	rcv, err := otlp.StartReceiver(ctx, s, otlpGRPCAddr, otlpHTTPAddr, receiverOptions...)
 	if err != nil {
 		// The OTLP ports (4317/4318) are the singleton lock: they are fixed and
@@ -292,7 +309,13 @@ func run(config runConfig) error {
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)
 
-	srv := &http.Server{Addr: mainAddr, Handler: localguard.Middleware(localguard.Options{AllowAnyHost: !isLoopbackBindHost(host)}, mux), ConnContext: rcv.HTTPConnContext, ReadHeaderTimeout: observerReadHeaderTimeout}
+	// The Host and Origin guard stays outermost, so a rejected request never
+	// counts as agent activity.
+	var handler http.Handler = mux
+	if idle != nil {
+		handler = idle.Middleware(mux)
+	}
+	srv := &http.Server{Addr: mainAddr, Handler: localguard.Middleware(localguard.Options{AllowAnyHost: !isLoopbackBindHost(host)}, handler), ConnContext: rcv.HTTPConnContext, ReadHeaderTimeout: observerReadHeaderTimeout}
 	mainListener, err := listenObserverHTTP("tcp", mainAddr)
 	if err != nil {
 		// We reached here having bound the OTLP ports, so this process owns the
@@ -357,6 +380,15 @@ func run(config runConfig) error {
 	warnStaleMCPPortConfigs(os.Stderr, port)
 
 	go mcp.RunStdio(s, os.Stdin, os.Stdout, mcpParams...)
+
+	if idle != nil {
+		watchCtx, stopWatching := context.WithCancel(context.Background())
+		defer stopWatching()
+		ticker := time.NewTicker(idleCheckEvery(idleTimeout))
+		defer ticker.Stop()
+		go watchIdle(watchCtx, idle, idleTimeout, ticker.C, stopManaged)
+		log.Printf("managed runtime will stop after %s without agent activity (%s=off disables)", idleTimeout, idleTimeoutEnv)
+	}
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)

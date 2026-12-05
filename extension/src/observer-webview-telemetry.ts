@@ -27,6 +27,7 @@ export class ObserverWebviewTelemetry {
 		private readonly postMessage: (message: unknown) => PromiseLike<boolean>,
 		private readonly log: (message: string) => void,
 		private readonly createSocket: ObserverWebSocketFactory = (url, options) => new WebSocket(url, options),
+		private readonly onDisconnected: () => void = () => undefined,
 	) {}
 
 	handle(command: TelemetryCommand): void {
@@ -119,6 +120,7 @@ export class ObserverWebviewTelemetry {
 				message: { type: 'disconnected' },
 				type: 'obstudio.host.telemetry-message',
 			});
+			this.onDisconnected();
 			this.reconnectTimer = setTimeout(() => {
 				this.reconnectTimer = undefined;
 				this.connect();
