@@ -22,7 +22,7 @@ approval according to its configuration and product policy.
 |---|---|
 | Core workflow skills: `$otel-audit`, `$otel-instrument`, `$otel-verify`, `$splunk-configure`, and `$splunk-dashboard` | Can read or edit repository files, run project verification commands, and generate local reports or Terraform. These skills do not manage a background Splunk Observability Studio instance or create live Splunk resources. |
 | Splunk Observability Studio and MCP controls: the bundled MCP configuration, `$observer-setup`, `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Can connect to local endpoints. Only `$observer-setup`, after the user agrees, downloads or starts Splunk Observability Studio. Local health and control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
-| Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Can call Splunk Observability Cloud APIs and create confirmed detector or dashboard gaps when explicitly invoked with credentials that have the required permissions. |
+| Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Can call Splunk Observability Cloud APIs and create confirmed detector or dashboard gaps when explicitly invoked with credentials that have the required permissions. `$splunk-dashboard-publish` can also delete leftover charts, but its skill text tells the agent to list each one in the confirmation diff and delete only the ones the user confirms. That is an instruction to the agent, not a technical enforcement. |
 
 Configured OTLP exporters can send telemetry to their configured destinations.
 Repository edits, project commands, process control, and Splunk publishing
@@ -128,9 +128,13 @@ running and reported as requiring recovery.
 ## Reviewer summary: what runs, what is downloaded, which credentials are read
 
 This section answers directory-review findings (`MCP_FORWARDS_CREDENTIAL_ENV`
-and `RUNTIME_FETCH_EXEC`) from the repository alone. Nothing leaves the machine
-by default: every network call the plugin code makes goes to loopback, except
-the one-time release download from GitHub described below.
+and `RUNTIME_FETCH_EXEC`) from the repository alone. Without a user action,
+every network call the plugin code makes goes to loopback, except the one-time
+release download from GitHub described below, which happens only after the user
+agrees to `$observer-setup`. Calls to Splunk happen only when
+you invoke a tool that needs them: Free Edition region detection and signup
+(see `PRIVACY.md`), the publisher skills, and export to your own Splunk
+Observability Cloud organization once you configure it.
 
 ### What runs locally
 
@@ -189,15 +193,20 @@ the one-time release download from GitHub described below.
 - The Studio child process receives an allowlisted environment (`PATH`, `HOME`,
   temp and locale variables, proxy and CA-bundle variables, `WEAVER_PATH`,
   `MAX_FLOW_NODE_SPAN_LIST_SIZE`, the Linux session-bus address, and Studio
-  runtime, `OTLP_*`, and XDG settings).
-  Remote export is configured through Cloud, with tokens in the OS credential
-  store. The child does not
-  inherit unrelated variables such as `ANTHROPIC_*`, `AWS_*`, `OPENAI_*`, or
-  `GITHUB_TOKEN`.
+  runtime, `OTLP_*`, and XDG settings). The child does not inherit unrelated
+  variables such as `ANTHROPIC_*`, `AWS_*`, `OPENAI_*`, or `GITHUB_TOKEN`.
 - Observability Cloud access tokens. By default, the user pastes an
-  organization access token into Cloud, and Studio keeps it in the OS
-  credential store. When `OBSTUDIO_REGISTRATION_AND_AUTH_PROTOCOL=O11Y_OAUTH`
-  is set, the user can sign in with O11y OAuth instead. Studio exchanges the
+  organization access token into Cloud, and Studio saves it in the OS
+  credential store (the macOS Keychain, the Windows Credential Manager, or the
+  Linux Secret Service). Only a reference to the token is written to
+  `~/.obstudio/connections.json`. If no credential store is available, Studio
+  reports an error and does not fall back to a file. A token passed as the
+  `accessToken` argument of an MCP tool call is held in memory only and is not
+  saved. A Splunk Platform HEC logs token entered in Cloud is stored the same
+  way, as a separate reference in the same file. Studio can also read
+  `SPLUNK_ACCESS_TOKEN` from a `~/.obstudio/env` file that the user writes;
+  Studio never writes that file. When
+  `OBSTUDIO_REGISTRATION_AND_AUTH_PROTOCOL=O11Y_OAUTH` is set, the user can sign in with O11y OAuth instead. Studio exchanges the
   authorization code (PKCE, plus the registered client ID and secret) for an
   O11y access token, and that token replaces the pasted one for metrics and
   traces export. It is held only in the Studio process's memory, is never
@@ -206,10 +215,19 @@ the one-time release download from GitHub described below.
   it (export is off until the user signs in again or pastes a token); a token
   saved before sign-in is not restored until restart. The intermediate SIS token is
   discarded immediately. With the flag off, only the pasted token is used.
-  Both tokens are sent only to the user's Splunk Observability Cloud realm.
-  The OAuth client ID and secret can be saved in `~/.obstudio/config.yaml` when
-  the off-by-default Config Manager is on; the secret is stored in plain text
-  in that user-private file. With the Config Manager off, nothing is saved.
+  Metrics and traces export with either token goes only to
+  `https://ingest.<realm>.observability.splunkcloud.com`, built from a
+  validated realm; the MCP export tool accepts a realm but no custom endpoint.
+  The OAuth sign-in itself contacts the realm's `api` and
+  `internal-identity-api` SignalFx hosts. The person running Studio can replace
+  those two URLs with the `OBSTUDIO_O11Y_OAUTH_ISSUER_URL` and
+  `OBSTUDIO_O11Y_OAUTH_EXCHANGE_URL` environment variables; MCP tools cannot. A saved token is bound to the
+  realm and endpoint it was saved with, so hand-editing
+  `~/.obstudio/connections.json` to point at another endpoint leaves the token
+  locked. The one exception is the Splunk Platform HEC logs token, which goes
+  to the HEC endpoint the user configures for that destination.
+  The OAuth client ID and secret can be saved in `~/.obstudio/config.yaml`; the
+  secret is stored in plain text in that user-private file.
 - `resolve_ao_resources.py` reads `SPLUNK_AO_PROJECT`, `SPLUNK_AO_PROJECT_ID`,
   `SPLUNK_AO_AGENT_STREAM`, and `SPLUNK_AO_AGENT_STREAM_ID` (resource names, not
   secrets). The `splunk_ao` SDK reads its own `SPLUNK_AO_*` settings and sends
@@ -226,9 +244,39 @@ the one-time release download from GitHub described below.
 
 ## User controls
 
-Use your agent's plugin and MCP settings to disable the integration. Manage the
-Splunk Observability Studio process separately with the product lifecycle
-commands.
+Use your agent's plugin and MCP settings to disable the integration. Nothing
+starts Studio unless the user agrees to `$observer-setup`, so declining leaves
+nothing running. To stop a running instance, use the `$observer-stop` skill (it
+records the stop so setup does not restart it until the user agrees again),
+the `obstudio stop` command, or a `POST` to `/api/runtime/stop` on the loopback
+endpoint. A runtime started by the plugin or the CLI also stops itself when
+idle, as described above. `$observer-restart` restarts it.
+
+## Local API access controls
+
+Studio refuses to start on a non-loopback address. Every route on the main port
+(17900: the UI, REST API, MCP endpoint, `/otel/` routes, and the WebSocket)
+sits behind one check:
+
+- The `Host` header must name a loopback host (`127.0.0.1`, `localhost`, or
+  `[::1]`) on any port. This blocks DNS rebinding.
+- A browser `Origin` header must equal Studio's own origin. A foreign web page
+  cannot read telemetry or open the WebSocket.
+- Studio sends no `Access-Control-Allow-Origin` or other CORS headers.
+- Requests a browser marks as cross-site are refused, except a plain link
+  that opens a Studio UI page (a top-level `GET` that is not under `/api/`,
+  `/mcp`, `/otel/`, or `/v2/`). The `/mcp` route skips this one check, and the
+  Host and Origin checks still apply to it.
+- Requests with no `Origin`, such as MCP clients, `curl`, and OTLP exporters,
+  pass if the Host check passes. Any local process can therefore still reach
+  Studio.
+- The OTLP receivers on ports 4317 (gRPC) and 4318 (HTTP) are separate
+  loopback listeners and are not behind this check.
+- The only exception to the loopback requirement is the Docker runtime eval
+  mode, which needs `OBSTUDIO_MODE=docker-runtime-eval` and
+  `OBSTUDIO_DOCKER_RUNTIME_EVAL_ALLOW_NON_LOOPBACK`. There the Host requirement
+  is skipped, and Origin must still match the request's own Host. The plugin
+  starts Studio with `OBSTUDIO_MODE=managed` and never sets this mode.
 
 ## Reporting a security concern
 
