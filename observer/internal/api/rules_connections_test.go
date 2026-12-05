@@ -128,3 +128,23 @@ func TestConnectionAPIHandlesConfluenceConnections(t *testing.T) {
 		t.Fatal(items, err)
 	}
 }
+
+func TestRulesConnectionRemoveReportsUnreadableSourceSettings(t *testing.T) {
+	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
+	workspace := organizationrules.NewWorkspace(t.TempDir())
+	if err := workspace.SetSource(organizationrules.SourceConfig{Mode: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(workspace.RootPath(organizationrules.SourceConfigPath), []byte("{broken settings"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerRulesConnections(mux, workspace)
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3000/api/organization/rules/connections/remove", strings.NewReader(`{"id":"unused-connection"}`))
+	request.RemoteAddr = "127.0.0.1:12345"
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "cannot read rules source settings") || strings.Contains(response.Body.String(), "select another") {
+		t.Fatal("source read failure became a selected-connection conflict", response.Code, response.Body)
+	}
+}

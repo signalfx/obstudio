@@ -82,7 +82,11 @@ func registerRulesConnections(mux *http.ServeMux, workspace *organizationrules.W
 				writeSameOriginJSON(w, result)
 			case "remove":
 				cfg, err := workspace.SourceConfig()
-				if err != nil || cfg.Connection == input.ID {
+				if err != nil {
+					rulesAPIError(w, http.StatusUnprocessableEntity, err)
+					return
+				}
+				if cfg.Connection == input.ID {
 					rulesAPIError(w, 409, errors.New("select another rules connection before removing this one"))
 					return
 				}
