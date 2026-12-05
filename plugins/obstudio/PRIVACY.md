@@ -41,9 +41,10 @@ runtime is not running, and nothing is remembered between sessions.
 
 The runtime stops itself after a period with no agent activity: 4 hours by
 default, changed with `OBSTUDIO_IDLE_TIMEOUT`, and disabled with `off` or `0`.
-MCP calls, OTLP ingest, and requests that change state count as activity. UI
-polling, health checks, and open websockets do not. A runtime owned by the VS
-Code extension is never stopped this way.
+MCP calls, OTLP ingest from any local sender, and requests that change state
+count as activity, so an application you are observing keeps the runtime running
+while it keeps exporting. UI polling, health checks, and open websockets do not.
+A runtime owned by the VS Code extension is never stopped this way.
 
 When token telemetry is enabled and no repository-correlation mode has been
 recorded, correlation defaults to `path`; `off` disables it and `name` omits

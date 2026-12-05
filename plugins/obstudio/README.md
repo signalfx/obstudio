@@ -70,7 +70,9 @@ startup. It refuses to do anything unless it is run with `--consent`, which the
 setup skill passes only after you agree. That is a prompt-level control: the
 agent is instructed to ask first, and the flag records nothing, so it is not
 enforcement. The managed runtime stops itself after 4 hours with no agent
-activity (`OBSTUDIO_IDLE_TIMEOUT` changes this, and `off` disables it).
+activity (`OBSTUDIO_IDLE_TIMEOUT` changes this, and `off` disables it). OTLP
+from a running instrumented app counts as activity, so it stays up while the app
+keeps exporting.
 Claude and Codex download only the Observer release matching their plugin
 version. If it is unavailable or does not match the pinned hash, the script fails
 closed instead of using another version. When a healthy shared Observer is

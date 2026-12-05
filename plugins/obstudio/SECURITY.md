@@ -82,7 +82,12 @@ The runtime stops itself after a period with no agent activity: 4 hours by
 default, set with `OBSTUDIO_IDLE_TIMEOUT`, and disabled with `off` or `0`. MCP
 calls, OTLP ingest, and requests that change state count as activity. UI
 polling, health checks, and open websockets do not, so a forgotten browser tab
-cannot keep it running. A runtime owned by the VS Code extension is never
+cannot keep it running. OTLP counts from any sender on this machine, because
+the receiver cannot tell agent telemetry from the telemetry of an application
+you are observing. An instrumented app or collector that keeps exporting
+therefore keeps the runtime running, and the countdown starts once the traffic
+stops. This is intentional: stopping the runtime under a live exporter would
+drop that data without warning. A runtime owned by the VS Code extension is never
 stopped this way. `$observer-stop` stops the runtime sooner.
 
 ### Pinned runtime
