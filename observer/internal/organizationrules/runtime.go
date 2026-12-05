@@ -173,6 +173,9 @@ type RuntimeConfig struct {
 	TimeoutSeconds        int      `json:"timeoutSeconds"`
 	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
 	ReviewAgent           string   `json:"reviewAgent,omitempty"`
+	CIMode                string   `json:"ciMode,omitempty"`
+	ReviewCommand         []string `json:"reviewCommand,omitempty"`
+	SkillCommand          []string `json:"skillCommand,omitempty"`
 }
 
 // Run reviews written requirements through the selected agent before typed checks.

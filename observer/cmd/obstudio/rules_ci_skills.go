@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/spf13/cobra"
+)
+
+func prepareCISkills(protected string) (string, error) {
+	workspace := filepath.Join(protected, "skill-workspace")
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		return "", err
+	}
+	source, err := fs.Sub(embeddedSkills, "_skills")
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"otel-audit", "otel-verify", "references"} {
+		selected, err := fs.Sub(source, name)
+		if err != nil {
+			return "", err
+		}
+		if err = extractFS(selected, filepath.Join(workspace, "skills", name)); err != nil {
+			return "", err
+		}
+	}
+	return workspace, nil
+}
+
+func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, config organizationrules.RuntimeConfig) (string, []organizationrules.CISkillExecution, error) {
+	if len(config.ReviewCommand) > 0 {
+		return "", nil, errors.New("agent CI now invokes Studio skills; replace prompt-only reviewCommand with a tool-enabled skillCommand, or select codex or claude-code")
+	}
+	if len(config.SkillCommand) > 0 {
+		resolved, err := filepath.EvalSymlinks(config.SkillCommand[0])
+		if err != nil {
+			return "", nil, err
+		}
+		project, err := filepath.Abs(candidate)
+		if err != nil {
+			return "", nil, err
+		}
+		if rel, err := filepath.Rel(project, resolved); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", nil, errors.New("skillCommand must be installed outside the candidate")
+		}
+	}
+	workspace, err := prepareCISkills(protected)
+	if err != nil {
+		return "", nil, err
+	}
+	request := ciSkillRequest(workspace, candidate, protected, revision, "otel-audit")
+	request.Rules = ciRulesPath(cmd.Context(), protected)
+	// Discovery always comes from this skill run, never a submitted audit.
+	for _, path := range []string{request.Audit, request.Report} {
+		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return workspace, nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Minute)
+	defer cancel()
+	result, err := organizationrules.RunCISkill(ctx, workspace, config.ReviewAgent, config.SkillCommand, request)
+	if err != nil {
+		return workspace, []organizationrules.CISkillExecution{result}, err
+	}
+	if err := requireCleanRulesCandidate(cmd.Context(), candidate); err != nil {
+		return workspace, []organizationrules.CISkillExecution{result}, err
+	}
+	var audit struct {
+		Inventory organizationrules.Inventory `json:"inventory"`
+	}
+	raw, err := organizationrules.ReadReport(request.Audit)
+	if err != nil {
+		return workspace, []organizationrules.CISkillExecution{result}, err
+	}
+	if err = json.Unmarshal(raw, &audit); err != nil {
+		return workspace, []organizationrules.CISkillExecution{result}, err
+	}
+	code, _, err := organizationrules.CodeIdentity(cmd.Context(), candidate)
+	if err != nil || !audit.Inventory.Complete || audit.Inventory.CodeHash != code {
+		return workspace, []organizationrules.CISkillExecution{result}, errors.New("audit skill inventory is incomplete or describes different code")
+	}
+	return workspace, []organizationrules.CISkillExecution{result}, nil
+}
+
+func ciSkillRequest(workspace, candidate, protected, revision, name string) organizationrules.CISkillRequest {
+	binary, _ := os.Executable()
+	r := organizationrules.CISkillRequest{Binary: binary, APIVersion: "obstudio.ci-skill/v1", Skill: name, SkillPath: filepath.Join(workspace, "skills", name, "SKILL.md"), Project: candidate, Revision: revision, Rules: filepath.Join(protected, "rules.yaml"), Audit: filepath.Join(protected, "audit.json"), TestInputs: filepath.Join(protected, "test-inputs.json"), Configuration: filepath.Join(protected, "configuration.json"), Report: filepath.Join(protected, name+".md")}
+	if name == "otel-verify" {
+		r.Runtime = filepath.Join(protected, "otel-verify.json")
+		r.Assessments = filepath.Join(protected, "skill-assessments.json")
+	}
+	return r
+}
+
+func runVerifyCISkill(ctx context.Context, workspace, candidate, protected, revision string, config organizationrules.RuntimeConfig) (organizationrules.CISkillExecution, []byte, error) {
+	request := ciSkillRequest(workspace, candidate, protected, revision, "otel-verify")
+	request.Rules = ciRulesPath(ctx, protected)
+	for _, path := range []string{request.Report, request.Assessments} {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return organizationrules.CISkillExecution{Name: request.Skill, Status: "BLOCKED"}, nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	result, err := organizationrules.RunCISkill(ctx, workspace, config.ReviewAgent, config.SkillCommand, request)
+	if err != nil {
+		return result, nil, err
+	}
+	raw, err := organizationrules.ReadReport(request.Assessments)
+	if err != nil {
+		return result, nil, fmt.Errorf("verification skill did not write rule assessments: %w", err)
+	}
+	return result, raw, nil
+}
