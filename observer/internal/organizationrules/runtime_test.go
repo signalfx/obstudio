@@ -401,8 +401,11 @@ func TestRuntimeResourceIdentityRequiresApplicationConfiguration(t *testing.T) {
 
 func TestTypedRuntimeBlocksUnprovenContainerEvidence(t *testing.T) {
 	file, inventory, bindings, _ := verificationFixture(t)
+	root := runtimeBuildFixture(t, map[string]string{"go.mod": "module prebuilt-control\n\ngo 1.22.0\n", "main.go": "package main\nfunc main(){}\n"})
+	bindings = runtimeSourceBindings(t, root, bindings)
+	inventory.CodeHash = bindings.Code
 	report := Plan(file, inventory, bindings)
-	if err := RunChecks(context.Background(), t.TempDir(), &report, TestInputs{Applications: map[string]ApplicationInput{"app": {Command: []string{"unrelated-prebuilt-binary"}}}}, RuntimeConfig{Isolation: "container", Sampling: "always_on", TimeoutSeconds: 1}, nil); err != nil {
+	if err := RunChecks(context.Background(), root, &report, TestInputs{Applications: map[string]ApplicationInput{"app": {Command: []string{"unrelated-prebuilt-binary"}}}, Requests: []RequestInput{{Target: "app", Case: "success"}, {Target: "get-orders", Case: "success"}, {Target: "get-orders", Case: "server_error"}}}, RuntimeConfig{Isolation: "container", Sampling: "always_on", TimeoutSeconds: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
 	report.Finish(bindings)

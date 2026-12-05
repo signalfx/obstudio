@@ -142,8 +142,10 @@ func ReadReport(path string) ([]byte, error) {
 
 type ApplicationInput struct {
 	Service      string `json:"service,omitempty"`
+	Image        string `json:"image,omitempty"`
 	GoPackage    string `json:"goPackage,omitempty"`
 	artifact     string
+	container    *containerApplication
 	Command      []string          `json:"command"`
 	Env          map[string]string `json:"env"`
 	ShutdownPath string            `json:"shutdownPath"`
@@ -193,8 +195,8 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 		return errors.New("timeoutSeconds must be between 1 and 120")
 	}
 	sourceReason := ""
-	if config.Isolation != "" && config.Isolation != "process" {
-		sourceReason = "container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application"
+	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
+		sourceReason = "isolation must be process or container"
 	}
 	if sourceReason == "" && len(report.Checks) > 0 {
 		sourceReason = runtimeSourceReason(ctx, directory, report.Bindings)
@@ -309,7 +311,10 @@ func runtimeSourceReason(ctx context.Context, directory string, bindings Binding
 }
 
 func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, config RuntimeConfig) (result Capture, resultErr error) {
-	if config.Isolation != "" && config.Isolation != "process" {
+	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
+		return Capture{}, errors.New("isolation must be process or container")
+	}
+	if config.Isolation == "container" && app.container == nil {
 		return Capture{}, errors.New("container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application")
 	}
 	if app.Service != "" && app.Service != target.Service {
@@ -373,7 +378,16 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
 	cmd.Env = append(cmd.Env, fmt.Sprintf("PORT=%d", port), "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+listener.Addr().String(), "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
-	boundConversionProcess(cmd)
+	if config.Isolation == "container" {
+		containerCommand, cleanup, err := app.container.command(ctx, app, cmd.Env)
+		if err != nil {
+			return data, err
+		}
+		defer cleanup()
+		cmd = containerCommand
+	} else {
+		boundConversionProcess(cmd)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return data, err
