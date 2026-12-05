@@ -108,6 +108,7 @@ import {
 	type ObserverHostRequest,
 	type ObserverHostResponseEnvelope,
 } from './observer-webview-host';
+import { AttachedObserverStopNotifier } from './observer-stop-prompt';
 import { ObserverWebviewTelemetry } from './observer-webview-telemetry';
 import {
 	forceTerminateProcess,
@@ -150,6 +151,27 @@ let observerUsesSharedServer = false;
 let observerWebviewRootUri: vscode.Uri | undefined;
 let observerPanelTelemetry: ObserverWebviewTelemetry | undefined;
 let observerDeactivationStarted = false;
+// A plugin-started runtime stops itself when idle and the extension has no
+// process to watch for it, so a failed request or a dropped telemetry socket
+// asks once whether to restart. The user's answer is the only thing that starts it.
+const attachedObserverStopNotifier = new AttachedObserverStopNotifier({
+	isAttachedToExternalRuntime: () => observerUsesSharedServer
+		&& observerEndpoints !== undefined
+		&& observerExplicitStopIntentCount === 0
+		&& !observerDeactivationStarted,
+	isRuntimeUnreachable: async () => {
+		const endpoints = observerEndpoints;
+		return endpoints !== undefined
+			&& (await probeObserver(endpoints, 500, { requireStableOtlp: false })).status === 'unavailable';
+	},
+	askToRestart: async () => await vscode.window.showInformationMessage(
+		'Splunk Observability Studio stopped, probably after sitting idle. Restart it?',
+		'Restart',
+		'Not Now',
+	) === 'Restart',
+	restart: () => vscode.commands.executeCommand('observability-studio.restartObserver'),
+	log: (message) => logObserverLifecycle(message),
+});
 let observerExplicitStopIntentCount = 0;
 const observerHostRequestCancellations = new Map<string, () => void>();
 let sisCIMDOAuthFlowPromise: Promise<boolean> | undefined;
@@ -330,6 +352,9 @@ function preferredObserverDiscoveryForBase(
 function setObserverEndpoints(endpoints: ObserverEndpointRoles | undefined): void {
 	observerEndpoints = endpoints;
 	observerBaseUrl = endpoints?.restBaseUrl;
+	if (endpoints !== undefined) {
+		attachedObserverStopNotifier.reset();
+	}
 }
 
 type ObserverProbeOptions = {
@@ -2309,6 +2334,10 @@ function refreshObserverPanel(): void {
 						? panel.webview.postMessage(message)
 						: Promise.resolve(false),
 					(message) => appendObserverOutputLine(`[webview] ${message}`),
+					undefined,
+					() => {
+						void attachedObserverStopNotifier.notifyPossibleStop();
+					},
 				);
 				panel.webview.html = getObserverWebviewHtmlForPanel(panel);
 			}
@@ -2422,6 +2451,9 @@ async function handleObserverWebviewMessage(
 					'You will receive an email within 10 minutes; check your spam folder if it does not arrive.');
 		}
 	} catch (error) {
+		if (!cancelled) {
+			void attachedObserverStopNotifier.notifyPossibleStop();
+		}
 		let delivered = false;
 		if (!cancelled && panel === observerPanel) {
 			delivered = await postObserverHostResponse(

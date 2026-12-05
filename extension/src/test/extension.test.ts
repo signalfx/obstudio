@@ -914,6 +914,31 @@ test('IDE telemetry opens its WebSocket immediately and forwards live updates', 
 	assert.equal(socket.closed, true);
 });
 
+test('IDE telemetry reports a dropped connection only while subscribed', () => {
+	let disconnects = 0;
+	const sockets: FakeObserverWebSocket[] = [];
+	const telemetry = new ObserverWebviewTelemetry(
+		'http://127.0.0.1:3000',
+		async () => true,
+		() => undefined,
+		() => {
+			const socket = new FakeObserverWebSocket();
+			sockets.push(socket);
+			return socket as unknown as WebSocket;
+		},
+		() => {
+			disconnects += 1;
+		},
+	);
+	telemetry.handle('subscribe');
+	sockets[0].emit('close');
+	assert.equal(disconnects, 1);
+
+	telemetry.handle('unsubscribe');
+	telemetry.dispose();
+	assert.equal(disconnects, 1);
+});
+
 test('IDE telemetry relays the config-changed notice and still drops unknown types', () => {
 	const posted: unknown[] = [];
 	const socket = new FakeObserverWebSocket();
