@@ -55,7 +55,10 @@ canonical repository path and active workspace path.
 It does not contain prompts, tool arguments, tool results, or file contents.
 The hook rejects non-loopback correlation endpoints, never downloads or starts
 anything, and a failed correlation send does not prevent the host session from
-starting.
+starting. The hook runs before the runtime exists in a session that sets it up,
+so after you agree to a start `$observer-setup` sends the same single event once
+for that session, with the session id taken from the host's environment, only
+when you opted in. Without a session id it sends nothing.
 
 These modes govern the correlation hook and normalized token-usage results.
 Raw provider telemetry is preserved and may independently contain fields such

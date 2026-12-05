@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Send the opt-in repository correlation event for a Claude Code session.
+"""Send the opt-in repository correlation event for an agent session.
 
 This is the only thing the plugin's SessionStart hook does. It never downloads
 or starts anything. Without an opt-in record written by `obstudio
 token-telemetry enable`, or when the local runtime is not listening, it does
 nothing and exits 0.
+
+With --current-session it takes the session from the environment instead of a
+hook payload. The setup script uses that after the user agreed to start the
+runtime, because the SessionStart hook ran before the runtime existed.
 """
 
 from __future__ import annotations
@@ -20,6 +24,12 @@ from pathlib import Path
 
 REPOSITORY_CORRELATION_EVENT = "obstudio.repository_correlation"
 TOKEN_TELEMETRY_STATE_FILE = "token-telemetry.json"
+CURRENT_SESSION_FLAG = "--current-session"
+SETUP_EVENT_SOURCE = "observer-setup"
+SESSION_ID_VARIABLES = {
+    "claude": ("CLAUDE_CODE_SESSION_ID",),
+    "codex": ("CODEX_SESSION_ID", "CODEX_THREAD_ID"),
+}
 
 
 def plugin_host() -> str:
@@ -27,9 +37,19 @@ def plugin_host() -> str:
     return configured or "claude"
 
 
-def main() -> int:
+def current_session_payload() -> dict[str, object]:
+    """A hook-style payload for the session running this process, or {} when its id is unknown."""
+    for name in SESSION_ID_VARIABLES["claude" if plugin_host() == "claude" else "codex"]:
+        session_id = os.environ.get(name, "").strip()
+        if session_id:
+            return {"session_id": session_id, "cwd": os.getcwd(), "hook_event_name": SETUP_EVENT_SOURCE}
+    return {}
+
+
+def main(argv: list[str] | None = None) -> int:
+    use_environment = CURRENT_SESSION_FLAG in (sys.argv[1:] if argv is None else argv)
     try:
-        emit_repository_correlation(read_hook_payload())
+        emit_repository_correlation(current_session_payload() if use_environment else read_hook_payload())
     except Exception as exc:  # best effort: never disturb the session
         print(f"repository correlation warning: {exc}", file=sys.stderr)
     return 0

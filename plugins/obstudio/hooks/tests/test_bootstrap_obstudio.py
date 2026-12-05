@@ -1728,6 +1728,67 @@ class ReleaseBinarySelectionTest(unittest.TestCase):
             state = json.loads(state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["obstudioBinary"], str(verified_binary))
 
+    def test_send_session_correlation_runs_the_emitter_for_the_current_session_and_never_raises(self):
+        for failure in (None, OSError("no interpreter"), subprocess.TimeoutExpired("emit", 5)):
+            with self.subTest(failure=failure):
+                with mock.patch.object(BOOTSTRAP.subprocess, "run", side_effect=failure) as run:
+                    BOOTSTRAP.send_session_correlation()
+                command = run.call_args.args[0]
+                self.assertEqual(Path(command[1]).name, "emit_repository_correlation.py")
+                self.assertTrue(Path(command[1]).is_file())
+                self.assertEqual(command[2], "--current-session")
+                self.assertEqual(run.call_args.kwargs["timeout"], 5)
+
+    def test_a_consented_start_sends_the_session_correlation_and_an_unconsented_one_does_not(self):
+        class FakeProcess:
+            pid = 4242
+
+            def poll(self):
+                return None
+
+        for consented in (True, False):
+            with self.subTest(consented=consented), tempfile.TemporaryDirectory() as tempdir:
+                tempdir_path = Path(tempdir)
+                plugin_root = tempdir_path / "plugin"
+                plugin_data = tempdir_path / "data"
+                binary = tempdir_path / "obstudio"
+                (plugin_root / ".codex-plugin").mkdir(parents=True)
+                plugin_data.mkdir()
+                binary.write_text("verified", encoding="utf-8")
+                (plugin_root / ".codex-plugin" / "plugin.json").write_text(json.dumps({"version": "0.1.0"}), encoding="utf-8")
+                (plugin_root / ".mcp.json").write_text(
+                    json.dumps({"mcpServers": {"obstudio": {"type": "http", "url": "http://127.0.0.1:3000/mcp"}}}),
+                    encoding="utf-8",
+                )
+                with (
+                    mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "codex"}, clear=True),
+                    mock.patch.object(BOOTSTRAP, "CONSENT_GIVEN", consented),
+                    mock.patch.object(BOOTSTRAP, "resolve_plugin_root", return_value=plugin_root),
+                    mock.patch.object(BOOTSTRAP, "resolve_plugin_data", return_value=plugin_data),
+                    mock.patch.object(BOOTSTRAP.Path, "home", return_value=tempdir_path / "home"),
+                    mock.patch.object(BOOTSTRAP, "resolve_release_artifact", return_value="linux_amd64.zip"),
+                    mock.patch.object(
+                        BOOTSTRAP,
+                        "load_runtime_manifest",
+                        return_value=("0.1.0", "obstudio_0.1.0_linux_amd64.zip", "checksum"),
+                    ),
+                    mock.patch.object(BOOTSTRAP, "download_obstudio", return_value=binary),
+                    mock.patch.object(BOOTSTRAP, "fetch_obstudio_health", return_value=None),
+                    mock.patch.object(BOOTSTRAP, "is_tcp_port_open", return_value=False),
+                    mock.patch.object(
+                        BOOTSTRAP, "start_obstudio_background", return_value=(FakeProcess(), plugin_data / "obstudio.log")
+                    ),
+                    mock.patch.object(
+                        BOOTSTRAP,
+                        "verify_local_obstudio_health",
+                        return_value={"kind": "obstudio", "apiVersion": "v1", "owner": "codex-plugin", "mode": "managed", "version": "0.1.0"},
+                    ),
+                    mock.patch.object(BOOTSTRAP, "send_session_correlation") as send,
+                    mock.patch.object(BOOTSTRAP, "emit_context"),
+                ):
+                    self.assertEqual(BOOTSTRAP.main(), 0)
+                self.assertEqual(send.call_count, 1 if consented else 0)
+
     def test_unusable_plugin_mcp_url_falls_back_to_default_port_17900(self):
         # With no usable obstudio URL in the plugin MCP config, the hook falls
         # back to the built-in default health URL; the managed observer it

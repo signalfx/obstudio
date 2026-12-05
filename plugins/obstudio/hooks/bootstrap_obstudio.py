@@ -199,6 +199,26 @@ def cli(argv: list[str] | None = None) -> int:
         CONSENT_GIVEN = False
 
 
+def send_session_correlation() -> None:
+    """Best effort: send the opt-in repository correlation event for this session.
+
+    The SessionStart hook ran before the runtime existed, so a session that
+    just started it would otherwise never be correlated. It runs in a separate
+    process so that nothing it does can affect setup.
+    """
+    emitter = Path(__file__).resolve().with_name("emit_repository_correlation.py")
+    try:
+        subprocess.run(
+            [sys.executable, str(emitter), "--current-session"],
+            check=False,
+            timeout=5,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main() -> int:
     try:
         plugin_root = resolve_plugin_root()
@@ -431,6 +451,8 @@ def bootstrap_locked(
                 f" The running Observer is version {running_version}, while the {host_name()} plugin is "
                 f"version {plugin_version}; it was left running."
             )
+        if process_started and CONSENT_GIVEN:
+            send_session_correlation()
         emit_context(message)
         return 0
     except Exception as exc:  # pragma: no cover - defensive hook boundary

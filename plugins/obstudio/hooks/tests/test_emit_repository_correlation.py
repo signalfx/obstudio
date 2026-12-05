@@ -205,6 +205,59 @@ class RepositoryCorrelationTest(unittest.TestCase):
             EMIT.REPOSITORY_CORRELATION_EVENT,
         )
 
+    def test_current_session_payload_reads_the_session_id_for_each_host(self):
+        cases = (
+            ("claude", {"CLAUDE_CODE_SESSION_ID": "claude-1", "CODEX_SESSION_ID": "ignored"}, "claude-1"),
+            ("codex", {"CODEX_SESSION_ID": "codex-1", "CODEX_THREAD_ID": "thread-1"}, "codex-1"),
+            ("codex", {"CODEX_THREAD_ID": "thread-1"}, "thread-1"),
+        )
+        for host, environment, expected in cases:
+            with self.subTest(host=host, environment=environment):
+                with mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": host, **environment}, clear=True):
+                    payload = EMIT.current_session_payload()
+                self.assertEqual(payload["session_id"], expected)
+                self.assertEqual(payload["cwd"], os.getcwd())
+                self.assertEqual(payload["hook_event_name"], EMIT.SETUP_EVENT_SOURCE)
+
+    def test_current_session_payload_is_empty_without_a_session_id_for_the_host(self):
+        for host, environment in (
+            ("claude", {"CODEX_SESSION_ID": "other-host"}),
+            ("codex", {"CLAUDE_CODE_SESSION_ID": "other-host"}),
+            ("claude", {"CLAUDE_CODE_SESSION_ID": "  "}),
+        ):
+            with self.subTest(host=host, environment=environment):
+                with mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": host, **environment}, clear=True):
+                    self.assertEqual(EMIT.current_session_payload(), {})
+
+    def test_current_session_flag_emits_one_setup_event_and_skips_without_a_session(self):
+        class FakeResponse(io.BytesIO):
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        config = {"mode": "name", "endpoint": "http://127.0.0.1:4318/v1/logs"}
+        for environment, expected_posts in (({"CODEX_SESSION_ID": "codex-session-9"}, 1), ({}, 0)):
+            with self.subTest(environment=environment):
+                opener = mock.Mock()
+                opener.open.return_value = FakeResponse()
+                with (
+                    mock.patch.dict(os.environ, {"OBSTUDIO_PLUGIN_HOST": "codex", **environment}, clear=True),
+                    mock.patch.object(EMIT, "read_repository_correlation_config", return_value=config),
+                    mock.patch.object(EMIT.urllib.request, "build_opener", return_value=opener),
+                ):
+                    self.assertEqual(EMIT.main([EMIT.CURRENT_SESSION_FLAG]), 0)
+                self.assertEqual(opener.open.call_count, expected_posts)
+                if expected_posts:
+                    record = json.loads(opener.open.call_args.args[0].data)["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
+                    attributes = {item["key"]: item["value"]["stringValue"] for item in record["attributes"]}
+                    self.assertEqual(attributes["session.id"], "codex-session-9")
+                    self.assertEqual(attributes["gen_ai.provider.name"], "codex")
+                    self.assertEqual(attributes["obstudio.repository_correlation.source"], EMIT.SETUP_EVENT_SOURCE)
+
     def test_repository_event_bypasses_inherited_proxies(self):
         class FakeResponse(io.BytesIO):
             status = 200

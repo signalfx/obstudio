@@ -176,6 +176,11 @@ the one-time release download from GitHub described below.
   `~/.codex/config.toml`).
 - The repository-correlation event is POSTed only to a loopback
   `/v1/logs` endpoint. The hook rejects any other host or path.
+- After the user agrees to a start, the setup script runs the same emitter once
+  (`--current-session`) in a separate process, so the session that started the
+  runtime is also correlated. It reads the session id from `CLAUDE_CODE_SESSION_ID`
+  or `CODEX_SESSION_ID` (`CODEX_THREAD_ID` as a fallback), sends nothing without
+  one or without the opt-in record, and its failure never affects setup.
 - The Studio child process receives an allowlisted environment (`PATH`, `HOME`,
   temp and locale variables, proxy and CA-bundle variables, `WEAVER_PATH`,
   `MAX_FLOW_NODE_SPAN_LIST_SIZE`, the Linux session-bus address, and Studio
