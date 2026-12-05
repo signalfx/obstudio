@@ -2,10 +2,11 @@ package main
 
 import (
 	"errors"
-	"io"
-
+	"fmt"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/spf13/cobra"
+	"io"
+	"time"
 )
 
 func newRulesConnectionsCmd() *cobra.Command {
@@ -95,6 +96,50 @@ func newRulesConnectionsCmd() *cobra.Command {
 		}
 		return printJSON(cmd.OutOrStdout(), map[string]string{"status": "removed"})
 	}}
-	root.AddCommand(list, add, test, remove)
+	root.AddCommand(list, add, test, remove, newRulesOAuthLoginCmd(&project, &organizationrules.RulesOAuthSignIns{}, openRulesSetupURL))
 	return root
+}
+
+func newRulesOAuthLoginCmd(project *string, sessions *organizationrules.RulesOAuthSignIns, open func(string) error) *cobra.Command {
+	var input organizationrules.RulesOAuthInput
+	var noBrowser bool
+	cmd := &cobra.Command{Use: "login", Args: cobra.NoArgs, Short: "Sign in using CIMD or dynamic client registration", RunE: func(cmd *cobra.Command, _ []string) error {
+		workspace := organizationrules.NewWorkspace(*project)
+		status, err := sessions.Start(cmd.Context(), input, workspace)
+		if err != nil {
+			return err
+		}
+		defer sessions.Cancel(status.ID)
+		fmt.Fprintln(cmd.ErrOrStderr(), "Complete sign-in in your browser:", status.AuthorizationURL)
+		if !noBrowser {
+			if err := open(status.AuthorizationURL); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Open the link above to continue sign-in.")
+			}
+		}
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-cmd.Context().Done():
+				return cmd.Context().Err()
+			case <-ticker.C:
+				result, err := sessions.Poll(cmd.Context(), status.ID, workspace)
+				if err != nil {
+					return err
+				}
+				if result.Status == "complete" {
+					return printJSON(cmd.OutOrStdout(), result.Connection)
+				}
+			}
+		}
+	}}
+	cmd.Flags().StringVar(&input.Provider, "provider", "", "github, gitlab, or confluence")
+	cmd.Flags().StringVar(&input.URL, "url", "", "Rules file or Confluence page URL used to verify access")
+	cmd.Flags().StringVar(&input.Connection, "connection", "", "Existing OAuth connection ID to reconnect")
+	cmd.Flags().StringVar(&input.ServerURL, "server-url", "", "Repository server URL when it uses a path prefix")
+	cmd.Flags().StringVar(&input.ClientMetadataURL, "client-metadata-url", "", "Public HTTPS client metadata URL for CIMD; also accepts OBSTUDIO_OAUTH_CLIENT_METADATA_URL")
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "Print the sign-in link without opening a browser")
+	_ = cmd.MarkFlagRequired("provider")
+	_ = cmd.MarkFlagRequired("url")
+	return cmd
 }

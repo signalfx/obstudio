@@ -9,6 +9,7 @@ import (
 )
 
 func registerRulesConnections(mux *http.ServeMux, workspace *organizationrules.Workspace) {
+	registerRulesOAuth(mux, workspace)
 	mux.HandleFunc("GET /api/organization/rules/connections/status", func(w http.ResponseWriter, r *http.Request) {
 		status, err := workspace.SavedConnectionStatus(r.URL.Query().Get("id"))
 		if err != nil {

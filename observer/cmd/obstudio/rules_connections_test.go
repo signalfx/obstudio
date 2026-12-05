@@ -2,14 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRulesConnectionCommands(t *testing.T) {
@@ -98,5 +103,52 @@ func TestRulesConnectionHelpOffersPATSetup(t *testing.T) {
 	help := output.String()
 	if !strings.Contains(help, "personal access token") || !strings.Contains(help, "--token-env") || !strings.Contains(help, "--token-stdin") || strings.Contains(help, "--credential-type") {
 		t.Fatal(help)
+	}
+}
+
+func TestRulesOAuthLoginCancellationCleansUpPendingCallback(t *testing.T) {
+	var provider *httptest.Server
+	provider = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": provider.URL, "authorization_endpoint": provider.URL + "/authorize", "token_endpoint": provider.URL + "/token", "registration_endpoint": provider.URL + "/register", "code_challenge_methods_supported": []string{"S256"}})
+		case "/.well-known/oauth-protected-resource/api/v4/mcp":
+			_ = json.NewEncoder(w).Encode(map[string]any{"resource": provider.URL + "/api/v4/mcp", "authorization_servers": []string{provider.URL}})
+		case "/register":
+			fmt.Fprint(w, `{"client_id":"studio-test","token_endpoint_auth_method":"none"}`)
+		default:
+			t.Error("unexpected OAuth request", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer provider.Close()
+	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
+	project := t.TempDir()
+	sessions := &organizationrules.RulesOAuthSignIns{Listen: func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var callback string
+	cmd := newRulesOAuthLoginCmd(&project, sessions, func(target string) error {
+		authorize, _ := url.Parse(target)
+		callback = authorize.Query().Get("redirect_uri")
+		cancel()
+		return nil
+	})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	output, messages := &bytes.Buffer{}, &bytes.Buffer{}
+	cmd.SetOut(output)
+	cmd.SetErr(messages)
+	cmd.SetArgs([]string{"--provider", "gitlab", "--url", provider.URL + "/org/rules/-/blob/main/rules.yaml"})
+	if err := cmd.ExecuteContext(ctx); err != context.Canceled {
+		t.Fatal(err)
+	}
+	if callback == "" || !strings.Contains(messages.String(), "Complete sign-in") || output.Len() != 0 {
+		t.Fatal("missing sign-in link or unexpected credentials", messages, output)
+	}
+	client := &http.Client{Timeout: time.Second}
+	if response, err := client.Get(callback); err == nil {
+		response.Body.Close()
+		t.Fatal("canceled login left callback running")
 	}
 }
