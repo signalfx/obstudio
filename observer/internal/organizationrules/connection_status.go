@@ -47,6 +47,12 @@ func (w *Workspace) SavedConnectionStatus(id string) (SavedConnectionStatus, err
 			raw, err = repositories.Secrets.Get(rulesCredentialService, c.ID)
 		}
 		result.Status = savedCredentialStatus(raw, err)
+		if result.Status == "connected" && c.CredentialType == "oauth" {
+			var secret rulesOAuthToken
+			if json.Unmarshal([]byte(raw), &secret) != nil || secret.AccessToken == "" || !secret.ExpiresAt.IsZero() && time.Now().After(secret.ExpiresAt) && (secret.RefreshToken == "" || c.TokenEnv != "") {
+				result.Status = "needs_sign_in"
+			}
+		}
 		return result, nil
 	}
 	documents, err := w.Documents()

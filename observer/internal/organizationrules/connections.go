@@ -30,13 +30,14 @@ var connectionsMu sync.Mutex
 // Connection contains shareable settings; the credential remains in the OS
 // store or the named process environment variable.
 type Connection struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Provider       string `json:"provider"`
-	ServerURL      string `json:"serverUrl"`
-	CredentialType string `json:"credentialType"`
-	TokenEnv       string `json:"tokenEnv,omitempty"`
-	Account        string `json:"account,omitempty"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Provider       string            `json:"provider"`
+	ServerURL      string            `json:"serverUrl"`
+	CredentialType string            `json:"credentialType"`
+	TokenEnv       string            `json:"tokenEnv,omitempty"`
+	Account        string            `json:"account,omitempty"`
+	OAuth          *RulesOAuthClient `json:"oauth,omitempty"`
 }
 
 type ConnectionInput struct {
@@ -111,7 +112,16 @@ func validateConnection(c *Connection) error {
 			c.CredentialType = "private-token"
 		}
 	}
-	if c.CredentialType != "bearer" && (c.Provider != "gitlab" || (c.CredentialType != "private-token" && c.CredentialType != "job-token")) {
+	if c.CredentialType == "oauth" {
+		if c.OAuth == nil {
+			return errors.New("OAuth connection settings are missing; reconnect")
+		}
+		if err := c.OAuth.validate(c.ServerURL, c.Provider); err != nil {
+			return err
+		}
+	} else if c.OAuth != nil {
+		return errors.New("OAuth settings require an OAuth connection")
+	} else if c.CredentialType != "bearer" && (c.Provider != "gitlab" || (c.CredentialType != "private-token" && c.CredentialType != "job-token")) {
 		return errors.New("unsupported credential type for this provider")
 	}
 	if c.TokenEnv != "" && !environmentNamePattern.MatchString(c.TokenEnv) {
@@ -259,6 +269,20 @@ func oauthCredentialLock(root, id string) *sync.Mutex {
 }
 
 func (s *ConnectionStore) credentialContext(ctx context.Context, c Connection) (string, error) {
+	if c.CredentialType == "oauth" && c.TokenEnv == "" {
+		lock := oauthCredentialLock(s.Root, c.ID)
+		lock.Lock()
+		defer lock.Unlock()
+		file, err := lockOAuthCredential(ctx, s.Root, c.ID)
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		c, err = s.Get(c.ID)
+		if err != nil {
+			return "", err
+		}
+	}
 	var token string
 	var err error
 	if c.TokenEnv != "" {
@@ -268,6 +292,30 @@ func (s *ConnectionStore) credentialContext(ctx context.Context, c Connection) (
 	}
 	if err != nil || token == "" {
 		return "", setupFailure("needs_credential", "rules credential is unavailable; reconnect or configure its environment variable")
+	}
+	if c.CredentialType == "oauth" {
+		var secret rulesOAuthToken
+		if len(token) > 64<<10 || json.Unmarshal([]byte(token), &secret) != nil || c.OAuth == nil {
+			return "", setupFailure("needs_credential", "OAuth credentials are unavailable; reconnect")
+		}
+		if c.TokenEnv != "" {
+			if !secret.ExpiresAt.IsZero() && time.Now().After(secret.ExpiresAt) {
+				return "", setupFailure("needs_credential", "the CI OAuth credential expired; supply a current credential")
+			}
+		} else {
+			next, refreshErr := refreshRulesOAuth(ctx, s.HTTPClient, *c.OAuth, secret)
+			if refreshErr != nil {
+				return "", refreshErr
+			}
+			if next != secret {
+				raw, _ := json.Marshal(next)
+				if err := s.Secrets.Set(rulesCredentialService, c.ID, string(raw)); err != nil {
+					return "", errors.New("cannot save refreshed OAuth credentials")
+				}
+				secret = next
+			}
+		}
+		return cleanRulesToken(secret.AccessToken)
 	}
 	clean, err := cleanRulesToken(token)
 	if err != nil {
@@ -293,6 +341,9 @@ func (s *ConnectionStore) Save(ctx context.Context, input ConnectionInput, rules
 	c := input.Connection
 	if err := validateConnection(&c); err != nil {
 		return Connection{}, err
+	}
+	if c.CredentialType == "oauth" {
+		return Connection{}, errors.New("use OAuth sign-in to add or reconnect an OAuth connection")
 	}
 	if c.ID == "" && c.Provider == "gitlab" && c.CredentialType != "private-token" {
 		return Connection{}, errors.New("new GitLab connections use a personal access token; omit credentialType")

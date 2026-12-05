@@ -99,6 +99,9 @@ func downloadConnectedRules(ctx context.Context, rawURL string, c Connection, to
 }
 
 func downloadConnectedRulesWithClient(ctx context.Context, rawURL string, c Connection, token string, client *http.Client) ([]byte, RulesSource, error) {
+	if c.CredentialType == "oauth" {
+		return readOAuthRepository(ctx, c, token, client, rawURL)
+	}
 	locations, err := connectedRulesURLs(ctx, rawURL, c, token)
 	if err != nil {
 		return nil, RulesSource{}, err

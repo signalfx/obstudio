@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/zalando/go-keyring"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type statusCredentials struct {
@@ -115,5 +118,105 @@ func TestSavedConnectionStatusAndDisconnect(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReconnectAccountPromptIsProviderSpecific(t *testing.T) {
+	for _, provider := range []string{"github", "gitlab", "confluence"} {
+		pending := &rulesOAuthPending{input: RulesOAuthInput{Provider: provider, Connection: "existing"}}
+		pending.discovery.Metadata.AuthorizationEndpoint = "https://provider.example.test/authorize"
+		status := rulesOAuthAuthorization("signin", pending)
+		link, err := url.Parse(status.AuthorizationURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if provider == "github" {
+			if link.Query().Get("prompt") != "select_account" {
+				t.Fatal("GitHub account chooser was omitted")
+			}
+		} else if link.Query().Has("prompt") {
+			t.Fatal("an unsupported provider account prompt was added")
+		}
+	}
+}
+
+func TestSavedOAuthStatusSupportsRefreshAndMissingCredentials(t *testing.T) {
+	p, w := newOAuthTestProvider(t), oauthTestWorkspace(t)
+	// Use the real registration and sign-in path to establish valid metadata.
+	sessions := &RulesOAuthSignIns{Listen: testOAuthListener}
+	start, err := sessions.Start(context.Background(), p.input(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sessions.Cancel(start.ID)
+	sessions.mu.Lock()
+	pending := sessions.pending[start.ID]
+	pending.token = rulesOAuthToken{AccessToken: "access-one", RefreshToken: "refresh-one", TokenType: "Bearer", ExpiresAt: time.Now().Add(-time.Minute)}
+	sessions.mu.Unlock()
+	result, err := sessions.Poll(context.Background(), start.ID, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := result.Connection.(Connection)
+	status, err := w.SavedConnectionStatus(c.ID)
+	if err != nil || status.Status != "connected" || p.refreshes.Load() != 0 {
+		t.Fatal("status unexpectedly refreshed", status, err)
+	}
+	if err = w.RepositoryConnections.persistOAuth(c, rulesOAuthToken{AccessToken: "expired", TokenType: "Bearer", ExpiresAt: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	status, err = w.SavedConnectionStatus(c.ID)
+	if err != nil || status.Status != "needs_sign_in" {
+		t.Fatal(status, err)
+	}
+	if err = w.DisconnectStoredConnection(context.Background(), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.RepositoryConnections.credentialContext(context.Background(), c); err == nil {
+		t.Fatal("disconnected OAuth was refreshed")
+	}
+}
+
+func TestDisconnectWaitsForOAuthRefresh(t *testing.T) {
+	p, w := newOAuthTestProvider(t), oauthTestWorkspace(t)
+	p.refreshStarted = make(chan struct{})
+	p.releaseRefresh = make(chan struct{})
+	release := sync.OnceFunc(func() { close(p.releaseRefresh) })
+	defer release()
+	sessions := &RulesOAuthSignIns{Listen: testOAuthListener}
+	start, err := sessions.Start(context.Background(), p.input(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.mu.Lock()
+	sessions.pending[start.ID].token = rulesOAuthToken{AccessToken: "access-one", RefreshToken: "refresh-one", TokenType: "Bearer", ExpiresAt: time.Now().Add(-time.Minute)}
+	sessions.mu.Unlock()
+	result, err := sessions.Poll(context.Background(), start.ID, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := result.Connection.(Connection)
+	refreshed, disconnected := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := w.RepositoryConnections.credentialContext(context.Background(), c); refreshed <- err }()
+	select {
+	case <-p.refreshStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresh did not start")
+	}
+	go func() { disconnected <- w.DisconnectStoredConnection(context.Background(), c.ID) }()
+	select {
+	case err := <-disconnected:
+		t.Fatal("disconnect passed an in-flight refresh", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	release()
+	if err := <-refreshed; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-disconnected; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.RepositoryConnections.credentialContext(context.Background(), c); err == nil {
+		t.Fatal("refresh recreated a disconnected credential")
 	}
 }

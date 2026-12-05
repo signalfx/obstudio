@@ -297,12 +297,13 @@ func confluenceContentIssues(content, format string) []ConversionIssue {
 const documentCredentialService = "com.splunk.obstudio.documents"
 
 type DocumentConnection struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Provider       string `json:"provider"`
-	ServerURL      string `json:"serverUrl"`
-	CloudID        string `json:"cloudId,omitempty"`
-	CredentialType string `json:"credentialType,omitempty"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Provider       string            `json:"provider"`
+	ServerURL      string            `json:"serverUrl"`
+	CloudID        string            `json:"cloudId,omitempty"`
+	CredentialType string            `json:"credentialType,omitempty"`
+	OAuth          *RulesOAuthClient `json:"oauth,omitempty"`
 }
 
 type DocumentConnectionStore struct {
@@ -397,17 +398,30 @@ func validateDocumentConnection(c DocumentConnection) error {
 		if u.Scheme != "https" {
 			return errors.New("invalid Confluence Cloud site")
 		}
-		if c.CredentialType != "api-token" {
-			return errors.New("provide an Atlassian email and API token for Confluence Cloud")
+		if c.CredentialType == "oauth-mcp" {
+			if !strings.HasSuffix(u.Hostname(), ".atlassian.net") || u.Host != u.Hostname() || u.Path != "/wiki" {
+				return errors.New("provide a Confluence Cloud site for OAuth")
+			}
+			if c.OAuth == nil {
+				return errors.New("Confluence OAuth settings are incomplete")
+			}
+			if err := c.OAuth.validate(c.ServerURL, "confluence"); err != nil {
+				return err
+			}
+		} else if c.CredentialType == "api-token" {
+			if !strings.HasSuffix(u.Hostname(), ".atlassian.net") || u.Host != u.Hostname() || u.Path != "/wiki" || (c.CloudID != "" && !cloudIDPattern.MatchString(c.CloudID)) {
+				return errors.New("provide a Confluence Cloud page link from your atlassian.net site")
+			}
+		} else {
+			return errors.New("invalid Confluence Cloud connection")
 		}
-		if !strings.HasSuffix(u.Hostname(), ".atlassian.net") || u.Host != u.Hostname() || u.Path != "/wiki" || (c.CloudID != "" && !cloudIDPattern.MatchString(c.CloudID)) {
-			return errors.New("provide a Confluence Cloud page link from your atlassian.net site")
-		}
-
 	} else if u.Hostname() == "atlassian.net" || strings.HasSuffix(u.Hostname(), ".atlassian.net") {
 		return errors.New("Confluence Cloud requires an Atlassian email and API token, or Atlassian sign-in")
 	} else if c.CredentialType != "" {
 		return errors.New("invalid Confluence Data Center credential type")
+	}
+	if c.CredentialType != "oauth-mcp" && c.OAuth != nil {
+		return errors.New("OAuth settings require an OAuth connection")
 	}
 	if c.Name == "" || len(c.Name) > 180 {
 		return errors.New("invalid Confluence connection name")
@@ -643,6 +657,17 @@ func (s *DocumentConnectionStore) Read(ctx context.Context, link, id string) (So
 	if server != c.ServerURL {
 		return SourceDocument{}, errors.New("this connection belongs to another Confluence site")
 	}
+	if c.CredentialType == "oauth-mcp" {
+		file, err := lockOAuthCredential(ctx, s.Root, c.ID)
+		if err != nil {
+			return SourceDocument{}, err
+		}
+		defer file.Close()
+		c, err = s.Get(id)
+		if err != nil {
+			return SourceDocument{}, err
+		}
+	}
 	raw, err := s.Secrets.Get(documentCredentialService, id)
 	var secret documentCredential
 	if err != nil || json.Unmarshal([]byte(raw), &secret) != nil || secret.AccessToken == "" {
@@ -653,6 +678,20 @@ func (s *DocumentConnectionStore) Read(ctx context.Context, link, id string) (So
 			return SourceDocument{}, errors.New("Confluence email is unavailable; reconnect")
 		}
 		return readConfluencePageAuthorized(ctx, link, c, confluenceBasic(secret.Email, secret.AccessToken))
+	}
+	if c.CredentialType == "oauth-mcp" {
+		current := rulesOAuthToken{AccessToken: secret.AccessToken, RefreshToken: secret.RefreshToken, ExpiresAt: secret.ExpiresAt, TokenType: "Bearer"}
+		next, err := refreshRulesOAuth(ctx, s.HTTPClient, *c.OAuth, current)
+		if err != nil {
+			return SourceDocument{}, err
+		}
+		if next != current {
+			secret.AccessToken, secret.RefreshToken, secret.ExpiresAt = next.AccessToken, next.RefreshToken, next.ExpiresAt
+			if err = s.persist(c, secret); err != nil {
+				return SourceDocument{}, err
+			}
+		}
+		return readOAuthConfluence(ctx, c, next.AccessToken, s.HTTPClient, link)
 	}
 	return readConfluencePage(ctx, link, c, secret.AccessToken)
 }
