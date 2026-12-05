@@ -1,0 +1,42 @@
+/* VS Code-compatible hosts supply and update these colors. Browsers keep Studio's defaults. */
+body:is(.vscode-light, .vscode-dark, .vscode-high-contrast, .vscode-high-contrast-light) {
+  --app-bg: var(--vscode-editor-background);
+  --chrome: var(--vscode-sideBar-background, var(--app-bg));
+  --chrome-2: var(--vscode-input-background, var(--app-bg));
+  --chrome-3: var(--vscode-editorWidget-background, var(--chrome));
+  --border: var(--vscode-panel-border, var(--vscode-input-border, var(--vscode-widget-border, currentColor)));
+  --border-soft: var(--border);
+  --text: var(--vscode-editor-foreground);
+  --text-dim: var(--vscode-descriptionForeground, var(--text));
+  --text-soft: var(--text-dim);
+  --row-primary-text: var(--text);
+  --row-secondary-text: var(--text-soft);
+  --row-numeric-text: var(--text);
+  --accent: var(--vscode-button-background, var(--vscode-focusBorder));
+  --accent-soft: var(--vscode-list-inactiveSelectionBackground);
+  --green: var(--vscode-gitDecoration-addedResourceForeground, var(--text));
+  --green-dim: var(--green);
+  --blue: var(--vscode-textLink-foreground, var(--text));
+  --yellow: var(--vscode-editorWarning-foreground, var(--text));
+  --purple: var(--vscode-symbolIcon-classForeground, var(--text));
+  --orange: var(--vscode-symbolIcon-numberForeground, var(--yellow));
+  --red: var(--vscode-errorForeground, var(--text));
+  --hover: var(--vscode-editor-lineHighlightBackground, var(--chrome));
+  --surface-shadow: 0 4px 16px var(--vscode-widget-shadow, transparent);
+  --host-text-strong: var(--text);
+  --host-surface: var(--chrome-3);
+  --host-info: var(--blue);
+  --host-positive: var(--green);
+  --host-warning: var(--yellow);
+  --host-negative: var(--red);
+  --host-purple: var(--purple);
+  color: var(--text);
+  background: var(--app-bg);
+}
+
+body:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
+body:is(.vscode-dark, .vscode-high-contrast) { color-scheme: dark; }
+
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) :focus-visible {
+  outline-color: var(--vscode-focusBorder);
+}
