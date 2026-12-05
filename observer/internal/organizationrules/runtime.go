@@ -167,11 +167,12 @@ type TestInputs struct {
 }
 
 type RuntimeConfig struct {
-	Isolation      string `json:"isolation"`
-	GoBinary       string `json:"goBinary,omitempty"`
-	Sampling       string `json:"sampling"`
-	TimeoutSeconds int    `json:"timeoutSeconds"`
-	ReviewAgent    string `json:"reviewAgent,omitempty"`
+	Isolation             string   `json:"isolation"`
+	GoBinary              string   `json:"goBinary,omitempty"`
+	Sampling              string   `json:"sampling"`
+	TimeoutSeconds        int      `json:"timeoutSeconds"`
+	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
+	ReviewAgent           string   `json:"reviewAgent,omitempty"`
 }
 
 // Run reviews written requirements through the selected agent before typed checks.

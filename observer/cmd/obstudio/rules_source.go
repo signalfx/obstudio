@@ -194,3 +194,39 @@ func requestRulesStudio(ctx context.Context, base, action string, input, result 
 	}
 	return nil
 }
+
+// An explicit --rules is already a selected execution input. Only a standalone
+// command without that input resolves the workspace's configured source.
+func resolveCommandRules(ctx context.Context, project, explicit string) (string, error) {
+	if explicit != "" {
+		if readRulesSource(explicit) != nil {
+			return explicit, nil
+		}
+		raw, err := readCommandFile(explicit, organizationrules.MaxBytes)
+		if err != nil {
+			return "", err
+		}
+		source := readRulesSource(explicit)
+		if source == nil {
+			source = &organizationrules.RulesSource{Mode: "local", Path: explicit, FetchedAt: time.Now().UTC()}
+		}
+		doc, err := organizationrules.NewWorkspace(project).Snapshot(raw, source)
+		return doc.Path, err
+	}
+	doc, err := organizationrules.NewWorkspace(project).Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !doc.Exists {
+		return "", errors.New("no organization rules saved; import a file or configure a remote source")
+	}
+	return doc.Path, nil
+}
+
+func readRulesSource(path string) *organizationrules.RulesSource {
+	var source organizationrules.RulesSource
+	if decodeRulesInput(path+".source.json", &source) != nil {
+		return nil
+	}
+	return &source
+}
