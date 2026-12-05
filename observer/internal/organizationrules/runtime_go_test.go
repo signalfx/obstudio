@@ -308,12 +308,14 @@ func TestGoBuildBindsVendoredAssemblyHeaders(t *testing.T) {
 	default:
 		t.Skip("assembly fixture supports amd64 and arm64")
 	}
-	for _, mode := range []string{"standard-header", "inventoried-nested-header", "ignored-nested-header", "external-header"} {
+	for _, mode := range []string{"standard-header", "other-toolchain-header", "inventoried-nested-header", "ignored-nested-header", "external-header"} {
 		t.Run(mode, func(t *testing.T) {
 			files := map[string]string{"go.mod": "module application\n\ngo 1.26.0\nrequire example.test/assembly v1.0.0\n", "main.go": "package main\nimport (\"fmt\";\"example.test/assembly\")\nfunc main(){fmt.Print(assembly.Answer())}\n", "vendor/modules.txt": "# example.test/assembly v1.0.0\n## explicit; go 1.26.0\nexample.test/assembly\n", "vendor/example.test/assembly/value.go": "package assembly\nfunc Answer() int64\n"}
 			header := ""
 			prefix := "#define ANSWER 41\n"
-			if mode != "standard-header" {
+			if mode == "other-toolchain-header" {
+				prefix = "#include \"asm_amd64.h\"\n#define ANSWER 41\n"
+			} else if mode != "standard-header" {
 				header = "headers/value.h"
 				prefix = ""
 				if mode == "external-header" {
