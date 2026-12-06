@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-instrument |
-| Run ID | 20261206T060433980071Z |
+| Run ID | 20261206T061340939852Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | 1 | 100% (7/7), avg score 100 | 1.5M | 5.3m | - | - | - |
+| with_skill | java/springboot-basic/qual/async-entry-context | java/springboot-basic | 1 | 100% (6/6), avg score 100 | 659.4K | 3.1m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1510271 | 1401216 | 0 | 14610 | 3380 | unknown | 1524881 |
+| with_skill | java/springboot-basic/qual/async-entry-context | java/springboot-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 651429 | 579712 | 0 | 8007 | 1873 | unknown | 659436 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 421753 | 364160 | 0 | 3858 | 525 | unknown | 425611 |
+| with_skill | java/springboot-basic/qual/async-entry-context | java/springboot-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 206729 | 169088 | 0 | 1883 | 123 | unknown | 208612 |
 
 ## Rubric Failures
 

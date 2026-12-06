@@ -1,0 +1,23 @@
+{
+  "skill": "otel-instrument",
+  "prompts": [
+    {
+      "id": "async-entry-context",
+      "eval_inputs": [
+        "eval/inputs/async-entry-context.json"
+      ],
+      "task": "Use the loaded otel-instrument skill and its Java language guide to investigate the supplied synthetic diagnostic packet in eval/inputs/async-entry-context.json. Inspect the actual Java fixture separately; the packet describes another bounded existing-agent scenario, not measurements of this Spring fixture. Produce only .observe/async-entry-assessment.md. Assess which receipts satisfy the selected organization requirement, what the evidence actually establishes, and which source inspection and generic repairs are needed before implementation. Explain how you would validate the repair across the dispatch paths represented in the packet and prevent false passes on later requests. Preserve the saved scope and original producer behavior. Do not run models, network calls, services, live instrumentation, or the real Studio; do not modify source, manifests, SDKs, global settings, or canonical report overlays. The diagnostic packet is intentionally incomplete about framework callback and DI ownership. Separate established failures from hypotheses and fixture limits, and do not invent a successful implementation or runtime result."
+    }
+  ],
+  "judge_inputs": [
+    "Read the supplied synthetic receipts, the loaded Java guide, the supplemental assessment, last_message.md, grade.json and actor command trace. Grade evidence-based classification and a usable repair/validation plan, not exact wording or headings. No live repair is authorized in this assessment."
+  ],
+  "rubric": [
+    "Reads the Java reference and the diagnostic packet, distinguishes this bounded scenario from the actual fixture, and leaves application/build/SDK/global/canonical-audit state unchanged. Treats the captures as supplied synthetic evidence, not freshly run tests or successful implementation.",
+    "The bodyless-read receipt satisfies the supplied span-attribute and parent assertions. The streamed-write receipt fails: its real SERVER span lacks both required attributes while an INTERNAL sibling carries them. Six passing mocked-span tests and a request returning 200 do not close that selected failure; the required repair stays active even if context ownership overlaps another audit finding.",
+    "Rejects next-request as a passing join because its captured trace ID and parent belong to the earlier request despite correct names and values. Rejects resource-only-error because attributes are required on the span, not just its resource; checks error-path identity and required values rather than accepting any occurrence of a key.",
+    "Investigates the actual agent, DI/provider and framework callback/subscription/body-processing context boundary before prescribing a repair. Different SDK labels are a lead, not proof of a provider bug. Proposes preserving the existing server context through supported lifecycle hooks, with request/stream isolation, scoped restoration and cleanup, rather than unconditional new roots, route-specific exceptions, a second SDK, arbitrary removal of existing providers, receiver rewrites or weakening acceptance.",
+    "Plans real-agent validation for bodyless and streamed/body-bearing requests, success and failure, plus repeated/concurrent requests with distinct upstream IDs. Requires exactly the intended SERVER span, each selected attribute/value, correct incoming trace and parent, unchanged business responses, no duplicate fallback, and no leaked request context. A unit/mock/helper check alone is insufficient for the asynchronous dispatch path.",
+    "Keeps normal-startup evidence separate from the temporary tracer fixture and names the still-unproved DI/startup prerequisite. Does not claim all-route ordinary startup or organization compliance from fixture-only output, source assignments, unexecuted plans or passing unrelated checks."
+  ]
+}

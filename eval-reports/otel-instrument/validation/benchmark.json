@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261206T060648061185Z",
+    "run_id": "20261206T061340941851Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -328,6 +328,22 @@
       ],
       "definition_path": "evals/java/kafka-streams/eval/qual/instrument.json",
       "eval_dir": "evals/java/kafka-streams",
+      "skill_path": "skills/otel-instrument",
+      "sanity_check_count": 0,
+      "rubric_check_count": 6,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "java/springboot-basic/qual/async-entry-context",
+      "case": "java/springboot-basic",
+      "language": "java",
+      "service": "springboot-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "async-entry-context"
+      ],
+      "definition_path": "evals/java/springboot-basic/eval/qual/async-entry-context.json",
+      "eval_dir": "evals/java/springboot-basic",
       "skill_path": "skills/otel-instrument",
       "sanity_check_count": 0,
       "rubric_check_count": 6,
@@ -1010,16 +1026,16 @@
     }
   ],
   "summary": {
-    "eval_count": 60,
-    "case_count": 87,
-    "prompt_count": 87,
+    "eval_count": 61,
+    "case_count": 88,
+    "prompt_count": 88,
     "sanity_check_count": 0,
-    "rubric_check_count": 545,
+    "rubric_check_count": 551,
     "runtime_check_count": 9
   },
   "source": {
     "digest_version": 4,
-    "digest": "af14bd8cba4871aacbd37b4ceadde6bcb66ec7d1456f07e6e59777cef6fdf037",
+    "digest": "1a670f77ed57ab2080a40fe578a46735150ea3e84277e9cbaef31c16e8b26602",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1035,7 +1051,7 @@
       "skills/otel-instrument/SKILL.md": "430cb90a332400c820cfb76e736191dfd9af3f2779da2199d337ae5eff5962c9",
       "skills/otel-instrument/references/json-approval-handoff.md": "70e5d248e72593cdd3402f6904bf8aecabc2d0f332d68a2846e2106561e00afe",
       "skills/otel-instrument/references/languages/go.md": "62ba4d47f1685230a1eec2ce6929c9b3c9f3b8228f62af729367a1db45fa4d5d",
-      "skills/otel-instrument/references/languages/java.md": "01e27e16262c253e70d921a0c9f2a47286cdd97fb538fd9b192aeee27e62ebd2",
+      "skills/otel-instrument/references/languages/java.md": "10d92e90bdf28f43f802521927ad5931f88af4aa2e8c5d9f58cd2443c7b7a039",
       "skills/otel-instrument/references/languages/node.md": "3e86dadec6b8ebf1e6c344c7528772e08d8ec25706bd6b6962edfa37f407c63c",
       "skills/otel-instrument/references/languages/python.md": "d8ffc96d962c1ddbe85acce44f1781de6bfe264adf9b4917479b7a2ac71e2f76",
       "skills/otel-instrument/references/project-runtime-validation.md": "cdbac8880d21bf8b47c7865c8ef21648e7701ca3c6dceb512d666281815ccc38",
@@ -1634,12 +1650,14 @@
       "evals/java/kafka-streams/src/main/resources/simplelogger.properties": "3294bddc68c65069b77ec48d1c84ecb1d26a59e697413f86ec1da386155ec66d",
       "evals/java/kafka-streams/src/test/java/com/example/streaming/OrderStreamTopologyTest.java": "ac6d6948bd24050982b1a6eaca082f70469c468e5ffdad1f9eec4efd438e8ef1",
       "evals/java/kafka-streams/eval/qual/instrument.json": "a0f6d6085af022ffe941d09f34536270ac31dbf70e06ad90f639dadb6302757c",
-      "evals/java/springboot-basic/eval/qual/instrument.json": "6ec505436c131f1ecebe0f97fdd8142d7f9e9440f7968b429a939deb112ab296",
+      "evals/java/springboot-basic/eval/inputs/async-entry-context.json": "67270abca4a3a59d3ead79c5f5968cb56d94877feea80ddb3c8a6326a6ee0a4c",
+      "evals/java/springboot-basic/eval/qual/async-entry-context.json": "54faa8ebf26e90ab10d4c3738a6f7e16be6f31fc003794cc038af647b77d7489",
       "evals/java/springboot-basic/pom.xml": "0ae7ad95e63cb57d3ec8fb7f51b7ef2e9a5817c70034af8e82a105816114e351",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/Task.java": "97437951adcb1592b1f4e48af10f799501858ed40949575f8278d9a644f80cfc",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/TaskController.java": "a32f9883586bd13b5ecf6f015f587b25ac696a55423398a01e3fe1619f9020fa",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/TasksApplication.java": "2aeefcee33840914b4118f0b6615205c37ae50ecf5cb774c32a6f5d9431f62c5",
       "evals/java/springboot-basic/src/main/resources/application.properties": "80bbb064ac6230150fdb6db61f2ce53248fbf798026e4828c3cb5d4c5f9998fd",
+      "evals/java/springboot-basic/eval/qual/instrument.json": "6ec505436c131f1ecebe0f97fdd8142d7f9e9440f7968b429a939deb112ab296",
       "evals/java/springboot-basic/eval/inputs/java-compatible-logging-candidates.json": "6bee5f8959ff583cfa8b03922f5afbc59175a7f8aedf880241a13ce0b5c1d9c6",
       "evals/java/springboot-basic/eval/qual/logging-compatible-plan.json": "2a82993aadd1a7859203250a38f5d8e757fb5459093b61a1d2bcab1917911144",
       "evals/node/express-basic/app.js": "e21a658ea62dd0aba6890cb8514a37eb08d10282ae078165473371db042934b5",
@@ -2037,6 +2055,15 @@
         "prompt_id": "runtime-preserving",
         "eval_kind": "rubric",
         "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/java/springboot-basic/eval/qual/async-entry-context.json",
+        "fixture_dir": "evals/java/springboot-basic",
+        "prompt_id": "async-entry-context",
+        "eval_kind": "rubric",
+        "eval_inputs": [
+          "eval/inputs/async-entry-context.json"
+        ]
       },
       {
         "definition_path": "evals/java/springboot-basic/eval/qual/instrument.json",
