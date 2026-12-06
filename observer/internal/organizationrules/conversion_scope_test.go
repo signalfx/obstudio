@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConversionTableCellsKeepHeaderAndRowRelationships(t *testing.T) {
@@ -510,5 +511,25 @@ func TestConversionPurposeAgentFailuresExplainHowToRecover(t *testing.T) {
 				t.Fatal("unfinished source lost the recovery reason", result.Requirements)
 			}
 		})
+	}
+}
+
+func TestConversionPurposeDeadlineExplainsAgentTimeLimit(t *testing.T) {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancel()
+	calls := 0
+	model := func(context.Context, string, string) ([]byte, error) {
+		calls++
+		return nil, errors.New("agent_deadline")
+	}
+	result, err := Convert(ctx, "claude-code", SourceDocument{Content: "Every HTTP route must emit a server span."}, model)
+	if err != nil || calls != 1 || result.YAML != "" || result.Coverage.Completeness != "partial" {
+		t.Fatal(result, err, calls)
+	}
+	if len(result.Issues) != 1 || result.Issues[0].Kind != "agent_failed" || result.Issues[0].Source != "claude-code" || !strings.Contains(result.Issues[0].Reason, "time limit") {
+		t.Fatal("time limit was reported as an unreadable document", result.Issues)
+	}
+	if len(result.Requirements) != 1 || result.Requirements[0].Outcome != "not_processed" || !strings.Contains(result.Requirements[0].Reason, "time limit") {
+		t.Fatal("unfinished requirement lost its recovery reason", result.Requirements)
 	}
 }

@@ -942,7 +942,7 @@ func Convert(ctx context.Context, agent string, source SourceDocument, model Dra
 		kind, issueSource := "unreadable", "document"
 		if len(attempts) > 0 {
 			status := attempts[len(attempts)-1].Status
-			if strings.HasPrefix(status, "agent_") {
+			if strings.HasPrefix(status, "agent_") || status == "deadline" {
 				reason = conversionFailureReason(status)
 				kind, issueSource = "agent_failed", agent
 			}
