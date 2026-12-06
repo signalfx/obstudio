@@ -408,7 +408,10 @@ invocation when available; otherwise read `../../otel-verify/SKILL.md` and apply
 it in this task. Verify the same approved findings against the final code and
 keep the current organization-rules execution copy. Write the actual verification
 result to `.observe/otel-verify.json` and `.observe/otel-verify.md`, including
-exact blocked checks when a prerequisite is missing. Never create passing proof
+exact blocked checks when a prerequisite is missing. During this nested workflow,
+defer final native organization verification and written-rule review until
+after the HTML finalization below. This ordering runs the final native checks
+once and keeps their report sections visible. Never create passing proof
 from implementation test results alone. An explicit user opt-out needs a bound
 `Not run` verification record with its reason.
 
@@ -430,6 +433,26 @@ true only when both stages pass. Keep the exact implementation path rather than
 inferring it from the verification file's directory. The existing
 `render-instrumentation-html` command remains available for draft previews and
 does not replace this final step.
+
+After finalization, finish organization verification with the starting rules
+execution copy and the reviewed runtime inputs and configuration:
+
+```sh
+obstudio rules verify --project APP --rules FILE \
+  --audit APP/.observe/otel-audit.json \
+  --test-inputs INPUTS --configuration CONFIG \
+  --output APP/.observe/otel-verify.json \
+  --instrumentation-output APP/.observe/otel-instrumentation.json
+```
+
+Use the existing preflight's `reviewAgent` setting for written rules. Missing
+inputs, unsupported runtime features, and failed checks stay unfinished; report
+the exact prerequisite. If native checks already ran before finalization, rerun
+them on the final code with the same execution copy. Keep their resulting
+organization sections in both reports and check their statuses before claiming
+completion. Do not render either HTML report again after this step: rendering
+replaces native sections. If another render is necessary, repeat the native step.
+An ordinary workflow without organization rules skips this step.
 
 The finalization command starts or reuses the restricted loopback report server and
 returns browser-safe links for both `otel-instrumentation.html` and

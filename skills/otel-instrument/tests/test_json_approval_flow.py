@@ -118,6 +118,16 @@ class JsonApprovalFlowGuidanceTest(unittest.TestCase):
         self.assertIn("finalize-instrumentation", flow)
         self.assertIn("--verify-json .observe/otel-verify.json", flow)
 
+    def test_final_native_checks_follow_html_finalization(self) -> None:
+        flow = FLOW.read_text(encoding="utf-8")
+        self.assertIn("defer final native organization verification", flow)
+        finalization = flow.index('" finalize-instrumentation')
+        native = flow.index("obstudio rules verify --project APP --rules FILE", finalization)
+        self.assertLess(finalization, native)
+        self.assertIn("--instrumentation-output APP/.observe/otel-instrumentation.json", flow[native:])
+        self.assertIn("Do not render either HTML report again after this step", flow[native:])
+        self.assertIn("An ordinary workflow without organization rules skips this step", flow[native:])
+
     def test_html_reports_use_returned_loopback_links(self) -> None:
         text = " ".join(
             (SKILL.read_text(encoding="utf-8") + FLOW.read_text(encoding="utf-8")).split()

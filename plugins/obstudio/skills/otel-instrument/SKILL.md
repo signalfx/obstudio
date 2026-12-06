@@ -25,8 +25,9 @@ selection and starting organization-rules execution copy. The user does not
 need to request verification or run another command. Continue the repair loop
 when verification finds an instrumentation defect.
 
-For canonical report flow, finish with `finalize-instrumentation` and a bound
-`.observe/otel-verify.json`. That command rejects missing or stale verification.
+For canonical report flow, run `finalize-instrumentation` with a bound
+`.observe/otel-verify.json`, then finish any native organization verification.
+The finalization command rejects missing or stale verification.
 `validate-flow` and `render-instrumentation-html` can validate or preview
 unfinished work; their success does not finish this skill. If verification is
 blocked, still record its attempted checks and exact prerequisite in the
@@ -1952,8 +1953,10 @@ blocking prerequisite and do not describe the instrumentation as verified.
 For canonical flow, write and validate `.observe/otel-instrumentation.json`
 with `json-approval-handoff.md`, invoke `$otel-verify` with the same bound
 selection, and run `finalize-instrumentation` with the resulting verification
-overlay. A blocked check still needs a bound verification record; do not stop
-after a preview or a native organization-check result alone.
+overlay. Run final native organization verification after this finalization,
+as described in the handoff, so rendering retains its results. A blocked check
+still needs a bound verification record; do not stop after a preview or a native
+organization-check result alone.
 Do not tell the user to rerun `$otel-verify`; name the concrete remaining repair,
 runtime prerequisite, or product-evidence step instead.
 
