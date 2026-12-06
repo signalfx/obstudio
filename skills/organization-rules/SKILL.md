@@ -60,7 +60,8 @@ language; runtime telemetry verification still starts with Go/chi.
 
 Report typed check results separately from written-rule reviews. A source edit
 invalidates earlier review evidence. Runtime verification with `reviewAgent`
-in its configuration performs a fresh review. A combined `REVIEWED` result means checks passed (or
+in its configuration performs a fresh review; required CI keeps unresolved
+written rules blocked. A combined `REVIEWED` result means checks passed (or
 none were defined) and written rules received current agent review, not that
 all intent was proven mechanically. Never override a failed typed check with
 a favorable agent review. If the native reviewer is unavailable, leave its
@@ -163,3 +164,16 @@ Changed rules, code, audit, inputs, configuration, commit or verifier invalidate
 old passes. Every required check must PASS for final inputs. On interruption,
 execution limits or no progress, leave explicit unfinished checks and explain
 how to resume. Never label a blocked or partial run successful.
+
+Required merge checks use `obstudio rules ci` with protected configuration,
+separate verifier permissions and Linux container isolation. Local checks do
+not establish live GitHub/GitLab merge protection. Administrators must deploy
+and test the protected pipeline and required-check settings.
+
+For organization-only PR/MR checks, run `obstudio rules ci` with the approved
+file. It verifies that file's requirements and reports gaps for local repair.
+Keep unrelated Studio recommendations advisory. Incomplete inventory or test
+inputs mean missing evidence, not a confirmed application violation. Read each
+rule, target, and latest attempt before proposing a code change. A disagreement
+between captured evidence and a reported result needs investigation of the
+verifier; preserve the valid application behavior and the organization's rule.
