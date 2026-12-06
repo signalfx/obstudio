@@ -210,6 +210,7 @@ const outdatedManagedObserverShutdownTimeoutMs = 5_000;
 const outdatedManagedObserverForceShutdownTimeoutMs = 2_000;
 const agentIntegrationPromptDismissedPrefix = 'agentIntegrationPromptDismissed.';
 const agentSkillsBundleVersionPrefix = 'agentSkillsBundleVersion.';
+const agentSkillsBundleVersions = new Map<AgentIntegrationTarget, string>();
 const agentIntegrationConfigFingerprintPrefix = 'agentIntegrationConfigFingerprint.v1.';
 const splunkCloudExportEnabledStateKey = 'splunkCloudExportEnabled.v1';
 const splunkCloudCleanupPendingSecretKey = 'splunkCloudCleanupPending.v1';
@@ -697,6 +698,7 @@ export async function activate(context: vscode.ExtensionContext) {
 			agentIntegrationPromptMcpUrl = undefined;
 			recentAgentIntegrationPrompts = [];
 			agentIntegrationConfigFingerprints.clear();
+			agentSkillsBundleVersions.clear();
 			for (const spec of agentIntegrationSpecs) {
 				await context.globalState.update(integrationPromptDismissalKey(spec.target), undefined);
 				await context.globalState.update(`${agentSkillsBundleVersionPrefix}${spec.target}`, undefined);
@@ -736,6 +738,7 @@ export async function activate(context: vscode.ExtensionContext) {
 				if (!agentIntegrationSpecs.some((spec) => spec.target === target)) { throw new Error('Unknown integration'); }
 				if (version !== undefined) {
 					await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
+					agentSkillsBundleVersions.set(target, version);
 				}
 				return getStoredSkillsBundleVersion(context, target);
 			}),
@@ -3811,12 +3814,14 @@ function getBundleVersion(context: vscode.ExtensionContext): string {
 }
 
 function getStoredSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): string | undefined {
-	return context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
+	return agentSkillsBundleVersions.get(target)
+		?? context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
 }
 
 async function recordSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): Promise<void> {
 	const version = getBundleVersion(context);
 	await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
+	agentSkillsBundleVersions.set(target, version);
 }
 
 function needsAgentIntegrationUpdate(spec: AgentIntegrationSpec, mcpUrl: string, context?: vscode.ExtensionContext): boolean {
