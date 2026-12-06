@@ -46,6 +46,14 @@ export function shouldRefreshOwnedAgentIntegrationConfig(
 			=== candidate.configurationDigest;
 }
 
+export function agentSkillsBundleNeedsUpdate(
+	installedVersion: string | undefined,
+	bundleVersion: string,
+	requiredSkillsPresent: boolean,
+): boolean {
+	return !requiredSkillsPresent || installedVersion !== bundleVersion;
+}
+
 export function caseInsensitiveHeaderValue(
 	headers: Record<string, unknown> | undefined,
 	name: string,

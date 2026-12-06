@@ -25,6 +25,16 @@
     "otel-instrument",
     "otel-verify"
   ],
+  "organization-rules-ci.md": [
+    "otel-audit",
+    "otel-verify"
+  ],
+  "organization-rules-preflight.md": [
+    "organization-rules",
+    "otel-audit",
+    "otel-instrument",
+    "otel-verify"
+  ],
   "report-flow-contract.md": [
     "otel-audit",
     "otel-instrument",

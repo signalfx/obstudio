@@ -105,6 +105,32 @@ class JsonApprovalFlowGuidanceTest(unittest.TestCase):
         self.assertIn("validate-flow", completed.stdout)
         self.assertIn("render-html", completed.stdout)
         self.assertIn("render-instrumentation-html", completed.stdout)
+        self.assertIn("finalize-instrumentation", completed.stdout)
+
+    def test_verification_is_automatic_before_finalization(self) -> None:
+        skill = " ".join(SKILL.read_text().split())
+        flow = " ".join(FLOW.read_text().split())
+        self.assertIn("Verification is part of this skill run", skill)
+        self.assertIn("../otel-verify/SKILL.md", skill)
+        self.assertIn("The user does not need to request verification or run another command", skill)
+        self.assertIn("An explicit user opt-out is recorded as `Not run` with its reason", skill)
+        self.assertIn("Continue directly into the sibling `otel-verify` workflow", flow)
+        self.assertIn("finalize-instrumentation", flow)
+        self.assertIn("--verify-json .observe/otel-verify.json", flow)
+
+    def test_final_native_checks_follow_html_finalization(self) -> None:
+        flow = FLOW.read_text(encoding="utf-8")
+        self.assertIn("defer final native organization verification", flow)
+        finalization = flow.index('" finalize-instrumentation')
+        native = flow.index("obstudio rules verify --project APP --rules FILE", finalization)
+        self.assertLess(finalization, native)
+        self.assertIn("--instrumentation-output APP/.observe/otel-instrumentation.json", flow[native:])
+        self.assertIn("Do not render either HTML report again after this step", flow[native:])
+        self.assertIn("An ordinary workflow without organization rules skips this step", flow[native:])
+        self.assertIn("This skill is complete only when that field is true", flow[native:])
+        self.assertIn("is `PASS` or `REVIEWED`", flow[native:])
+        self.assertIn("again, then repeat the final native step", flow[native:])
+        self.assertIn("Report any remaining\ndisagreement as unfinished", flow[native:])
 
     def test_html_reports_use_returned_loopback_links(self) -> None:
         text = " ".join(
