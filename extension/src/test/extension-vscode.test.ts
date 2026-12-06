@@ -4321,6 +4321,7 @@ suite('VS Code Host', () => {
 			await config.update('sharedObserverUrl', sharedMcpUrl, vscode.ConfigurationTarget.Global);
 			for (let attempt = 0; attempt < 2; attempt += 1) {
 				await vscode.commands.executeCommand('observability-studio.stopObserver');
+				await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
 				await vscode.commands.executeCommand('observability-studio.startObserver');
 				await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
 				await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -4329,9 +4330,30 @@ suite('VS Code Host', () => {
 				);
 				assert.ok(Array.isArray(prompts));
 				assert.equal(prompts.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')), false,
-					'complete CLI-installed skills with matching configuration should not require an update');
+					'complete CLI-installed skills with matching configuration should not require an update: ' + JSON.stringify({
+						attempt, prompts, expectedURL: sharedMcpUrl, config: fs.readFileSync(configPath, 'utf8'),
+						version: await vscode.commands.executeCommand('observability-studio.internal.agentSkillsBundleVersionForTest', 'codex'),
+					}));
 				assert.equal(fs.readFileSync(configPath, 'utf8'), before);
 			}
+			assert.equal(await vscode.commands.executeCommand(
+				'observability-studio.internal.agentSkillsBundleVersionForTest', 'codex',
+			), extension.packageJSON.version, 'first activation should establish the update baseline');
+			await vscode.commands.executeCommand(
+				'observability-studio.internal.agentSkillsBundleVersionForTest', 'codex', 'previous-bundle',
+			);
+			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+			await vscode.commands.executeCommand('observability-studio.stopObserver');
+			await vscode.commands.executeCommand('observability-studio.startObserver');
+			await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+			await waitFor(async () => vscode.commands.executeCommand<Array<{ message: string }>>(
+				'observability-studio.internal.getAgentIntegrationPrompts',
+			), (prompts) => prompts?.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')) === true, 15_000);
+			const upgradePrompts = await vscode.commands.executeCommand<Array<{ message: string }>>(
+				'observability-studio.internal.getAgentIntegrationPrompts',
+			);
+			assert.equal(upgradePrompts?.filter((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')).length, 1);
+			assert.equal(fs.readFileSync(configPath, 'utf8'), before, 'update prompt must not replace user configuration');
 		} finally {
 			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
 			await sharedObserver.dispose();

@@ -210,7 +210,6 @@ const outdatedManagedObserverShutdownTimeoutMs = 5_000;
 const outdatedManagedObserverForceShutdownTimeoutMs = 2_000;
 const agentIntegrationPromptDismissedPrefix = 'agentIntegrationPromptDismissed.';
 const agentSkillsBundleVersionPrefix = 'agentSkillsBundleVersion.';
-const agentSkillsBundleVersions = new Map<AgentIntegrationTarget, string>();
 const agentIntegrationConfigFingerprintPrefix = 'agentIntegrationConfigFingerprint.v1.';
 const splunkCloudExportEnabledStateKey = 'splunkCloudExportEnabled.v1';
 const splunkCloudCleanupPendingSecretKey = 'splunkCloudCleanupPending.v1';
@@ -698,7 +697,6 @@ export async function activate(context: vscode.ExtensionContext) {
 			agentIntegrationPromptMcpUrl = undefined;
 			recentAgentIntegrationPrompts = [];
 			agentIntegrationConfigFingerprints.clear();
-			agentSkillsBundleVersions.clear();
 			for (const spec of agentIntegrationSpecs) {
 				await context.globalState.update(integrationPromptDismissalKey(spec.target), undefined);
 				await context.globalState.update(`${agentSkillsBundleVersionPrefix}${spec.target}`, undefined);
@@ -734,6 +732,13 @@ export async function activate(context: vscode.ExtensionContext) {
 	let restoreCloudMigrationStateForTest: (() => void) | undefined;
 	const internalTestDisposables = context.extensionMode === vscode.ExtensionMode.Test
 		? [
+			vscode.commands.registerCommand('observability-studio.internal.agentSkillsBundleVersionForTest', async (target: AgentIntegrationTarget, version?: string) => {
+				if (!agentIntegrationSpecs.some((spec) => spec.target === target)) { throw new Error('Unknown integration'); }
+				if (version !== undefined) {
+					await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
+				}
+				return getStoredSkillsBundleVersion(context, target);
+			}),
 			vscode.commands.registerCommand('observability-studio.internal.refreshOwnedAgentIntegrationsForTest', () => {
 				if (observerEndpoints === undefined) { throw new Error('Studio is not running'); }
 				return refreshOwnedAgentIntegrationConfig(context, getDetectedAgentIntegrations(), observerEndpoints.mcpUrl);
@@ -3806,14 +3811,12 @@ function getBundleVersion(context: vscode.ExtensionContext): string {
 }
 
 function getStoredSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): string | undefined {
-	return agentSkillsBundleVersions.get(target)
-		?? context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
+	return context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
 }
 
 async function recordSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): Promise<void> {
 	const version = getBundleVersion(context);
 	await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
-	agentSkillsBundleVersions.set(target, version);
 }
 
 function needsAgentIntegrationUpdate(spec: AgentIntegrationSpec, mcpUrl: string, context?: vscode.ExtensionContext): boolean {
@@ -3996,7 +3999,7 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	const promptGeneration = agentIntegrationPromptGeneration + 1;
 	agentIntegrationPromptGeneration = promptGeneration;
 	const promptPromise = (async () => {
-		const shownSpecs = detectedSpecs.filter((spec) => {
+		for (const spec of detectedSpecs) {
 			if (getStoredSkillsBundleVersion(context, spec.target) === undefined
 				&& getAgentIntegrationConfigState(spec, mcpUrl) === 'matching'
 				&& hasInstalledAgentSkills(spec)
@@ -4004,8 +4007,13 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 					getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 					readAgentIntegrationManagedConfig(spec),
 				)) {
-				return false;
+				await recordSkillsBundleVersion(context, spec.target);
 			}
+		}
+		if (promptGeneration !== agentIntegrationPromptGeneration || observerEndpoints?.mcpUrl !== mcpUrl) {
+			return;
+		}
+		const shownSpecs = detectedSpecs.filter((spec) => {
 			const dismissed = context.globalState.get<boolean>(integrationPromptDismissalKey(spec.target)) === true;
 			if (!dismissed) {
 				return true;

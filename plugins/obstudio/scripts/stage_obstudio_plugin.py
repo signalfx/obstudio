@@ -233,8 +233,8 @@ def stage_plugin(output: Path, host: str = "all", release_version: str = "", *, 
         (output / "organization" / "rules.yaml").write_bytes(rules_bytes)
         (output / "organization" / "INSTALL.md").write_text(
             "# Organization rules\n\nUse the organization's approved Studio binary. In the workspace served by Studio, run:\n\n"
-            "    obstudio rules import /path/to/this/plugin/organization/rules.yaml\n\n"
-            "This replaces Studio's one rules file after validation. It preserves skills and agent connections. "
+            "    obstudio rules source --mode local --file /path/to/this/plugin/organization/rules.yaml\n\n"
+            "This validates and imports the rules file, then selects Local file for this Studio. It preserves skills and agent connections. "
             "Review and commit the rules using your own repository tools. Later plugin updates do not replace imported rules.\n",
             encoding="utf-8",
         )

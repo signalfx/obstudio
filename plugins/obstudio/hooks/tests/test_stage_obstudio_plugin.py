@@ -36,6 +36,7 @@ class StageObstudioPluginTest(unittest.TestCase):
                 self.assertEqual(Path(validate.call_args.args[0][3]).name, "rules.yaml")
                 validate.assert_called_once()
                 self.assertEqual((output / "organization/rules.yaml").read_bytes(), rules.read_bytes())
+                self.assertIn("obstudio rules source --mode local --file", (output / "organization/INSTALL.md").read_text())
                 archive = Path(tempdir) / f"{host}.zip"
                 STAGE.write_archive(output, archive)
                 with zipfile.ZipFile(archive) as package:
