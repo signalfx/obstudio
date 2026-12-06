@@ -4296,6 +4296,51 @@ suite('VS Code Host', () => {
 		}
 	});
 
+	test('complete unowned matching integrations do not prompt for an unknown bundle version', async function () {
+		this.timeout(30_000);
+		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-unowned-home-'));
+		const originalHome = process.env.HOME;
+		const originalUserProfile = process.env.USERPROFILE;
+		const extension = await getExtension();
+		const binary = path.join(extension.extensionPath, 'dist', 'observer', 'obstudio');
+		const sharedObserver = await startSharedObserver(binary, { HOME: tempHome, USERPROFILE: tempHome });
+		const config = vscode.workspace.getConfiguration('observability-studio');
+		const sharedMcpUrl = `${sharedObserver.baseUrl}/mcp`;
+		process.env.HOME = tempHome;
+		process.env.USERPROFILE = tempHome;
+		try {
+			cp.execFileSync(binary, ['install', '--target', 'codex', '--shared-url', sharedMcpUrl], {
+				env: { ...process.env, HOME: tempHome, USERPROFILE: tempHome }, encoding: 'utf8',
+			});
+			const configPath = path.join(tempHome, '.codex', 'config.toml');
+			const before = fs.readFileSync(configPath, 'utf8');
+			for (const name of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
+				assert.equal(fs.existsSync(path.join(tempHome, '.codex', 'skills', name, 'SKILL.md')), true);
+			}
+			await vscode.commands.executeCommand('observability-studio.internal.resetAgentIntegrationPromptState');
+			await config.update('sharedObserverUrl', sharedMcpUrl, vscode.ConfigurationTarget.Global);
+			for (let attempt = 0; attempt < 2; attempt += 1) {
+				await vscode.commands.executeCommand('observability-studio.stopObserver');
+				await vscode.commands.executeCommand('observability-studio.startObserver');
+				await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+				await new Promise((resolve) => setTimeout(resolve, 1_000));
+				const prompts = await vscode.commands.executeCommand<Array<{ message: string }>>(
+					'observability-studio.internal.getAgentIntegrationPrompts',
+				);
+				assert.ok(Array.isArray(prompts));
+				assert.equal(prompts.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')), false,
+					'complete CLI-installed skills with matching configuration should not require an update');
+				assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+			}
+		} finally {
+			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
+			await sharedObserver.dispose();
+			process.env.HOME = originalHome;
+			process.env.USERPROFILE = originalUserProfile;
+			cleanupTempDir(tempHome);
+		}
+	});
+
 	test('owned matching integrations refresh missing organization workflows without prompting', async function () {
 		this.timeout(30_000);
 

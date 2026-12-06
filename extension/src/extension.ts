@@ -3997,6 +3997,15 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	agentIntegrationPromptGeneration = promptGeneration;
 	const promptPromise = (async () => {
 		const shownSpecs = detectedSpecs.filter((spec) => {
+			if (getStoredSkillsBundleVersion(context, spec.target) === undefined
+				&& getAgentIntegrationConfigState(spec, mcpUrl) === 'matching'
+				&& hasInstalledAgentSkills(spec)
+				&& !shouldRefreshOwnedAgentIntegrationConfig(
+					getStoredAgentIntegrationConfigFingerprint(context, spec.target),
+					readAgentIntegrationManagedConfig(spec),
+				)) {
+				return false;
+			}
 			const dismissed = context.globalState.get<boolean>(integrationPromptDismissalKey(spec.target)) === true;
 			if (!dismissed) {
 				return true;
