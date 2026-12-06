@@ -150,7 +150,7 @@ func RunCISkill(ctx context.Context, workspace, agent string, command []string, 
 }
 
 func CheckRuntimeCISkills(ctx context.Context, directory, revision string, file *File, verification *Verification, agent string, output []byte) CIGateReport {
-	report := CheckRuntimeCI(ctx, directory, revision, file, verification, "", nil)
+	report := CheckRuntimeCI(ctx, directory, revision, file, verification)
 	report.ReviewAgent = agent
 	for _, issue := range report.Issues {
 		if issue.Code == "runtime_inputs_mismatch" {

@@ -3,93 +3,41 @@ package organizationrules
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 )
 
-func TestCIRuntimeAndAgentResultsAreCombined(t *testing.T) {
-	for _, scenario := range []string{"runtime_only", "reviewed", "runtime_failure", "review_concern", "review_concern_runtime_blocked", "agent_unavailable", "missing_decision", "missing_capture", "wrong_code", "wrong_commit", "wrong_rules", "guidance_without_agent"} {
+func TestCIRuntimeRejectsIncompleteOrStaleEvidence(t *testing.T) {
+	for _, scenario := range []string{"pass", "runtime_failure", "missing_capture", "wrong_code", "wrong_commit", "wrong_rules", "guidance_without_review"} {
 		t.Run(scenario, func(t *testing.T) {
 			project, bindings, items := guidanceFixture(t)
-			file := &File{APIVersion: "obstudio.rules/v1alpha4", Hash: bindings.Rules, Rules: []Rule{{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes", "signals": []string{"traces"}, "attributes": map[string]any{"service.name": map[string]any{"type": "string", "nonEmpty": true}}}}}}
-			if scenario != "runtime_only" {
+			file := &File{APIVersion: "obstudio.rules/v1alpha4", Hash: bindings.Rules, Rules: []Rule{{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}}
+			if scenario == "guidance_without_review" {
 				file.Guidance = []Guidance{{ID: items[0].ID, Text: items[0].Text}}
 			}
 			plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "app", Service: "orders", Code: []string{"app.py:1"}}}}, bindings)
 			plan.Checks[0].Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Capture: &Capture{Complete: true, RequestStarted: 123}}}
-			if scenario == "runtime_failure" {
+			switch scenario {
+			case "runtime_failure":
 				plan.Checks[0].Attempts[0].Status = "FAIL"
-				plan.Checks[0].Attempts[0].Reason = "Required telemetry is missing"
-			}
-			if scenario == "missing_capture" || scenario == "review_concern_runtime_blocked" {
+			case "missing_capture":
 				plan.Checks[0].Attempts[0].Capture = nil
-			}
-			if scenario == "wrong_code" {
+			case "wrong_code":
 				plan.Bindings.Code = "outdated"
-			}
-			if scenario == "wrong_commit" {
+			case "wrong_commit":
 				plan.Bindings.Commit = "old-revision"
-			}
-			if scenario == "wrong_rules" {
+			case "wrong_rules":
 				plan.Bindings.Rules = "old-rules"
 			}
-			calls := 0
-			model := func(_ context.Context, _, prompt string) ([]byte, error) {
-				calls++
-				if !strings.Contains(prompt, `"runtime_evidence"`) || (scenario != "missing_capture" && scenario != "review_concern_runtime_blocked" && !strings.Contains(prompt, `"requestStarted":123`)) {
-					t.Fatal("review did not receive this run's runtime summary")
-				}
-				if scenario == "agent_unavailable" {
-					return nil, errors.New("agent_failed:auth")
-				}
-				status := "agent_reviewed"
-				if scenario == "review_concern" || scenario == "review_concern_runtime_blocked" {
-					status = "concern"
-				}
-				rows := []guidanceDecision{{ID: "R1", Status: "agent_reviewed", Reason: "Source and supplied runtime check inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}}, {ID: items[0].ID, Status: status, Reason: "Logging path inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 2, Quote: "logger.info(request.headers['Authorization'])"}}}}
-				if scenario == "missing_decision" {
-					rows = rows[:1]
-				}
-				return json.Marshal(map[string]any{"reviews": rows})
-			}
-			agent := "codex"
-			if scenario == "runtime_only" || scenario == "guidance_without_agent" {
-				agent = ""
-			}
-			report := CheckRuntimeCI(context.Background(), project, bindings.Commit, file, &plan, agent, model)
+			report := CheckRuntimeCI(context.Background(), project, bindings.Commit, file, &plan)
 			expected := "BLOCKED"
-			if scenario == "runtime_only" {
+			if scenario == "pass" {
 				expected = "PASS"
-			}
-			if scenario == "reviewed" {
-				expected = "REVIEWED"
-			}
-			if scenario == "runtime_failure" || scenario == "review_concern" || scenario == "review_concern_runtime_blocked" {
+			} else if scenario == "runtime_failure" {
 				expected = "FAIL"
 			}
 			if report.Status != expected || report.Runtime == nil || len(report.Runtime.Checks) != 1 || report.Bindings == nil {
 				t.Fatalf("%s: %+v", scenario, report)
-			}
-			if scenario == "review_concern_runtime_blocked" && report.Runtime.Status != "BLOCKED" {
-				t.Fatal("review result replaced unfinished runtime evidence")
-			}
-			if scenario == "runtime_failure" && report.Runtime.Status != "FAIL" {
-				t.Fatal("agent review replaced runtime failure")
-			}
-			if scenario == "review_concern" || scenario == "agent_unavailable" {
-				if report.Runtime.Status != "PASS" {
-					t.Fatal("runtime results lost after review")
-				}
-			}
-			if strings.HasPrefix(scenario, "wrong_") && calls != 0 {
-				t.Fatal("review ran on mismatched inputs")
-			}
-			if scenario == "runtime_only" && calls != 0 {
-				t.Fatal("LLM called without a configured reviewer")
-			}
-			if scenario == "missing_decision" && calls != 2 {
-				t.Fatal("correction was not bounded", calls)
 			}
 		})
 	}
@@ -113,7 +61,7 @@ func TestCIRuntimePreservesFinalInputBlocks(t *testing.T) {
 				plan.ChecksStatus, plan.ChecksReason = "BLOCKED", reason
 				var report CIGateReport
 				if consumer == "runtime" {
-					report = CheckRuntimeCI(context.Background(), project, bindings.Commit, file, &plan, "", nil)
+					report = CheckRuntimeCI(context.Background(), project, bindings.Commit, file, &plan)
 				} else {
 					rows := []guidanceDecision{{ID: "R1", Status: "agent_reviewed", Reason: "Source inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}}}
 					if written {
@@ -161,7 +109,7 @@ func TestCIRuntimeWrittenRulesRequireCurrentEvidence(t *testing.T) {
 			case "owner_review":
 				plan.Guidance[0].Review = "human"
 			}
-			report := CheckRuntimeCI(context.Background(), root, bindings.Commit, file, &plan, "", nil)
+			report := CheckRuntimeCI(context.Background(), root, bindings.Commit, file, &plan)
 			want := "BLOCKED"
 			if scenario == "current" {
 				want = "PASS"
@@ -185,7 +133,7 @@ func TestCIRuntimeFailureSurvivesOtherBlockedChecks(t *testing.T) {
 			}
 			plan.Checks[i].Attempts = []Attempt{{Status: status, Bindings: bindings, Capture: &Capture{Complete: true, RequestStarted: 123}}}
 		}
-		report := CheckRuntimeCI(context.Background(), root, bindings.Commit, file, &plan, "", nil)
+		report := CheckRuntimeCI(context.Background(), root, bindings.Commit, file, &plan)
 		if report.Status != "FAIL" || report.Runtime == nil || report.Runtime.Status != "FAIL" {
 			t.Fatalf("failure was hidden by blocked check: %+v", report)
 		}

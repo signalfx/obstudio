@@ -25,49 +25,9 @@ type CIRuntimeSummary struct {
 	Checks []CIRuntimeCheck `json:"checks"`
 }
 
-func reviewCIRules(ctx context.Context, directory, revision string, file *File, agent string, model DraftModel, runtimeEvidence *CIRuntimeSummary, runtimeBindings *Bindings) CIGateReport {
-	report := CIGateReport{Mode: "agent", ReviewAgent: agent, Status: "REVIEWED", Revision: revision, RulesHash: file.Hash, RulesVersion: file.APIVersion, Issues: []CIIssue{}}
-	code, commit, err := CodeIdentity(ctx, directory)
-	if err != nil || commit != revision {
-		report.Status = "BLOCKED"
-		report.Issues = append(report.Issues, CIIssue{Code: "source_unavailable", Message: "Cannot bind review to the requested source revision"})
-		return report
-	}
-	report.CodeHash = code
-	bindings := Bindings{Code: code, Commit: revision, Rules: file.Hash, Configuration: Digest([]byte(agent))}
-	if runtimeBindings != nil {
-		bindings = *runtimeBindings
-	}
-	items := []GuidanceAssessment{}
-	for _, rule := range file.Rules {
-		definition, _ := json.Marshal(rule)
-		items = append(items, GuidanceAssessment{ID: rule.ID, Text: "Review the implementation of this organization requirement. Report missing runtime evidence explicitly when source cannot establish it. Rule definition: " + string(definition), Review: "agent"})
-	}
-	for _, g := range file.Guidance {
-		items = append(items, GuidanceAssessment{ID: g.ID, Text: g.Text, Review: guidanceReview(g.Review)})
-	}
-	report.Reviews = reviewGuidance(ctx, directory, items, bindings, agent, model, runtimeEvidence)
-	if len(report.Reviews) == 0 {
-		report.Status = "BLOCKED"
-		report.Issues = append(report.Issues, CIIssue{Code: "review_empty", Message: "Approved rules contain no reviewable requirements"})
-	}
-	for _, review := range report.Reviews {
-		if review.Status == "concern" {
-			report.Status = "FAIL"
-		}
-		if review.Status != "agent_reviewed" && review.Status != "not_applicable" {
-			if report.Status != "FAIL" {
-				report.Status = "BLOCKED"
-			}
-			report.Issues = append(report.Issues, CIIssue{Code: "rule_" + review.Status, Message: review.ID + ": " + review.Reason})
-		}
-	}
-	return report
-}
-
-func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File, verification *Verification, agent string, model DraftModel) CIGateReport {
+func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File, verification *Verification) CIGateReport {
 	bindings := verification.Bindings
-	report := CIGateReport{Mode: "runtime", ReviewAgent: agent, Revision: revision, RulesHash: file.Hash, RulesVersion: file.APIVersion, CodeHash: bindings.Code, Bindings: &bindings, Status: "BLOCKED", Issues: []CIIssue{}}
+	report := CIGateReport{Mode: "runtime", Revision: revision, RulesHash: file.Hash, RulesVersion: file.APIVersion, CodeHash: bindings.Code, Bindings: &bindings, Status: "BLOCKED", Issues: []CIIssue{}}
 	inputsBlocked := verification.ChecksStatus == "BLOCKED" && verification.ChecksReason != ""
 	machine := *verification
 	machine.Guidance = nil
@@ -117,35 +77,23 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 		report.Issues = append(report.Issues, CIIssue{Code: "runtime_inputs_mismatch", Message: "Runtime results do not match the current source revision and approved rules"})
 		return report
 	}
-	if agent != "" {
-		review := reviewCIRules(ctx, directory, revision, file, agent, model, summary, &bindings)
-		report.Reviews, report.Issues = review.Reviews, append(report.Issues, review.Issues...)
-		report.Status = review.Status
-		for i := range verification.Guidance {
-			for _, decision := range review.Reviews {
-				if verification.Guidance[i].ID == decision.ID {
-					verification.Guidance[i] = decision
-				}
-			}
-		}
-	} else {
-		report.Status = "PASS"
-		reviewed := map[string]bool{}
-		for _, instruction := range verification.Guidance {
-			reviewed[instruction.ID] = true
-			report.Reviews = append(report.Reviews, instruction)
-			if !guidanceHasCurrentEvidence(instruction, bindings) || instruction.Status != "agent_reviewed" && instruction.Status != "not_applicable" {
-				report.Status = "BLOCKED"
-				report.Issues = append(report.Issues, CIIssue{Code: "rule_not_assessed", Message: instruction.ID + ": required written instruction needs a current review with source evidence"})
-			}
-		}
-		for _, instruction := range file.Guidance {
-			if !reviewed[instruction.ID] {
-				report.Status = "BLOCKED"
-				report.Issues = append(report.Issues, CIIssue{Code: "rule_not_assessed", Message: instruction.ID + ": required written instruction is missing from the report"})
-			}
+	report.Status = "PASS"
+	reviewed := map[string]bool{}
+	for _, instruction := range verification.Guidance {
+		reviewed[instruction.ID] = true
+		report.Reviews = append(report.Reviews, instruction)
+		if !guidanceHasCurrentEvidence(instruction, bindings) || instruction.Status != "agent_reviewed" && instruction.Status != "not_applicable" {
+			report.Status = "BLOCKED"
+			report.Issues = append(report.Issues, CIIssue{Code: "rule_not_assessed", Message: instruction.ID + ": required written instruction needs a current review with source evidence"})
 		}
 	}
+	for _, instruction := range file.Guidance {
+		if !reviewed[instruction.ID] {
+			report.Status = "BLOCKED"
+			report.Issues = append(report.Issues, CIIssue{Code: "rule_not_assessed", Message: instruction.ID + ": required written instruction is missing from the report"})
+		}
+	}
+
 	if !inputsBlocked {
 		verification.Finish(bindings)
 	}
