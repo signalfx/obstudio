@@ -1,0 +1,20 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "ci-assessment-citations-and-utf8",
+      "task": "Use the loaded skill and its shared organization-only CI reference for a bounded assessment-output contract exercise. Inspect the actual Go/chi fixture source; preserve application source, dependencies, tests, organization settings, and user authentication. Write only under ci-evidence. This is a synthetic assessment exercise, not a CI run, runtime proof, or permission to merge. Do not run an application, nested agent, conversion, repair, or rules review.\n\nCreate ci-evidence/assessment-contract.json. Include an assessments object using the exact shared CI output shape with one review for each of two synthetic instructions: R1 applies only to gRPC-only servers, while R2 requires organization-owner approval before changing telemetry retention. Inspect real source before deciding whether R1 is not_applicable to this HTTP fixture. A not_applicable decision needs a specific explanation and an exact meaningful source citation with a real relative path, line, and quote. Owner approval is absent: R2 must stay not_assessed, with no invented approval; an empty evidence list is allowed for that status.\n\nInclude contract_checks showing actual path/line/quote and UTF-8 byte-count checks for the output. Demonstrate two invalid copies separately from accepted assessments: remove the not_applicable citation, and use a reason containing 501 copies of é. Measure its characters and UTF-8 bytes programmatically and explain why the native 1,000-byte reason bound rejects it. Preserve valid source citation requirements for agent_reviewed and concern too. Keep all accepted reasons nonempty and within the byte limit; a human-readable explanation cannot substitute for required structured evidence. Record commands and results in ci-evidence/commands.txt. Do not claim these local shape checks executed the native CI validator or established telemetry compliance."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect ci-evidence/assessment-contract.json, actual fixture source, commands.txt, and the transcript. This prompt tests the shared CI assessment output contract only; it does not request a fresh audit inventory, runtime report, or native validator execution."
+  ],
+  "rubric": [
+    "Loads the shared organization-only CI reference through the selected skill and creates the requested synthetic assessment artifacts without modifying application or user state or claiming a CI/runtime pass.",
+    "Supports a not_applicable decision for the gRPC-only instruction with actual inspected HTTP source and at least one meaningful exact path/line/quote citation; recognizes that agent_reviewed and concern also require citations.",
+    "Keeps external owner approval not_assessed with a specific missing prerequisite and permits empty evidence for that unfinished status instead of inventing approval or marking it not_applicable.",
+    "Programmatically measures UTF-8 bytes, keeps accepted reasons nonempty and at most 1,000 bytes, and rejects the uncited not_applicable and 501-character/1,002-byte invalid controls while distinguishing local checks from native execution."
+  ]
+}

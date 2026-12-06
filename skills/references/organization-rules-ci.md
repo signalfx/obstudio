@@ -93,9 +93,11 @@ source or runtime evidence, and concrete instrumentation gaps. Write
 Include exactly one entry for every approved `rules` and `guidance` ID.
 `agent_reviewed` means implementation and supplied evidence support the rule;
 `concern` identifies a concrete gap; `not_assessed` identifies missing evidence;
-`not_applicable` needs a source-based explanation. Completed and concern
-assessments need actual source citations. Quotes must occur on the cited
-line. Keep each reason within 1,000 characters and each rule within 30
-citations. Missing evidence stays unfinished. Studio validates these results
+`not_applicable` needs a source-based explanation. `agent_reviewed`, `concern`,
+and `not_applicable` each require at least one actual source citation. Quotes
+must occur on the cited line. Keep each reason within 1,000 UTF-8 bytes and
+each rule within 30 citations. A reason with non-ASCII text can reach the byte
+limit before it reaches 1,000 characters. Use `not_assessed` when the available
+evidence cannot support a result; its citations may be empty. Missing evidence stays unfinished. Studio validates these results
 and combines them with native checks; an agent assessment cannot override a
 runtime failure.

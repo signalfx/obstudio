@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-verify |
-| Run ID | 20261206T021024211661Z |
+| Run ID | 20261206T025331289724Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -18,6 +18,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Eval | Service | Prompts | Eval File | Sanity Checks | Rubric Checks | Runtime Checks |
 |---|---|---:|---|---:|---:|---:|
 | go/chi-basic/qual/otel-verify-ci | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-ci.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-verify-ci-assessments | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-ci-assessments.json | 0 | 4 | 0 |
 | go/chi-basic/qual/otel-verify-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json | 0 | 7 | 0 |
 | go/chi-basic/qual/otel-verify-source-gaps | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json | 0 | 12 | 0 |
 | go/chi-basic/qual/verify | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/verify.json | 0 | 6 | 0 |

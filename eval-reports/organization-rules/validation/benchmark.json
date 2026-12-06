@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261206T021024211670Z",
+    "run_id": "20261206T025224863090Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -35,6 +35,22 @@
       "skill_path": "skills/organization-rules",
       "sanity_check_count": 0,
       "rubric_check_count": 5,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/organization-rules-ci-assessments",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "ci-assessment-citations-and-utf8"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-ci-assessments.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/organization-rules",
+      "sanity_check_count": 0,
+      "rubric_check_count": 4,
       "runtime_check_count": 0
     },
     {
@@ -72,16 +88,16 @@
     }
   ],
   "summary": {
-    "eval_count": 3,
-    "case_count": 4,
-    "prompt_count": 4,
+    "eval_count": 4,
+    "case_count": 5,
+    "prompt_count": 5,
     "sanity_check_count": 0,
-    "rubric_check_count": 37,
+    "rubric_check_count": 41,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "0457231a6d26ac8a86dc507e01b06e19cad7071f850f72a884e87413539da9fe",
+    "digest": "9c635470cb3036749cb74033d4e1a936679f5cc6e704ff790f9119418fe2db93",
     "eval_kinds": [
       "rubric"
     ],
@@ -101,7 +117,7 @@
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
-      "skills/references/organization-rules-ci.md": "c5cc942cd81936f97210bb5419f2b5008abe76e22682b5f6aebac4a8e720b741",
+      "skills/references/organization-rules-ci.md": "3b975b3dd93f945a9b428f5fe534ec4a70ca8549c0da8f5d8ae2abb4066a813c",
       "skills/references/organization-rules-preflight.md": "367f4451e134d78442c74b36206a560442cee3d9118b5a7f861cee85b25131c1",
       "skills/references/report-flow-contract.md": "c4cfe401871e9d106dcf49240b9115978f11400df5aeacc9a9f2208b6fbd3301",
       "skills/references/scripts/observe_report.py": "86928bb26b02d964af81b447fcab87921edc9126e2fd668cb9222c7b4178dd29",
@@ -117,6 +133,7 @@
       "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
       "skills/references/tests/test_observe_report_organization.py": "1eb8dc67514afaea70c9620987406d4f8dc2c29291b008d6d75f7b4ff55543e9",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
+      "evals/go/chi-basic/eval/qual/organization-rules-ci-assessments.json": "b457f9d808395888f2066006a9520dbf7b2922175a3a186ba8399f1b65e0538f",
       "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "5728be00e341db1fca725fe80c92f726862a9f2e727d44014a18788ebd066a22",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "e6eccec7b5a14523fdf512b078588bbbf86ee8ace651b11b539cb69b5fb8fbf7"
@@ -134,6 +151,13 @@
         "eval_inputs": [
           "eval/inputs/organization-rule-accuracy.json"
         ]
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-ci-assessments.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "ci-assessment-citations-and-utf8",
+        "eval_kind": "rubric",
+        "eval_inputs": []
       },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json",

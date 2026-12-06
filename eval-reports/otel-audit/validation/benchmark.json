@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-audit",
-    "run_id": "20261206T021024211654Z",
+    "run_id": "20261206T025224863088Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -48,6 +48,22 @@
         "organization-only-ci-skills"
       ],
       "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-ci.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 4,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/otel-audit-ci-assessments",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "ci-assessment-citations-and-utf8"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-ci-assessments.json",
       "eval_dir": "evals/go/chi-basic",
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
@@ -679,16 +695,16 @@
     }
   ],
   "summary": {
-    "eval_count": 40,
-    "case_count": 56,
-    "prompt_count": 56,
+    "eval_count": 41,
+    "case_count": 57,
+    "prompt_count": 57,
     "sanity_check_count": 0,
-    "rubric_check_count": 353,
+    "rubric_check_count": 357,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "cc7c461e80fbf2a49256224fcb00c4be988e93c247d23ff0df4e65e012210bc8",
+    "digest": "47eb4892eba4c458875a55b7bd31d713bd4f0c333fde5fddcf4848e2368a2e38",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -710,7 +726,7 @@
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
-      "skills/references/organization-rules-ci.md": "c5cc942cd81936f97210bb5419f2b5008abe76e22682b5f6aebac4a8e720b741",
+      "skills/references/organization-rules-ci.md": "3b975b3dd93f945a9b428f5fe534ec4a70ca8549c0da8f5d8ae2abb4066a813c",
       "skills/references/organization-rules-preflight.md": "367f4451e134d78442c74b36206a560442cee3d9118b5a7f861cee85b25131c1",
       "skills/references/report-flow-contract.md": "c4cfe401871e9d106dcf49240b9115978f11400df5aeacc9a9f2208b6fbd3301",
       "skills/references/scripts/observe_report.py": "86928bb26b02d964af81b447fcab87921edc9126e2fd668cb9222c7b4178dd29",
@@ -726,6 +742,7 @@
       "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
       "skills/references/tests/test_observe_report_organization.py": "1eb8dc67514afaea70c9620987406d4f8dc2c29291b008d6d75f7b4ff55543e9",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
+      "evals/go/chi-basic/eval/qual/otel-audit-ci-assessments.json": "ee25006565792bf2c1fb8f549eb36ae3c56f80fe00ff05366524fa08d60b5d6d",
       "evals/go/chi-basic/eval/qual/otel-audit-ci.json": "7f476784b71783fb72d084d7362c6494369879035c9f333eebab257eb74c68f7",
       "evals/go/chi-basic/eval/qual/otel-audit-organization-report-rendering.json": "fec86292668869a8b175a5bd17d03dc2627d0bf9da5f9b84fea2f1efa71b0103",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
@@ -958,6 +975,13 @@
         "definition_path": "evals/go/chi-basic/eval/qual/audit.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "readiness-review",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-ci-assessments.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "ci-assessment-citations-and-utf8",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
