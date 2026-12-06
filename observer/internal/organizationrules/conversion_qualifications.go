@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -213,6 +214,26 @@ func conversionActionForRule(raw json.RawMessage, actions []conversionAction) st
 	return found
 }
 
+var conversionTestCaseCondition = regexp.MustCompile(`^(?:during|for|in) (?:the )?([a-z0-9_-]+) (?:test )?case$`)
+
+func conversionConditionsCoveredByRule(raw json.RawMessage, action conversionAction) bool {
+	if action.Ambiguous {
+		return false
+	}
+	var rule Rule
+	if json.Unmarshal(raw, &rule) != nil {
+		return false
+	}
+	for _, condition := range action.Conditions {
+		quote := strings.ToLower(strings.Join(strings.Fields(condition.Quote), " "))
+		match := conversionTestCaseCondition.FindStringSubmatch(strings.TrimSuffix(quote, "."))
+		if len(match) == 0 || len(rule.Cases) != 1 || rule.Cases[0] != match[1] {
+			return false
+		}
+	}
+	return true
+}
+
 func prepareConversionActions(result *Conversion, rules []json.RawMessage, guidance []Guidance, qualifications conversionQualifications) ([]json.RawMessage, []Guidance, map[string]conversionAction) {
 	byID := map[string]conversionAction{}
 	for _, actions := range qualifications {
@@ -250,7 +271,7 @@ func prepareConversionActions(result *Conversion, rules []json.RawMessage, guida
 			for _, a := range actions {
 				conditional = conditional || len(a.Conditions) > 0 || a.Ambiguous
 			}
-			if matched && len(action.Conditions) == 0 && !action.Ambiguous {
+			if matched && conversionConditionsCoveredByRule(rawByID[id], action) {
 				kept = append(kept, id)
 				covered[actionID] = true
 			} else if conditional {

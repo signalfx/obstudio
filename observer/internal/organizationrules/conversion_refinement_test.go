@@ -1282,3 +1282,42 @@ func TestConversionRewriteFailureKeepsReasonAcrossOtherUnitRepair(t *testing.T) 
 		}
 	}
 }
+
+func TestTypedChecksKeepExplicitTestCasesWithoutBroadeningOtherConditions(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		condition string
+		cases     []string
+		ambiguous bool
+		keep      bool
+	}{
+		{"success", "during the success test case", []string{"success"}, false, true},
+		{"error", "in the error case", []string{"error"}, false, true},
+		{"broader cases", "during the success test case", []string{"success", "error"}, false, false},
+		{"different case", "during the success test case", []string{"error"}, false, false},
+		{"missing cases", "during the success test case", nil, false, false},
+		{"population", "only for production applications", []string{"success"}, false, false},
+		{"case with gate", "during the success test case when tracing is enabled", []string{"success"}, false, false},
+		{"ambiguous", "during the success test case", []string{"success"}, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			text := "Record request.elapsed as a histogram " + tt.condition + "."
+			units := conversionUnits(text)
+			actions := conversionQualifications{units[0].ID: {{ID: "action", Quote: text,
+				Conditions: []conversionEvidence{{Unit: units[0].ID, Quote: tt.condition}}, Ambiguous: tt.ambiguous}}}
+			result := Conversion{Original: text, Units: units, Requirements: []RequirementOutcome{{Unit: units[0].ID, Outcome: "mapped", Rules: []string{"METRIC"}}}}
+			raw, err := json.Marshal(Rule{ID: "METRIC", Cases: tt.cases, Check: map[string]any{"name": "request.elapsed", "type": "metric.required"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules, guidance, _ := prepareConversionActions(&result, []json.RawMessage{raw}, nil, actions)
+			if tt.keep {
+				if len(rules) != 1 || len(guidance) != 0 {
+					t.Fatal("lost an exactly represented test case", rules, guidance)
+				}
+			} else if len(rules) != 0 || len(guidance) != 1 {
+				t.Fatal("broadened an unrepresented qualification", rules, guidance)
+			}
+		})
+	}
+}
