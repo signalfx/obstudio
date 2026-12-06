@@ -45,7 +45,12 @@ for (const id of ["ao-project-value", "ao-agent_stream-value", "ao-target-error"
 }
 nodes["ao-target-controls"].querySelectorAll = selector => selector === "input[data-ao-value]"
   ? [nodes["ao-project-value"], nodes["ao-agent_stream-value"]] : [];
-const document = {getElementById(id) {return nodes[id];}};
+for (const finding of REPORT.findings) {
+  for (const field of finding.required_inputs || []) {
+    nodes[`org-value-${field.key}`] = {value: input.values?.[field.key] || "", dataset: {orgValue: field.key}, labels: [{textContent: field.label}], attributes: {}, setAttribute(name, value) {this.attributes[name] = value;}};
+  }
+}
+const document = {getElementById(id) {return nodes[id];}, querySelectorAll(selector) {return selector === "input[data-org-value]" ? Object.values(nodes).filter(node => node.dataset?.orgValue) : [];}};
 function orderedRequested() {return REPORT.findings.map(finding => finding.id).filter(id => selected.has(id));}
 function orderedDecisionAnswers() {return [];}
 function assert(condition, message) {if (!condition) throw new Error(message);}
@@ -486,3 +491,11 @@ def sample_verify(
         ],
         "next_steps": ["Capture the remaining route topology proof."],
     }
+
+
+def sample_organization_report() -> dict[str, object]:
+    data = sample_report()
+    finding = copy.deepcopy(data["findings"][0])
+    finding.update({"id": "ORG-api", "finding_group": "organization-rules", "organization_rule_id": "R1", "dependencies": [], "required_inputs": [{"key": "api.application-id", "label": "Application identifier", "description": "Deployment-owned application.id value"}]})
+    data["organization_rules"] = {"version": 2, "rulesHash": "rules", "codeHash": "code", "auditFindings": [finding], "coverage": [{"ruleId": "R1", "target": {"id": "route-one"}, "case": "success", "status": "missing", "reason": "Application identifier is absent"}], "ruleDefinitions": [{"id": "R1", "description": "Attach application.id from deployment configuration", "definition": {"id": "R1", "check": {"type": "span.required", "attributes": {"application.id": {"present": True}}}}}]}
+    return data

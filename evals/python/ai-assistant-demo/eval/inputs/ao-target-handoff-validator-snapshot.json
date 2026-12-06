@@ -3,8 +3,8 @@
   "schema_version": 1,
   "producer": {
     "source": "skills/references/scripts/observe_report.py",
-    "source_sha256": "sha256:cee602cbaf2338a61f6b3e8375becdaf1c790b96c29d494a9bd5b14f9f8d675c",
-    "generator_sha256": "427f6c9ca92efb17555ef16595bca62f7b9a8548def8d443f0d6943341b53432",
+    "source_sha256": "sha256:dae710b57f1da616dcbab81e6fdeded1cd940294360cd2b0b9c1b93ff9d48fb0",
+    "generator_sha256": "36bf6d80ac2d77be3ac0e105a8bf99772d11fc05390807951c72990fa5f99a9d",
     "functions_executed": [
       "normalize_audit_report",
       "audit_digest",

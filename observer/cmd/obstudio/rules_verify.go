@@ -16,18 +16,19 @@ import (
 )
 
 type organizationAuditSection struct {
-	CurrentSource *organizationCurrentSource             `json:"currentSource,omitempty"`
-	Version       int                                    `json:"version,omitempty"`
-	Discovery     *organizationSourceDiscovery           `json:"discovery,omitempty"`
-	SourceReview  *organizationSourceReview              `json:"sourceReview,omitempty"`
-	Coverage      []organizationSourceResult             `json:"coverage,omitempty"`
-	RulesSource   *organizationrules.RulesSource         `json:"rulesSource,omitempty"`
-	Title         string                                 `json:"title"`
-	RulesHash     string                                 `json:"rulesHash"`
-	CodeHash      string                                 `json:"codeHash"`
-	Findings      []organizationFinding                  `json:"findings"`
-	Guidance      []organizationrules.GuidanceAssessment `json:"guidance,omitempty"`
-	AuditFindings []map[string]any                       `json:"auditFindings"`
+	RuleDefinitions []map[string]any                       `json:"ruleDefinitions,omitempty"`
+	CurrentSource   *organizationCurrentSource             `json:"currentSource,omitempty"`
+	Version         int                                    `json:"version,omitempty"`
+	Discovery       *organizationSourceDiscovery           `json:"discovery,omitempty"`
+	SourceReview    *organizationSourceReview              `json:"sourceReview,omitempty"`
+	Coverage        []organizationSourceResult             `json:"coverage,omitempty"`
+	RulesSource     *organizationrules.RulesSource         `json:"rulesSource,omitempty"`
+	Title           string                                 `json:"title"`
+	RulesHash       string                                 `json:"rulesHash"`
+	CodeHash        string                                 `json:"codeHash"`
+	Findings        []organizationFinding                  `json:"findings"`
+	Guidance        []organizationrules.GuidanceAssessment `json:"guidance,omitempty"`
+	AuditFindings   []map[string]any                       `json:"auditFindings"`
 }
 
 type organizationFinding struct {

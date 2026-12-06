@@ -68,18 +68,19 @@ class OrganizationReportTest(unittest.TestCase):
         source = rendered[rendered.index("function renderCards() {"):rendered.index("function orderedSelection()")]
         script = r'''
 const fs=require('node:fs'),vm=require('node:vm');const data=JSON.parse(fs.readFileSync(0,'utf8'));
-const output={innerHTML:''};const c={REPORT:data.report,DISPLAY_FINDINGS:data.report.findings,renderFindingCard:f=>`<article data-id="${f.id}"></article>`,esc:x=>String(x??'').replaceAll('<','&lt;'),document:{getElementById:id=>id==="cards"?output:null},syncFindingSelectionState:()=>{}};
-vm.runInNewContext(data.source+';renderCards();',c);process.stdout.write(output.innerHTML);
+let linkPasses=0;const output={innerHTML:''};const c={REPORT:data.report,DATA:{organization_coverage_html:data.coverage},DISPLAY_FINDINGS:data.report.findings,renderFindingCard:f=>`<article data-id="${f.id}"></article>`,esc:x=>String(x??'').replaceAll('<','&lt;'),document:{getElementById:id=>id==="cards"?output:null},neutralizeHttpSourceLinks:()=>{linkPasses++},syncFindingSelectionState:()=>{}};
+vm.runInNewContext(data.source+';renderCards();renderCards();',c);if(linkPasses!==2)throw Error('Rebuilt source links were not neutralized');process.stdout.write(output.innerHTML);
 '''
-        result = subprocess.run(["node", "-e", script], input=json.dumps({"source":source,"report":report}), text=True, capture_output=True, check=True)
+        result = subprocess.run(["node", "-e", script], input=json.dumps({"source":source,"report":report,"coverage":MODULE.render_organization_coverage(report)}), text=True, capture_output=True, check=True)
         html = result.stdout
         self.assertEqual(html.count('data-id="ORG-shared-entry"'), 1)
         self.assertLess(html.index('Organization gaps'), html.index('OpenTelemetry gaps'))
-        self.assertIn('grouped by source; each group is ordered by priority', rendered)
         self.assertLess(html.index('data-id="ORG-shared-entry"'), html.index('OpenTelemetry gaps'))
         self.assertGreater(html.index('data-id="OTEL-001"'), html.index('OpenTelemetry gaps'))
-        self.assertIn('Source covered: 1', html)
+        self.assertIn('Covered: 1', html)
+        self.assertIn('Missing instrumentation: 2', html)
         self.assertIn('Needs assessment: 1', html)
+        self.assertNotIn('Not covered:', html)
         self.assertNotIn('data-id="R3"', html)
         self.assertNotIn('data-id="R4"', html)
         self.assertNotIn('not yet been verified', html)
@@ -117,7 +118,7 @@ vm.runInNewContext(data.source+';renderCards();',c);process.stdout.write(output.
                 source = rendered[rendered.index("function renderCards() {"):rendered.index("function orderedSelection()")]
                 script = r'''const fs=require('node:fs'),vm=require('node:vm');
 const data=JSON.parse(fs.readFileSync(0,'utf8')),cards={innerHTML:''},controls={id:'controls'};let attached=false;
-const context={REPORT:data.report,DISPLAY_FINDINGS:data.report.findings,renderFindingCard:f=>`<article data-id="${f.id}"></article>`,esc:x=>String(x??'').replaceAll('<','&lt;'),syncFindingSelectionState:()=>{},document:{getElementById:id=>id==='cards'?cards:id==='ao-target-controls'?controls:id==='ao-target-slot'?{append:child=>{attached=child===controls}}:null}};
+const context={REPORT:data.report,DATA:{organization_coverage_html:''},DISPLAY_FINDINGS:data.report.findings,renderFindingCard:f=>`<article data-id="${f.id}"></article>`,esc:x=>String(x??'').replaceAll('<','&lt;'),neutralizeHttpSourceLinks:()=>{},syncFindingSelectionState:()=>{},document:{getElementById:id=>id==='cards'?cards:id==='ao-target-controls'?controls:id==='ao-target-slot'?{append:child=>{attached=child===controls}}:null}};
 vm.runInNewContext(data.source+';renderCards();',context);process.stdout.write(JSON.stringify({html:cards.innerHTML,attached}));'''
                 result = subprocess.run(["node", "-e", script], input=json.dumps({"source": source, "report": report}), text=True, capture_output=True, check=True)
                 output = json.loads(result.stdout)
@@ -214,7 +215,7 @@ function context(explicit=false, hash='rules-a', unavailable=false) {
  const requested=new Set(['ORG-rule-route']), selected=new Set(requested);
  const c={REPORT:{...p.report,organization_rules:{rulesHash:hash}},DATA:{service_root:'/application',selection_is_explicit:explicit},requested,selected,
  localStorage:{getItem:k=>{if(unavailable)throw Error('denied');return storage.get(k)||null},setItem:(k,v)=>{if(unavailable)throw Error('denied');storage.set(k,v)}},
- isSelectable:()=>true,findingLabel:id=>id,syncDependencyClosure:()=>{selected.clear();for(const id of requested)selected.add(id)},syncFindingSelectionState:()=>{},renderTray:()=>{},announceSelection:()=>{}};
+ isSelectable:()=>true,markOrganizationInputEdited:()=>{},findingLabel:id=>id,syncDependencyClosure:()=>{selected.clear();for(const id of requested)selected.add(id)},neutralizeHttpSourceLinks:()=>{},syncFindingSelectionState:()=>{},renderTray:()=>{},announceSelection:()=>{}};
  vm.createContext(c);vm.runInContext(p.restore+p.apply,c);return c;
 }
 const first=context();vm.runInContext("applySelectionInput({dataset:{id:'ORG-rule-route'},checked:false})",first);
@@ -247,9 +248,9 @@ const vm=require('node:vm'), fs=require('node:fs');
 const p=JSON.parse(fs.readFileSync(0,'utf8')), storage=new Map();
 function open() {
  const c={localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
- lifecycleStatus:()=>"proposed",sourceHtml:String,telemetryShapeFor:()=>"1 span",
+ lifecycleStatus:()=>"proposed",markOrganizationInputEdited:()=>{},sourceHtml:String,telemetryShapeFor:()=>"1 span",
  findingPrimaryActionLabel:()=>"Change",decisionSelectionControl:()=>"",findingNextStep:()=>"Select",
- syncFindingSelectionState:()=>{},renderTray:()=>{},announceSelection:m=>c.announcement=m};
+ neutralizeHttpSourceLinks:()=>{},syncFindingSelectionState:()=>{},renderTray:()=>{},announceSelection:m=>c.announcement=m};
  vm.createContext(c);vm.runInContext(p.initialization+p.presentation+p.card+p.apply+`
  Object.assign(selectionEligibility, DATA.selection_eligibility);
  function syncDependencyClosure(){selected.clear();for(const id of requested)selected.add(id)}
@@ -313,6 +314,8 @@ process.stdout.write(JSON.stringify({cards,stableId,selected:first.ids(),reopene
             self.assertIn('<code>org-2</code>', rendered)
             self.assertNotIn('<code>org-1</code>', rendered)
             self.assertIn('id="selected-ORG-second-route"', rendered)
+        details = MODULE.render_verification_details(verify, implementation, {}, labels)
+        self.assertIn('<code>org-2</code>', details)
         self.assertIn('<code>org-1</code>', MODULE.render_unselected_findings(report, selection))
         self.assertEqual(report, original)
         with tempfile.TemporaryDirectory() as directory:

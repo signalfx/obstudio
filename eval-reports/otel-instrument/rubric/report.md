@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-instrument |
-| Run ID | 20261206T044018679626Z |
+| Run ID | 20261206T054247577338Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | 1 | 100% (8/8), avg score 100 | 1.6M | 5.0m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | 1 | 100% (7/7), avg score 100 | 960.1K | 4.6m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1611031 | 1496064 | 0 | 14596 | 2933 | unknown | 1625627 |
+| with_skill | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 948479 | 852992 | 0 | 11610 | 1684 | unknown | 960089 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 303795 | 254208 | 0 | 2605 | 397 | unknown | 306400 |
+| with_skill | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 497768 | 435072 | 0 | 4198 | 693 | unknown | 501966 |
 
 ## Rubric Failures
 

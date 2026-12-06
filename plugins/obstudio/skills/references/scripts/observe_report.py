@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path, PurePath
 from typing import Any
@@ -60,7 +61,7 @@ for _module in (
 del _module
 
 
-REPORT_SERVER_SCHEMA_VERSION = 5
+REPORT_SERVER_SCHEMA_VERSION = 6
 REPORT_SERVER_IDLE_TIMEOUT_SECONDS = 8 * 60 * 60
 REPORT_SERVER_FILES = {
     "otel.html": "text/html; charset=utf-8",
@@ -105,11 +106,14 @@ def output_directory_matches(
 
 def open_output_parent(
     path: Path,
+    expected_boundary: tuple[Path, tuple[int, int]] | None = None,
 ) -> tuple[int, Path, tuple[str, ...], tuple[int, int], tuple[int, int]]:
     path = Path(os.path.abspath(path))
     parent = path.parent
     boundary = parent
-    while not os.path.lexists(boundary):
+    if expected_boundary is not None:
+        boundary = expected_boundary[0]
+    while expected_boundary is None and not os.path.lexists(boundary):
         next_boundary = boundary.parent
         if next_boundary == boundary:
             fail(f"could not find an existing output boundary for {path}")
@@ -123,6 +127,8 @@ def open_output_parent(
     descriptor = os.open(boundary, flags)
     boundary_identity = directory_identity(descriptor)
     try:
+        if expected_boundary is not None and boundary_identity != expected_boundary[1]:
+            fail("report directory changed before saving")
         for component in relative_parts:
             try:
                 next_descriptor = os.open(component, flags, dir_fd=descriptor)
@@ -230,7 +236,7 @@ def require_portable_regular_target(path: Path) -> None:
         )
 
 
-def write_text_portable(path: Path, value: str) -> None:
+def write_text_portable(path: Path, value: str, expected_boundary: tuple[Path, tuple[int, int]] | None = None) -> None:
     """Atomic fallback for platforms without descriptor-relative APIs.
 
     Python on Windows cannot bind path operations to a retained directory
@@ -240,6 +246,8 @@ def write_text_portable(path: Path, value: str) -> None:
     """
 
     identities = portable_parent_chain(path.parent)
+    if expected_boundary is not None and expected_boundary not in identities:
+        fail("report directory changed before saving")
     require_portable_regular_target(path)
     temporary = path.with_name(f".{path.name}.{secrets.token_hex(12)}.tmp")
     descriptor: int | None = None
@@ -276,7 +284,7 @@ def write_text_portable(path: Path, value: str) -> None:
         # an entry substituted by another process.
 
 
-def write_text_descriptor(path: Path, value: str) -> None:
+def write_text_descriptor(path: Path, value: str, expected_boundary: tuple[Path, tuple[int, int]] | None = None) -> None:
     path = Path(os.path.abspath(path))
     (
         parent_descriptor,
@@ -284,7 +292,7 @@ def write_text_descriptor(path: Path, value: str) -> None:
         relative_parts,
         boundary_identity,
         parent_identity,
-    ) = open_output_parent(path)
+    ) = open_output_parent(path, expected_boundary) if expected_boundary is not None else open_output_parent(path)
     temporary_name = f".{path.name}.{secrets.token_hex(12)}.tmp"
     descriptor: int | None = None
     try:
@@ -426,9 +434,18 @@ def cmd_select(args: argparse.Namespace) -> int:
         {**ao_selectors, "create_if_missing": not args.ao_reuse_only}
         if ao_selectors or args.ao_reuse_only else None
     )
+    organization_values = {}
+    for value in args.org_value:
+        key, separator, supplied = value.partition("=")
+        if not separator or key in organization_values:
+            fail("--org-value must use a unique KEY=VALUE for each input")
+        organization_values[key] = supplied
     selection = normalize_selection(
         {
             "schema_version": (
+                ORGANIZATION_SELECTION_SCHEMA_VERSION
+                if organization_values
+                else
                 CURRENT_SELECTION_SCHEMA_VERSION
                 if ao_target is not None
                 else DECISION_SELECTION_SCHEMA_VERSION
@@ -443,6 +460,7 @@ def cmd_select(args: argparse.Namespace) -> int:
             "approved_by": args.approved_by,
             "approved_at": args.approved_at,
             **({"ao_target": ao_target} if ao_target is not None else {}),
+            **({"organization_values": organization_values} if organization_values else {}),
         },
         report,
     )
@@ -815,6 +833,10 @@ def report_server_handler(
     token: str,
     directory_descriptor: int | None,
 ) -> type[http.server.BaseHTTPRequestHandler]:
+    selection_lock = threading.Lock()
+    initial_status = report_directory.stat()
+    initial_identity = (initial_status.st_dev, initial_status.st_ino)
+
     class ReportHandler(http.server.BaseHTTPRequestHandler):
         def version_string(self) -> str:
             return "ObstudioReport"
@@ -827,6 +849,19 @@ def report_server_handler(
                 return
             self.server.last_report_access = time.monotonic()  # type: ignore[attr-defined]
             filename = parts[1]
+            if filename == "selection":
+                try:
+                    report = normalize_audit_report(json.loads(read_report_file(directory_descriptor, report_directory, "otel-audit.json")))
+                    try:
+                        data = json.loads(read_report_file(directory_descriptor, report_directory, "otel-selection.json"))
+                    except FileNotFoundError:
+                        selection = None
+                    else:
+                        selection = normalize_selection(data, report) if data.get("audit_id") == report["meta"]["audit_id"] and data.get("audit_sha256") == audit_digest(report) else None
+                    self.send_payload(json.dumps({"selection": selection, "selection_sha256": selection_digest(selection) if selection else None, "audit_sha256": audit_digest(report)}).encode(), "application/json")
+                except (OSError, ValueError, TypeError, AttributeError, ReportError):
+                    self.send_error(400, "Saved values could not be read; check the local selection")
+                return
             if filename == "__obstudio_report_server__":
                 self.send_payload(b"ok", "text/plain; charset=utf-8")
                 return
@@ -847,6 +882,55 @@ def report_server_handler(
                 return
             self.send_payload(payload, REPORT_SERVER_FILES[filename])
 
+        def do_POST(self) -> None:
+            parts = urlsplit(self.path).path.removeprefix("/").split("/")
+            origin = f"http://127.0.0.1:{self.server.server_port}"
+            if len(parts) != 2 or not secrets.compare_digest(parts[0], token) or parts[1] != "selection":
+                self.send_error(404)
+                return
+            if self.headers.get("Origin") != origin or self.headers.get("Host") != origin.removeprefix("http://"):
+                self.send_error(403)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 256 * 1024 or self.headers.get_content_type() != "application/json":
+                    self.send_error(400)
+                    return
+                request = json.loads(self.rfile.read(size))
+                with selection_lock:
+                    status = os.lstat(report_directory)
+                    if path_is_link_or_reparse(status) or (status.st_dev, status.st_ino) != initial_identity:
+                        raise ReportError("Report directory changed; regenerate the report")
+                    raw = json.loads(read_report_file(directory_descriptor, report_directory, "otel-audit.json"))
+                    report = normalize_audit_report(raw)
+                    selection = normalize_selection(request["selection"], report)
+                    stale_selection = None
+                    try:
+                        current_bytes = read_report_file(directory_descriptor, report_directory, "otel-selection.json")
+                    except FileNotFoundError:
+                        current = None
+                    else:
+                        current_data = json.loads(current_bytes)
+                        if not isinstance(current_data, dict) or current_data.get("kind") != "otel-selection" or not isinstance(current_data.get("audit_id"), str) or not isinstance(current_data.get("audit_sha256"), str):
+                            raise ReportError("Saved selection is malformed")
+                        if current_data.get("audit_id") != report["meta"]["audit_id"] or current_data.get("audit_sha256") != audit_digest(report):
+                            stale_selection, current = current_bytes.decode("utf-8"), None
+                        else:
+                            current = normalize_selection(current_data, report)
+                    if current is not None and selection_digest(current) != request.get("previous_selection_sha256"):
+                        self.send_error(409, "Selection changed; regenerate the report before saving")
+                        return
+                    if stale_selection is not None:
+                        history = report_directory / "history" / ("selection-" + secrets.token_hex(12)) / "otel-selection.json"
+                        writer = write_text_descriptor if descriptor_atomic_writes_supported() else write_text_portable
+                        writer(history, stale_selection, (report_directory, initial_identity))
+                    writer = write_text_descriptor if descriptor_atomic_writes_supported() else write_text_portable
+                    writer(report_directory / "otel-selection.json", json.dumps(selection, indent=2) + "\n", (report_directory, initial_identity))
+                self.server.last_report_access = time.monotonic()  # type: ignore[attr-defined]
+                self.send_payload(json.dumps({"selection_sha256": selection_digest(selection)}).encode(), "application/json")
+            except (OSError, ValueError, KeyError, TypeError, ReportError):
+                self.send_error(400, "Values could not be saved; check the inputs or regenerate the report")
+
         def send_payload(self, payload: bytes, content_type: str) -> None:
             self.send_response(200)
             self.send_header("Content-Type", content_type)
@@ -857,7 +941,7 @@ def report_server_handler(
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'none'; style-src 'unsafe-inline'; "
-                "script-src 'unsafe-inline'; img-src data:; "
+                "script-src 'unsafe-inline'; img-src data:; connect-src 'self'; "
                 "base-uri 'none'; form-action 'none'",
             )
             self.end_headers()
@@ -1347,6 +1431,7 @@ def build_parser() -> argparse.ArgumentParser:
     select.add_argument("--ao-agent-stream", help="Agent Stream name within the selected project; reuse or create if missing")
     select.add_argument("--ao-agent-stream-id", help="existing Agent Stream ID; lookup only")
     select.add_argument("--ao-reuse-only", action="store_true", help="require existing named AO resources instead of creating missing resources")
+    select.add_argument("--org-value", action="append", default=[], metavar="KEY=VALUE", help="set a required organization configuration value; repeat for multiple inputs")
     select.set_defaults(func=cmd_select)
 
     required_inputs = subparsers.add_parser(

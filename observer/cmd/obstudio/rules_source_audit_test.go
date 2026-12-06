@@ -68,6 +68,45 @@ func TestSourceAuditGroupsChangesAndKeepsEndpointChecks(t *testing.T) {
 	}
 }
 
+func TestSourceAuditIncludesCompleteRuleDefinitions(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	file.Guidance = []organizationrules.Guidance{{ID: "R6", Text: "Use deployment values in production.\nExcept approved health checks.", RelatedRules: []string{"R1"}}}
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(section.RuleDefinitions) != len(file.Rules)+len(file.Guidance) {
+		t.Fatal("coverage lost a typed rule or written instruction", section.RuleDefinitions)
+	}
+	for index, rule := range file.Rules {
+		if !reflect.DeepEqual(section.RuleDefinitions[index], map[string]any{"id": rule.ID, "description": rule.Description, "definition": rule}) {
+			t.Fatal("typed rule details changed", section.RuleDefinitions[index])
+		}
+	}
+	last := section.RuleDefinitions[len(file.Rules)]
+	if !reflect.DeepEqual(last["definition"], file.Guidance[0]) || last["description"] != file.Guidance[0].Text {
+		t.Fatal("written conditions, exceptions or related rules were lost", last)
+	}
+}
+
+func TestSourceAuditGroupedInputsCanExceedOneAssessmentLimit(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	for index := range 2 {
+		for field := range 25 {
+			key := fmt.Sprintf("app-%d.input-%d", index, field)
+			previous.SourceReview.Items[index].RequiredInputs = append(previous.SourceReview.Items[index].RequiredInputs, organizationConfigurationInput{Key: key, Label: key, Description: "Deployment-owned value"})
+		}
+	}
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := organizationSelectionFindings(section)
+	if len(rows) != 1 || len(rows[0]["required_inputs"].([]organizationConfigurationInput)) != 50 {
+		t.Fatal("grouped inputs were limited as if they came from one assessment", rows)
+	}
+}
+
 func TestSourceAuditSummarizesSharedRepairWithoutRepeatingRuleProse(t *testing.T) {
 	project, file, plan, previous := sourceAuditFixture(t)
 	for index := range previous.SourceReview.Items {

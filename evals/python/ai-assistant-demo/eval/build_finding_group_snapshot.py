@@ -34,7 +34,7 @@ const context = {
   DISPLAY_FINDINGS: payload.findings,
   renderFindingCard: f => `<article data-finding-id="${f.id}"></article>`,
   document: {getElementById: id => id === 'cards' ? cards : null},
-  syncFindingSelectionState: () => {}, esc: value => String(value),
+  syncFindingSelectionState: () => {}, neutralizeHttpSourceLinks: () => {}, esc: value => String(value),
 };
 vm.runInNewContext(payload.source + '\nrenderCards();', context);
 process.stdout.write(cards.innerHTML);

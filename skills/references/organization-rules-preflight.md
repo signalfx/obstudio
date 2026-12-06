@@ -254,6 +254,48 @@ output, hashes, or verification evidence.
 
 ## Instrumentation
 
+### Configuration values
+
+During audit, identify application or deployment values the organization leaves
+to the developer, such as an application identifier. Inspect existing configuration
+first. For a repair that needs a value the user must supply, add `requiredInputs`
+to its raw source-assessment item. Each input has a stable `key`, a clear `label`,
+and a `description` explaining its configuration mapping. Use separate keys when
+applications need different values. For example:
+
+```json
+"requiredInputs": [{"key": "api.application-id", "label": "Application identifier for the API", "description": "Value for the deployment-owned application.id span attribute"}]
+```
+
+Declare only values needed for this repair. Request-derived attributes, generated
+trace IDs, and values fixed by a rule are not user inputs. Keep credentials out of
+reports and prompts. Do not invent demo values, derive identifiers from the service
+name, or treat an example in a document as an approved deployment value.
+
+The audit report provides configuration fields and carries supplied values in the
+generated instrumentation command as `--org-value KEY=VALUE`. Save values writes
+the current audit-bound selection beside the report, so a later bare skill run
+can use it. Saving a blank field removes its previous value and leaves it required.
+Wait for the saved confirmation; a stale selection produces a conflict instead
+of overwriting newer choices. A report opened directly from a file uses the
+generated prompt when the local report service is unavailable. Bind values through
+the report helper's `select --org-value KEY=VALUE`; repeat the option for each
+input. The selection stores them in `organization_values`, separately from the
+organization rules, and includes them in its digest. Run `required-inputs` against
+the validated selection before any instrumentation edits. If it is not ready,
+ask for only the missing values and wait. Keep scope, decision answers, and
+approval metadata when updating the selection, then revalidate downstream proof.
+Use the supplied values through the application's existing configuration system;
+preserve the exact telemetry keys and verify the resulting values at runtime.
+
+For a direct instrumentation request, establish the required audit and selection
+first, then inspect the loaded rules and existing application configuration before edits. Ask for missing
+developer-supplied values in the same way. Wait for the response rather than
+creating synthetic values or continuing with blanks. A user may explicitly
+provide a value or an existing configuration reference; unresolved values keep
+the dependent work unfinished.
+
+
 Load the current policy before application edits, even when an audit or saved
 selection already exists. Apply its values and guidance within the user's
 selected scope and the existing selection and dependency gates. A new policy

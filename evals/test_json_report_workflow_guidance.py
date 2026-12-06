@@ -432,7 +432,9 @@ def test_current_audit_and_selection_versions_are_explicit() -> None:
     assert "OVERLAY_SCHEMA_VERSION = 1" in report_tool
     assert "DECISION_SELECTION_SCHEMA_VERSION = 2" in report_tool
     assert "CURRENT_SELECTION_SCHEMA_VERSION = 3" in report_tool
-    assert "SUPPORTED_SELECTION_SCHEMA_VERSIONS = {1, 2, CURRENT_SELECTION_SCHEMA_VERSION}" in report_tool
+    engine = runpy.run_path(str(REPORT_TOOL))
+    assert engine["ORGANIZATION_SELECTION_SCHEMA_VERSION"] == 4
+    assert engine["SUPPORTED_SELECTION_SCHEMA_VERSIONS"] == {1, 2, 3, 4}
     assert "CURRENT_AUDIT_SCHEMA_VERSION = 2" in report_tool
     assert "a selection carrying `decision_answers` is schema v2" in audit_normalized
     report_tests = "".join(_read(path) for path in sorted(REPORT_TESTS.glob("test_observe_report*.py")))
