@@ -541,12 +541,12 @@ func TestClaudeStructuredDraftRecognizesSignInFailureWithoutHTTPStatus(t *testin
 }
 
 func TestRulesAndAgentFiltersAgreeOnReservedCredentials(t *testing.T) {
-	names := []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "rules_read_token", "ci_job_token", "obstudio_rules_private"}
+	names := []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "rules_read_token", "ci_job_token", "obstudio_rules_private", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET", "obstudio_confluence_token", "atlassian_client_secret"}
 	for _, name := range names {
 		t.Setenv(name, "test-unrelated-secret")
 	}
 	t.Setenv("PRIVATE_PROVIDER_KEY", "test-provider-auth")
-	for _, environment := range [][]string{rulesChildEnvironment(), conversionEnvironment(os.Environ())} {
+	for _, environment := range [][]string{rulesChildEnvironment("", os.Environ()), conversionEnvironment(os.Environ())} {
 		for _, entry := range environment {
 			name, _, _ := strings.Cut(entry, "=")
 			for _, forbidden := range names {

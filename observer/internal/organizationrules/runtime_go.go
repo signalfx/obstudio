@@ -97,7 +97,7 @@ func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
 	selectors := map[string]bool{"GOFLAGS": true, "GOWORK": true, "GOTOOLCHAIN": true, "GOOS": true, "GOARCH": true, "GOEXPERIMENT": true, "GOROOT": true, "GO111MODULE": true, "CGO_ENABLED": true, "CGO_CFLAGS": true, "CGO_CPPFLAGS": true, "CGO_CXXFLAGS": true, "CGO_FFLAGS": true, "CGO_LDFLAGS": true}
 	transport := []string{"GOPROXY", "GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOSUMDB", "GOVCS", "GOAUTH", "GOINSECURE", "GOPATH", "GOMODCACHE", "GOCACHE", "GOCACHEPROG"}
 	environment := []string{}
-	for _, entry := range rulesChildEnvironment() {
+	for _, entry := range rulesChildEnvironment("", os.Environ()) {
 		name, _, _ := strings.Cut(entry, "=")
 		if !selectors[name] {
 			environment = append(environment, entry)
