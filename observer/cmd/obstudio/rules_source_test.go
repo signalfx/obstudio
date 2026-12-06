@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -248,5 +249,31 @@ func TestCIBothRulesSources(t *testing.T) {
 	}
 	if err := run(); err != nil {
 		t.Fatal("local CI no longer works", err)
+	}
+}
+
+func TestCISourceMetadataPreservesReportsWithoutOrganizationSection(t *testing.T) {
+	for _, section := range []string{"", `,"organization_rules":null`, `,"organization_rules":{"notes":"keep"}`} {
+		t.Run(section, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.json")
+			original := []byte(`{"user_notes":"keep"` + section + `}`)
+			if err := os.WriteFile(path, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := mergeRulesSource(path, &organizationrules.RulesSource{Mode: "remote", URL: "https://standards.example.test/rules.yaml"}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(section, `"notes"`) {
+				if !bytes.Contains(data, []byte(`"rulesSource"`)) || !bytes.Contains(data, []byte(`"notes": "keep"`)) {
+					t.Fatal("source metadata replaced report details", string(data))
+				}
+			} else if !bytes.Equal(original, data) {
+				t.Fatal("report without an organization section changed", string(data))
+			}
+		})
 	}
 }

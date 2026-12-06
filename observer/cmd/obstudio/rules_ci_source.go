@@ -84,6 +84,9 @@ func mergeRulesSource(path string, source *organizationrules.RulesSource) error 
 	} else {
 		return nil
 	}
+	if org == nil {
+		return nil
+	}
 	org["rulesSource"], _ = json.Marshal(source)
 	return organizationrules.MergeSection(path, "organization_rules", org)
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -24,20 +25,21 @@ func TestProtectedCIRejectsCandidatePolicyAndVerifierWeakening(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := validateProtectedRulesPaths(candidate, protected); err != nil {
+	required := []string{"rules.yaml", "audit.json", "test-inputs.json", "configuration.json"}
+	if err := validateCIPaths(candidate, protected, required); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateProtectedRulesPaths(candidate, filepath.Join(candidate, ".obstudio")); err == nil {
+	if err := validateCIPaths(candidate, filepath.Join(candidate, ".obstudio"), required); err == nil {
 		t.Fatal("candidate controls its required policy")
 	}
 	_ = os.Remove(filepath.Join(protected, "rules.yaml"))
-	if err := validateProtectedRulesPaths(candidate, protected); err == nil {
+	if err := validateCIPaths(candidate, protected, required); err == nil {
 		t.Fatal("missing rules accepted")
 	}
 	outside := filepath.Join(t.TempDir(), "rules.yaml")
 	_ = os.WriteFile(outside, []byte("{}"), 0600)
 	_ = os.Symlink(outside, filepath.Join(protected, "rules.yaml"))
-	if err := validateProtectedRulesPaths(candidate, protected); err == nil {
+	if err := validateCIPaths(candidate, protected, required); err == nil {
 		t.Fatal("rules symlink escaped protected root")
 	}
 	_ = os.Remove(filepath.Join(protected, "rules.yaml"))
@@ -308,5 +310,82 @@ func TestRequiredCICandidateMustBeClean(t *testing.T) {
 	}
 	if err := requireCleanRulesCandidate(context.Background(), root); err == nil {
 		t.Fatal("a check for an exact commit accepted untracked source")
+	}
+}
+
+func TestCIRetainsFinalInputFailureAfterAgentRestoresFile(t *testing.T) {
+	project, protected := ciCandidate(t), t.TempDir()
+	for destination, source := range map[string]string{"main.go": "../../internal/organizationrules/testdata/rawapp/main.go", "go.mod": "../../go.mod", "go.sum": "../../go.sum"} {
+		data, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if destination == "main.go" {
+			data = bytes.Replace(data, []byte("_ = server.Close()"), []byte("_ = os.Remove(os.Getenv(\"REMOVE_INPUTS\"))\n\t\t\t_ = server.Close()"), 1)
+		}
+		if err := os.WriteFile(filepath.Join(project, destination), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "runtime fixture"}} {
+		command := exec.Command("git", args...)
+		command.Dir = project
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatal(err, string(output))
+		}
+	}
+	code, revision, err := organizationrules.CodeIdentity(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputPath := filepath.Join(protected, "test-inputs.json")
+	inputs := organizationrules.TestInputs{Applications: map[string]organizationrules.ApplicationInput{"app": {GoPackage: ".", ShutdownPath: "/shutdown", Env: map[string]string{"REMOVE_INPUTS": inputPath}}}, Requests: []organizationrules.RequestInput{{Target: "app", Case: "success", Method: "GET", Path: "/orders", ExpectedStatus: 200}}}
+	config := organizationrules.RuntimeConfig{Isolation: "process", Sampling: "always_on", TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}
+	for name, value := range map[string]any{"test-inputs.json": inputs, "inputs-backup.json": inputs, "configuration.json": config} {
+		data, _ := json.Marshal(value)
+		if err := os.WriteFile(filepath.Join(protected, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules := "apiVersion: obstudio.rules/v1alpha5\nscope: organization\nrules:\n  - id: R1\n    description: Identify the application on traces\n    appliesTo: all_applications\n    cases: [success]\n    check:\n      type: resource.attributes\n      signals: [traces]\n      attributes:\n        service.name: {type: string, equals: orders}\n"
+	if err := os.WriteFile(filepath.Join(protected, "rules.yaml"), []byte(rules), 0600); err != nil {
+		t.Fatal(err)
+	}
+	audit, _ := json.Marshal(map[string]any{"inventory": organizationrules.Inventory{Complete: true, CodeHash: code, Applications: []organizationrules.Target{{ID: "app", Service: "orders", Code: []string{"main.go:1"}}}}})
+	t.Setenv("CI_TEST_AUDIT", string(audit))
+	script := filepath.Join(t.TempDir(), "agent")
+	body := "#!/bin/sh\nrequest=$(cat)\nreport=$(printf '%s' \"$request\" | jq -r .report)\naudit=$(printf '%s' \"$request\" | jq -r .audit)\nif [ \"$(printf '%s' \"$request\" | jq -r .skill)\" = otel-audit ]; then\n  printf '%s' \"$CI_TEST_AUDIT\" > \"$audit\"\nelse\n  inputs=$(printf '%s' \"$request\" | jq -r .testInputs)\n  cp \"$(dirname \"$inputs\")/inputs-backup.json\" \"$inputs\"\n  assessments=$(printf '%s' \"$request\" | jq -r .assessments)\n  printf '%s' '{\"reviews\":[{\"id\":\"R1\",\"status\":\"agent_reviewed\",\"reason\":\"Source inspected\",\"evidence\":[{\"path\":\"main.go\",\"line\":1,\"quote\":\"package main\"}]}]}' > \"$assessments\"\nfi\nprintf 'Current skill output' > \"$report\"\n"
+	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	config.SkillCommand = []string{script}
+	cmd := newRulesCICmd()
+	cmd.SetContext(context.Background())
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	// Exercise report composition with an actual local verifier and a controlled
+	// skill subprocess. Public required CI separately enforces container mode.
+	if err := runRuntimeRulesCI(cmd, project, protected, revision, "agent", config); err == nil {
+		t.Fatal("CI accepted a run whose final inputs disappeared")
+	} else {
+		t.Log("CI result:", err)
+	}
+	for _, name := range []string{"otel-verify.json", "otel-instrumentation.json"} {
+		data, err := os.ReadFile(filepath.Join(protected, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var document struct {
+			Report organizationrules.Verification `json:"organization_rules"`
+		}
+		if err := json.Unmarshal(data, &document); err != nil {
+			t.Fatal(err)
+		}
+		if document.Report.Status != "BLOCKED" || name == "otel-verify.json" && document.Report.ChecksStatus != "BLOCKED" {
+			t.Fatal("saving CI results erased the native input failure", name, document.Report.Status, document.Report.ChecksStatus)
+		}
+		if !bytes.Contains(data, []byte("final verification inputs could not be read")) {
+			t.Fatal("report lost the input failure reason", name)
+		}
 	}
 }

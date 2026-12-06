@@ -213,7 +213,7 @@ func runRuntimeRulesCI(cmd *cobra.Command, candidate, protected, revision, mode 
 				report.Issues = append(report.Issues, organizationrules.CIIssue{Code: "verification_skill_incomplete", Message: skillErr.Error()})
 			}
 		} else {
-			report = organizationrules.CheckRuntimeCI(cmd.Context(), candidate, revision, file, &document.Runtime, "", nil)
+			report = organizationrules.CheckRuntimeCI(cmd.Context(), candidate, revision, file, &document.Runtime)
 		}
 
 		_, _, existing, current, inputErr := loadOrganizationInputs(cmd.Context(), candidate, ciRulesPath(cmd.Context(), protected), filepath.Join(protected, "audit.json"), filepath.Join(protected, "test-inputs.json"), filepath.Join(protected, "configuration.json"))
@@ -221,18 +221,17 @@ func runRuntimeRulesCI(cmd *cobra.Command, candidate, protected, revision, mode 
 			report.Status = "BLOCKED"
 			report.Issues = append(report.Issues, organizationrules.CIIssue{Code: "inputs_changed", Message: "Code, rules, audit, test inputs, configuration, or verifier changed during CI; rerun with current inputs"})
 		} else {
-			document.Runtime.Finish(current)
+			if document.Runtime.ChecksStatus != "BLOCKED" || document.Runtime.ChecksReason == "" {
+				document.Runtime.Finish(current)
+			}
 			if err := organizationrules.MergeSection(verificationPath, "organization_rules", document.Runtime); err != nil {
 				return err
 			}
 			if err := organizationrules.WriteReportHTML(verificationPath, document.Runtime); err != nil {
 				return err
 			}
-			if len(document.Runtime.Guidance) > 0 {
-				guidance := organizationrules.GuidanceReport{Status: organizationrules.SummarizeGuidance(document.Runtime.Guidance), Bindings: current, Guidance: document.Runtime.Guidance}
-				if err := organizationrules.MergeSection(verificationPath, "organization_guidance", guidance); err != nil {
-					return err
-				}
+			if err := writeOrganizationGuidance(verificationPath, document.Runtime); err != nil {
+				return err
 			}
 			if err := writeOrganizationInstrumentation(instrumentationPath, current, existing.Findings, document.Runtime); err != nil {
 				return err
@@ -261,10 +260,6 @@ func runRuntimeRulesCI(cmd *cobra.Command, candidate, protected, revision, mode 
 
 func requireCleanRulesCandidate(ctx context.Context, candidate string) error {
 	return organizationrules.RequireCleanSource(ctx, candidate)
-}
-
-func validateProtectedRulesPaths(candidate, protected string) error {
-	return validateCIPaths(candidate, protected, []string{"rules.yaml", "audit.json", "test-inputs.json", "configuration.json"})
 }
 
 func validateCIPaths(candidate, protected string, required []string) error {

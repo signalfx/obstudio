@@ -119,3 +119,71 @@ func TestCIVerifySkillCannotReuseEarlierAssessments(t *testing.T) {
 		t.Fatal("the current skill report was not written", err)
 	}
 }
+
+func TestCISkillsCanRetryWithExistingOutputs(t *testing.T) {
+	project, protected, revision := basicCIFixture(t)
+	code, _, err := organizationrules.CodeIdentity(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := json.Marshal(map[string]any{"inventory": organizationrules.Inventory{Complete: true, CodeHash: code}})
+	t.Setenv("CI_TEST_AUDIT", string(content))
+	script := filepath.Join(t.TempDir(), "agent")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nrequest=$(cat)\naudit=$(printf '%s' \"$request\" | jq -r .audit)\nreport=$(printf '%s' \"$request\" | jq -r .report)\nprintf '%s' \"$CI_TEST_AUDIT\" > \"$audit\"\nprintf 'Current audit' > \"$report\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	first := ""
+	for attempt := 0; attempt < 2; attempt++ {
+		workspace, _, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}})
+		if err != nil {
+			t.Fatal("a later invocation could not start", attempt, err)
+		}
+		if attempt == 0 {
+			first = workspace
+		} else if workspace == first {
+			t.Fatal("retry reused the earlier transcript workspace")
+		}
+		if _, err := os.Stat(filepath.Join(first, "otel-audit-agent.jsonl")); err != nil {
+			t.Fatal("retry lost the earlier transcript", err)
+		}
+	}
+}
+
+func TestCISkillManifestPathsSurviveWorkingDirectoryChange(t *testing.T) {
+	root := t.TempDir()
+	project, protected := filepath.Join(root, "candidate"), filepath.Join(root, "control")
+	for _, path := range []string{project, protected} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	for _, name := range []string{"rules.yaml", "audit.json", "test-inputs.json", "configuration.json"} {
+		if err := os.WriteFile(filepath.Join(protected, name), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspace, err := prepareCISkills("control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := ciSkillRequest(workspace, "candidate", "control", "revision", "otel-audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"skill": request.SkillPath, "project": request.Project, "rules": request.Rules, "audit": request.Audit, "inputs": request.TestInputs, "configuration": request.Configuration, "report": request.Report} {
+		if !filepath.IsAbs(path) {
+			t.Errorf("%s path changes meaning inside the skill process: %s", name, path)
+		}
+	}
+	script := filepath.Join(root, "agent")
+	body := "#!/bin/sh\nrequest=$(cat)\nfor field in skillPath project rules audit testInputs configuration; do\n  path=$(printf '%s' \"$request\" | jq -r .$field)\n  test -e \"$path\" || exit 91\ndone\nreport=$(printf '%s' \"$request\" | jq -r .report)\nprintf 'Read inputs from the skill directory' > \"$report\"\n"
+	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := organizationrules.RunCISkill(context.Background(), workspace, "command", []string{script}, request); err != nil || result.Status != "COMPLETE" {
+		t.Fatal("skill subprocess could not use the manifest from its own directory", result, err)
+	}
+}

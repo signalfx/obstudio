@@ -16,8 +16,12 @@ import (
 )
 
 func prepareCISkills(protected string) (string, error) {
-	workspace := filepath.Join(protected, "skill-workspace")
-	if err := os.Mkdir(workspace, 0700); err != nil {
+	protected, err := filepath.Abs(protected)
+	if err != nil {
+		return "", err
+	}
+	workspace, err := os.MkdirTemp(protected, "skill-workspace-*")
+	if err != nil {
 		return "", err
 	}
 	source, err := fs.Sub(embeddedSkills, "_skills")
@@ -57,7 +61,10 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 	if err != nil {
 		return "", nil, err
 	}
-	request := ciSkillRequest(workspace, candidate, protected, revision, "otel-audit")
+	request, err := ciSkillRequest(workspace, candidate, protected, revision, "otel-audit")
+	if err != nil {
+		return workspace, nil, err
+	}
 	request.Rules = ciRulesPath(cmd.Context(), protected)
 	// Discovery always comes from this skill run, never a submitted audit.
 	for _, path := range []string{request.Audit, request.Report} {
@@ -91,18 +98,32 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 	return workspace, []organizationrules.CISkillExecution{result}, nil
 }
 
-func ciSkillRequest(workspace, candidate, protected, revision, name string) organizationrules.CISkillRequest {
-	binary, _ := os.Executable()
+func ciSkillRequest(workspace, candidate, protected, revision, name string) (organizationrules.CISkillRequest, error) {
+	binary, err := os.Executable()
+	if err != nil {
+		return organizationrules.CISkillRequest{}, err
+	}
 	r := organizationrules.CISkillRequest{Binary: binary, APIVersion: "obstudio.ci-skill/v1", Skill: name, SkillPath: filepath.Join(workspace, "skills", name, "SKILL.md"), Project: candidate, Revision: revision, Rules: filepath.Join(protected, "rules.yaml"), Audit: filepath.Join(protected, "audit.json"), TestInputs: filepath.Join(protected, "test-inputs.json"), Configuration: filepath.Join(protected, "configuration.json"), Report: filepath.Join(protected, name+".md")}
 	if name == "otel-verify" {
 		r.Runtime = filepath.Join(protected, "otel-verify.json")
 		r.Assessments = filepath.Join(protected, "skill-assessments.json")
 	}
-	return r
+	for _, path := range []*string{&r.SkillPath, &r.Project, &r.Rules, &r.Audit, &r.TestInputs, &r.Configuration, &r.Runtime, &r.Assessments, &r.Report} {
+		if *path != "" {
+			*path, err = filepath.Abs(*path)
+			if err != nil {
+				return organizationrules.CISkillRequest{}, err
+			}
+		}
+	}
+	return r, nil
 }
 
 func runVerifyCISkill(ctx context.Context, workspace, candidate, protected, revision string, config organizationrules.RuntimeConfig) (organizationrules.CISkillExecution, []byte, error) {
-	request := ciSkillRequest(workspace, candidate, protected, revision, "otel-verify")
+	request, err := ciSkillRequest(workspace, candidate, protected, revision, "otel-verify")
+	if err != nil {
+		return organizationrules.CISkillExecution{Name: "otel-verify", Status: "BLOCKED"}, nil, err
+	}
 	request.Rules = ciRulesPath(ctx, protected)
 	for _, path := range []string{request.Report, request.Assessments} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
