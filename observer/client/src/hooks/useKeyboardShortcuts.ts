@@ -14,8 +14,8 @@ export function useKeyboardShortcuts(shortcuts: Record<string, () => void>): voi
       if (hasHostCommandModifier(event)) return;
 
       // Ignore when typing in an input.
-      const tag = (event.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return;
 
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       const fn = shortcuts[key];
