@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
@@ -26,7 +28,8 @@ type organizationSourceDiscovery struct {
 }
 
 type organizationSourceItem struct {
-	Impact string `json:"impact,omitempty"`
+	RequiredInputs []organizationConfigurationInput `json:"requiredInputs,omitempty"`
+	Impact         string                           `json:"impact,omitempty"`
 	// AttributeGaps lists the unsatisfied assertions when the whole gap is attribute-only.
 	AttributeGaps []string                             `json:"attributeGaps,omitempty"`
 	RuleID        string                               `json:"ruleId"`
@@ -39,6 +42,14 @@ type organizationSourceItem struct {
 	Evidence      []organizationrules.GuidanceEvidence `json:"evidence"`
 	Location      organizationrules.GuidanceEvidence   `json:"changeLocation,omitempty"`
 }
+
+type organizationConfigurationInput struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+var organizationInputKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,127}$`)
 
 type organizationSourceResult struct {
 	RuleID   string                               `json:"ruleId"`
@@ -55,6 +66,16 @@ func sourceAssessmentKey(rule, target, testCase string) string {
 }
 
 func validateOrganizationSourceItem(root *os.Root, item organizationSourceItem) bool {
+	if len(item.RequiredInputs) > 30 {
+		return false
+	}
+	seenInputs := map[string]bool{}
+	for _, input := range item.RequiredInputs {
+		if !organizationInputKey.MatchString(input.Key) || seenInputs[input.Key] || strings.TrimSpace(input.Label) == "" || len(input.Label) > 200 || strings.TrimSpace(input.Description) == "" || len(input.Description) > 1000 || strings.ContainsFunc(input.Label+input.Description, unicode.IsControl) {
+			return false
+		}
+		seenInputs[input.Key] = true
+	}
 	if strings.TrimSpace(item.Reason) == "" || len(item.Reason) > 2000 || len(item.Evidence) > 30 {
 		return false
 	}
@@ -147,6 +168,12 @@ func sourceGapGroup(rule organizationrules.Rule, location organizationrules.Guid
 
 func compileOrganizationSourceAudit(project string, file *organizationrules.File, plan organizationrules.Verification, current json.RawMessage, previous organizationAuditSection) (organizationAuditSection, error) {
 	section := organizationAuditSection{Version: 2, Title: "Organization gaps", RulesHash: file.Hash, CodeHash: plan.Bindings.Code, SourceReview: previous.SourceReview, Findings: []organizationFinding{}, Coverage: []organizationSourceResult{}, Guidance: plan.Guidance}
+	for _, rule := range file.Rules {
+		section.RuleDefinitions = append(section.RuleDefinitions, map[string]any{"id": rule.ID, "description": rule.Description, "definition": rule})
+	}
+	for _, instruction := range file.Guidance {
+		section.RuleDefinitions = append(section.RuleDefinitions, map[string]any{"id": instruction.ID, "description": instruction.Text, "definition": instruction})
+	}
 	root, err := os.OpenRoot(project)
 	if err != nil {
 		return section, err
@@ -217,6 +244,7 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 		groupID := sourceGapGroup(rule, item.Location)
 		finding := organizationFinding{ID: checkID, GroupID: groupID, RuleID: rule.ID, Rule: rule, Target: target, Case: testCase, Existing: current, Gap: item.Gap, Fix: item.Fix, Evidence: item.Evidence, Location: item.Location, Status: result.Status, Selected: true}
 		finding.AttributeGaps = item.AttributeGaps
+		finding.RequiredInputs = item.RequiredInputs
 		finding.Impact = strings.TrimSpace(item.Impact)
 		if previous.RulesHash == file.Hash {
 			for _, old := range previous.Findings {
@@ -234,6 +262,17 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 		rule := organizationrules.Rule{ID: guidance.ID, Description: guidance.Text, Check: map[string]any{"type": "guidance", "id": guidance.ID}}
 		add("ORG-G-"+guidance.ID, rule, organizationrules.Target{}, "", "")
 	}
+
+	inputDefinitions := map[string]organizationConfigurationInput{}
+	for _, finding := range section.Findings {
+		for _, input := range finding.RequiredInputs {
+			if prior, exists := inputDefinitions[input.Key]; exists && prior != input {
+				return section, fmt.Errorf("organization configuration input %s has conflicting definitions; use separate keys for different application values", input.Key)
+			}
+			inputDefinitions[input.Key] = input
+		}
+	}
+
 	sort.Slice(section.Coverage, func(i, j int) bool {
 		a, b := section.Coverage[i], section.Coverage[j]
 		return sourceAssessmentKey(a.RuleID, a.Target.ID, a.Case) < sourceAssessmentKey(b.RuleID, b.Target.ID, b.Case)
@@ -266,6 +305,10 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 			group.Status = "partial"
 		}
 	}
+	for index := range section.Findings {
+		group := &section.Findings[index]
+		group.RequiredInputs = organizationRequiredInputs(group.Checks)
+	}
 	return section, nil
 }
 
@@ -285,6 +328,25 @@ func bindOrganizationFindingGroups(report *organizationrules.Verification, secti
 			report.Checks[i].FindingID = ""
 		}
 	}
+}
+
+func organizationRequiredInputs(members []organizationFinding) []organizationConfigurationInput {
+	definitions := map[string]organizationConfigurationInput{}
+	for _, member := range members {
+		for _, input := range member.RequiredInputs {
+			definitions[input.Key] = input
+		}
+	}
+	keys := make([]string, 0, len(definitions))
+	for key := range definitions {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var inputs []organizationConfigurationInput
+	for _, key := range keys {
+		inputs = append(inputs, definitions[key])
+	}
+	return inputs
 }
 
 func groupedOrganizationSelectionFindings(section organizationAuditSection) []map[string]any {
@@ -412,6 +474,9 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 			"acceptance_criteria": []string{acceptance}, "constraints": unique(constraints),
 			"expected_telemetry": []map[string]any{{"type": signal, "name": name, "attributes": attributes, "product_view": outcome}},
 			"follow_up_actions":  []string{"Select this finding and run $otel-instrument; it runs verification after implementation."},
+		}
+		if inputs := organizationRequiredInputs(members); len(inputs) > 0 {
+			row["required_inputs"] = inputs
 		}
 		if kind == "guidance" {
 			for _, g := range section.Guidance {

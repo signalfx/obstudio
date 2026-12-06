@@ -184,6 +184,18 @@ Use `not_assessed` for unresolved discovery, configuration, ownership, or eviden
 A typed rule still applies to its audited targets; assessed written conditions
 may justify `not_applicable` for guidance.
 
+A written instruction may constrain the same repair as a typed rule. Carry its
+value source, spelling, scope, and exceptions into that repair's `requiredFix`;
+keep its written-guidance assessment separate. Create another guidance gap only
+when current evidence establishes an additional violation or a distinct repair.
+For example, when attributes are absent, the instruction to read their values
+from deployment configuration constrains the attribute repair. If existing code
+already takes those values from request headers against that instruction, that
+is a concrete violation of that instruction. Uninspected deployment configuration outside
+the repository stays `not_assessed`; missing checked-in values do not prove that
+the deployed values are absent. Use existing `relatedRules` links when supplied,
+without inventing links or dropping unlinked instructions.
+
 Write the source assessment in the raw audit JSON before enrichment:
 
 ```json
@@ -199,6 +211,8 @@ Write the source assessment in the raw audit JSON before enrichment:
         "status": "missing",
         "reason": "The shared request handler sets HTTP fields but no deployment attributes",
         "gap": "Entry spans lack the required deployment attributes",
+        "impact": "Deployment attributes let operators group and compare traces across requests",
+        "attributeGaps": ["deployment.zone"],
         "requiredFix": "Read deployment attributes in the shared request handler",
         "changeLocation": {"path": "http.go", "line": 35},
         "evidence": [{"path": "http.go", "line": 35, "quote": "ctx, span := tracer.Start(request.Context(), operation)"}]
@@ -215,7 +229,17 @@ target IDs/cases that share the same assessment. For written guidance, omit
 `partial` also need a gap, a concrete repair, and a change location that matches
 one of its source citations. `covered` and `not_applicable` need citations too.
 Reuse the same change location when several attributes need one shared code
-change. Never classify a rule as missing merely because verification has not run.
+change. When every defect in an item concerns attribute assertions, list the
+exact affected keys in `attributeGaps`. Use keys declared by that rule and only
+for `missing` or `partial` assessments. Omit the list for other defects or a
+mix of attribute and other defects. For example, a metric with the wrong unit
+and a correctly populated deployment attribute has no `attributeGaps`; its gap
+and repair must explain the unit change. The compiler uses an explicit list to
+combine attribute repairs; it preserves the supplied gap and repair otherwise.
+Write `impact` as the concrete monitoring benefit or consequence. Background
+about a demo, document, or organization belongs in report context, rather than
+"Why it matters". Never classify a rule as missing merely because verification
+has not run.
 
 Keep source classification separate from test results. The native compiler
 checks rules/code bindings and exact source citations, groups matching repair
@@ -253,6 +277,48 @@ or incomplete inventory remains an explicit limitation; never invent its
 output, hashes, or verification evidence.
 
 ## Instrumentation
+
+### Configuration values
+
+During audit, identify application or deployment values the organization leaves
+to the developer, such as an application identifier. Inspect existing configuration
+first. For a repair that needs a value the user must supply, add `requiredInputs`
+to its raw source-assessment item. Each input has a stable `key`, a clear `label`,
+and a `description` explaining its configuration mapping. Use separate keys when
+applications need different values. For example:
+
+```json
+"requiredInputs": [{"key": "api.application-id", "label": "Application identifier for the API", "description": "Value for the deployment-owned application.id span attribute"}]
+```
+
+Declare only values needed for this repair. Request-derived attributes, generated
+trace IDs, and values fixed by a rule are not user inputs. Keep credentials out of
+reports and prompts. Do not invent demo values, derive identifiers from the service
+name, or treat an example in a document as an approved deployment value.
+
+The audit report provides configuration fields and carries supplied values in the
+generated instrumentation command as `--org-value KEY=VALUE`. Save values writes
+the current audit-bound selection beside the report, so a later bare skill run
+can use it. Saving a blank field removes its previous value and leaves it required.
+Wait for the saved confirmation; a stale selection produces a conflict instead
+of overwriting newer choices. A report opened directly from a file uses the
+generated prompt when the local report service is unavailable. Bind values through
+the report helper's `select --org-value KEY=VALUE`; repeat the option for each
+input. The selection stores them in `organization_values`, separately from the
+organization rules, and includes them in its digest. Run `required-inputs` against
+the validated selection before any instrumentation edits. If it is not ready,
+ask for only the missing values and wait. Keep scope, decision answers, and
+approval metadata when updating the selection, then revalidate downstream proof.
+Use the supplied values through the application's existing configuration system;
+preserve the exact telemetry keys and verify the resulting values at runtime.
+
+For a direct instrumentation request, establish the required audit and selection
+first, then inspect the loaded rules and existing application configuration before edits. Ask for missing
+developer-supplied values in the same way. Wait for the response rather than
+creating synthetic values or continuing with blanks. A user may explicitly
+provide a value or an existing configuration reference; unresolved values keep
+the dependent work unfinished.
+
 
 Load the current policy before application edits, even when an audit or saved
 selection already exists. Apply its values and guidance within the user's
