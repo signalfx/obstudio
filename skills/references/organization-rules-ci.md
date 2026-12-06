@@ -95,7 +95,10 @@ Include exactly one entry for every approved `rules` and `guidance` ID.
 `concern` identifies a concrete gap; `not_assessed` identifies missing evidence;
 `not_applicable` needs a source-based explanation. `agent_reviewed`, `concern`,
 and `not_applicable` each require at least one actual source citation. Quotes
-must occur on the cited line. Keep each reason within 1,000 UTF-8 bytes and
+must occur on the cited line and contain at least eight non-whitespace
+characters, or match the entire trimmed source line. Each quote must include
+a Unicode letter or number; punctuation alone is rejected even when it is the
+whole line. Keep each quote on one line and within 1,000 UTF-8 bytes. Keep each reason within 1,000 UTF-8 bytes and
 each rule within 30 citations. A reason with non-ASCII text can reach the byte
 limit before it reaches 1,000 characters. Use `not_assessed` when the available
 evidence cannot support a result; its citations may be empty. Missing evidence stays unfinished. Studio validates these results
