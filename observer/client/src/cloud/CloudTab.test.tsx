@@ -3631,7 +3631,7 @@ describe("CloudTab", () => {
     const backend = installO11yOAuthBackend({ saved: {} });
 
     render(<CloudTab />);
-    await signInToggle();
+    await waitFor(async () => expect((await signInToggle()).getAttribute("aria-expanded")).toBe("true"));
     fireEvent.click(screen.getByRole("button", { name: "Show client registration" }));
     fireEvent.change(screen.getByLabelText("Realm"), { target: { value: "eu0" } });
 

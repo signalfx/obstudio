@@ -113,6 +113,7 @@ func newRootCmd(config *runConfig) *cobra.Command {
 	root.Flags().StringVar(&config.envFile, "env-file", "", "Load KEY=VALUE settings from an env file before startup")
 
 	root.AddCommand(newInstallCmd())
+	root.AddCommand(newRulesCmd(), newSkillsCmd())
 	root.AddCommand(newLifecycleCommands()...)
 	root.AddCommand(newTokenTelemetryCommand())
 	root.AddCommand(newTelemetryCommand())
