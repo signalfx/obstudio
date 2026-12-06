@@ -7,37 +7,34 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | organization-rules |
-| Run ID | 20261206T015701451111Z |
+| Run ID | 20261206T035050106891Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
 | Workers | 1 |
-| Config | evals/codex-evals.organization-rules.toml |
+| Config | evals/codex-evals.toml |
 
 ## Rubric Summary
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-document-preparation | go/chi-basic | 1 | 67% (4/6), avg score 78 | 528.8K | 4.2m | - | - | - |
+| with_skill | go/chi-basic/qual/organization-rules-document-preparation | go/chi-basic | 1 | 100% (6/6), avg score 98 | 1.3M | 6.1m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-document-preparation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 517100 | 477056 | 0 | 11699 | 2673 | unknown | 528799 |
+| with_skill | go/chi-basic/qual/organization-rules-document-preparation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1291963 | 1239424 | 0 | 14847 | 3933 | unknown | 1306810 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-document-preparation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 226150 | 178816 | 0 | 2845 | 583 | unknown | 228995 |
+| with_skill | go/chi-basic/qual/organization-rules-document-preparation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 290431 | 236928 | 0 | 2925 | 334 | unknown | 293356 |
 
 ## Rubric Failures
 
-| Mode | Service | Side | Prompt | Result | Evidence |
-|---|---|---|---|---|---|
-| with_skill | go/chi-basic | with_skill | prepare-structured-documents-with-resolved-references | rubric:rubric-2 FAIL | policy/stdout.json contains empty YAML, agent_failed:permission during document_intent, and 34 not_processed outcomes. Duration source unit u-19487e0ec5eb exactly matches bytes [63,205). |
-| with_skill | go/chi-basic | with_skill | prepare-structured-documents-with-resolved-references | rubric:rubric-3 FAIL | policy/stdout.json unit u-a41ae88402b5 preserves the complete ownership passage at [228,479). review.md explicitly distinguishes its complete ownership interpretation from native guidance. |
+No rubric failures.
 
 ## Result JSON
 
