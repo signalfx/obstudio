@@ -291,6 +291,7 @@ func run(config runConfig) error {
 		repositoryCorrelationModeResolver,
 		freeAccountSubmitter,
 		userConfig.status,
+		rulesWorkspace,
 	}
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)

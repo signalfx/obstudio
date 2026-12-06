@@ -522,3 +522,42 @@ func TestClaudeEffortMetadataDoesNotGuessCapabilities(t *testing.T) {
 		t.Fatal("local rules accepted conversion settings")
 	}
 }
+
+func TestSelectedAgentRuntimeUsedForModelsConversionAndCISkills(t *testing.T) {
+	for _, test := range []struct{ agent, binary string }{{"codex", "codex"}, {"claude-code", "claude"}} {
+		t.Run(test.agent, func(t *testing.T) {
+			installModelTestAgent(t, test.binary)
+			executable := filepath.Join(os.Getenv("PATH"), test.binary)
+			t.Setenv("OBSTUDIO_"+strings.ToUpper(test.binary)+"_PATH", executable)
+			shadow := t.TempDir()
+			if err := os.WriteFile(filepath.Join(shadow, test.binary), []byte("#!/bin/sh\nexit 91\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", shadow)
+			catalog, err := ListConversionModels(context.Background(), test.agent)
+			if err != nil || len(catalog.Models) == 0 {
+				t.Fatal("selected runtime was not used for discovery", catalog, err)
+			}
+			marker := filepath.Join(t.TempDir(), "args.json")
+			t.Setenv("OBSTUDIO_TEST_MODEL_ARGS", marker)
+			ctx, err := WithConversionModel(context.Background(), "chosen-model")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := AgentDraftModel(ctx, test.agent, "conversion input"); err != nil {
+				t.Fatal("selected runtime was not used for conversion", err)
+			}
+			data, err := os.ReadFile(marker)
+			if err != nil || !strings.Contains(string(data), "chosen-model") {
+				t.Fatal("selected model was not passed to the selected runtime", string(data), err)
+			}
+			workspace := t.TempDir()
+			report := filepath.Join(workspace, "audit.md")
+			t.Setenv("OBSTUDIO_TEST_CI_SKILL_REPORT", report)
+			request := CISkillRequest{Skill: "otel-audit", SkillPath: "/installed/otel-audit/SKILL.md", Report: report}
+			if result, err := RunCISkill(context.Background(), workspace, test.agent, nil, request); err != nil || result.Status != "COMPLETE" {
+				t.Fatal("selected runtime was not used for CI skills", result, err)
+			}
+		})
+	}
+}
