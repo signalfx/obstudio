@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261206T013243013320Z",
+    "run_id": "20261206T021024211670Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -38,6 +38,22 @@
       "runtime_check_count": 0
     },
     {
+      "id": "go/chi-basic/qual/organization-rules-document-preparation",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "prepare-structured-documents-with-resolved-references"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/organization-rules",
+      "sanity_check_count": 0,
+      "rubric_check_count": 6,
+      "runtime_check_count": 0
+    },
+    {
       "id": "go/chi-basic/qual/organization-rules-source-gaps",
       "case": "go/chi-basic",
       "language": "go",
@@ -56,16 +72,16 @@
     }
   ],
   "summary": {
-    "eval_count": 2,
-    "case_count": 3,
-    "prompt_count": 3,
+    "eval_count": 3,
+    "case_count": 4,
+    "prompt_count": 4,
     "sanity_check_count": 0,
-    "rubric_check_count": 31,
+    "rubric_check_count": 37,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "77c69e3c221faa58c47144a8a2d000a35f72b3d05a1632c380776842b0badb5e",
+    "digest": "0457231a6d26ac8a86dc507e01b06e19cad7071f850f72a884e87413539da9fe",
     "eval_kinds": [
       "rubric"
     ],
@@ -101,6 +117,7 @@
       "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
       "skills/references/tests/test_observe_report_organization.py": "1eb8dc67514afaea70c9620987406d4f8dc2c29291b008d6d75f7b4ff55543e9",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
+      "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "5728be00e341db1fca725fe80c92f726862a9f2e727d44014a18788ebd066a22",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "e6eccec7b5a14523fdf512b078588bbbf86ee8ace651b11b539cb69b5fb8fbf7"
     },
@@ -117,6 +134,13 @@
         "eval_inputs": [
           "eval/inputs/organization-rule-accuracy.json"
         ]
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "prepare-structured-documents-with-resolved-references",
+        "eval_kind": "rubric",
+        "eval_inputs": []
       },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json",
