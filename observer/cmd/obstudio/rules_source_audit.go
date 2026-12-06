@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
@@ -26,7 +28,8 @@ type organizationSourceDiscovery struct {
 }
 
 type organizationSourceItem struct {
-	Impact string `json:"impact,omitempty"`
+	RequiredInputs []organizationConfigurationInput `json:"requiredInputs,omitempty"`
+	Impact         string                           `json:"impact,omitempty"`
 	// AttributeGaps lists the unsatisfied assertions when the whole gap is attribute-only.
 	AttributeGaps []string                             `json:"attributeGaps,omitempty"`
 	RuleID        string                               `json:"ruleId"`
@@ -39,6 +42,14 @@ type organizationSourceItem struct {
 	Evidence      []organizationrules.GuidanceEvidence `json:"evidence"`
 	Location      organizationrules.GuidanceEvidence   `json:"changeLocation,omitempty"`
 }
+
+type organizationConfigurationInput struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+var organizationInputKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,127}$`)
 
 type organizationSourceResult struct {
 	RuleID   string                               `json:"ruleId"`
@@ -55,6 +66,16 @@ func sourceAssessmentKey(rule, target, testCase string) string {
 }
 
 func validateOrganizationSourceItem(root *os.Root, item organizationSourceItem) bool {
+	if len(item.RequiredInputs) > 30 {
+		return false
+	}
+	seenInputs := map[string]bool{}
+	for _, input := range item.RequiredInputs {
+		if !organizationInputKey.MatchString(input.Key) || seenInputs[input.Key] || strings.TrimSpace(input.Label) == "" || len(input.Label) > 200 || strings.TrimSpace(input.Description) == "" || len(input.Description) > 1000 || strings.ContainsFunc(input.Label+input.Description, unicode.IsControl) {
+			return false
+		}
+		seenInputs[input.Key] = true
+	}
 	if strings.TrimSpace(item.Reason) == "" || len(item.Reason) > 2000 || len(item.Evidence) > 30 {
 		return false
 	}
@@ -217,6 +238,7 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 		groupID := sourceGapGroup(rule, item.Location)
 		finding := organizationFinding{ID: checkID, GroupID: groupID, RuleID: rule.ID, Rule: rule, Target: target, Case: testCase, Existing: current, Gap: item.Gap, Fix: item.Fix, Evidence: item.Evidence, Location: item.Location, Status: result.Status, Selected: true}
 		finding.AttributeGaps = item.AttributeGaps
+		finding.RequiredInputs = item.RequiredInputs
 		finding.Impact = strings.TrimSpace(item.Impact)
 		if previous.RulesHash == file.Hash {
 			for _, old := range previous.Findings {
@@ -234,6 +256,17 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 		rule := organizationrules.Rule{ID: guidance.ID, Description: guidance.Text, Check: map[string]any{"type": "guidance", "id": guidance.ID}}
 		add("ORG-G-"+guidance.ID, rule, organizationrules.Target{}, "", "")
 	}
+
+	inputDefinitions := map[string]organizationConfigurationInput{}
+	for _, finding := range section.Findings {
+		for _, input := range finding.RequiredInputs {
+			if prior, exists := inputDefinitions[input.Key]; exists && prior != input {
+				return section, fmt.Errorf("organization configuration input %s has conflicting definitions; use separate keys for different application values", input.Key)
+			}
+			inputDefinitions[input.Key] = input
+		}
+	}
+
 	sort.Slice(section.Coverage, func(i, j int) bool {
 		a, b := section.Coverage[i], section.Coverage[j]
 		return sourceAssessmentKey(a.RuleID, a.Target.ID, a.Case) < sourceAssessmentKey(b.RuleID, b.Target.ID, b.Case)
@@ -316,7 +349,11 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 		ruleIDs, targets, gaps, fixes, evidence, constraints, attributes, attributeGaps := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 		presenceOnly, allAttributeGaps := true, true
 		impacts := []string{}
+		requiredInputs := map[string]organizationConfigurationInput{}
 		for _, member := range members {
+			for _, input := range member.RequiredInputs {
+				requiredInputs[input.Key] = input
+			}
 			ruleIDs = append(ruleIDs, member.RuleID)
 			if member.Target.ID != "" {
 				targets = append(targets, member.Target.ID)
@@ -412,6 +449,18 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 			"acceptance_criteria": []string{acceptance}, "constraints": unique(constraints),
 			"expected_telemetry": []map[string]any{{"type": signal, "name": name, "attributes": attributes, "product_view": outcome}},
 			"follow_up_actions":  []string{"Select this finding and run $otel-instrument; it runs verification after implementation."},
+		}
+		if len(requiredInputs) > 0 {
+			inputKeys := make([]string, 0, len(requiredInputs))
+			for key := range requiredInputs {
+				inputKeys = append(inputKeys, key)
+			}
+			sort.Strings(inputKeys)
+			inputs := []organizationConfigurationInput{}
+			for _, key := range inputKeys {
+				inputs = append(inputs, requiredInputs[key])
+			}
+			row["required_inputs"] = inputs
 		}
 		if kind == "guidance" {
 			for _, g := range section.Guidance {
