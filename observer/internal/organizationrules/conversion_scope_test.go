@@ -3,6 +3,7 @@ package organizationrules
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -482,5 +483,32 @@ func TestConversionLiteralEvidenceUsesIdentifierAndNumberBoundaries(t *testing.T
 	draft.Rules[0], _ = json.Marshal(rule)
 	if _, err := decodeConversionDraft([]byte(mustJSON(draft)), units, nil); err == nil {
 		t.Fatal("invented test case accepted")
+	}
+}
+
+func TestConversionPurposeAgentFailuresExplainHowToRecover(t *testing.T) {
+	for status, want := range map[string]string{
+		"agent_failed:auth":              "Sign in through that agent",
+		"agent_failed:model_unavailable": "Choose an available model",
+		"agent_failed:permission":        "This host prevented",
+		"agent_failed:rate_limited":      "rate limit",
+	} {
+		t.Run(status, func(t *testing.T) {
+			calls := 0
+			model := func(context.Context, string, string) ([]byte, error) {
+				calls++
+				return nil, errors.New(status)
+			}
+			result, err := Convert(context.Background(), "claude-code", SourceDocument{Content: "Every HTTP route must emit a server span."}, model)
+			if err != nil || calls != 1 || result.Status != "needs_review" || result.YAML != "" || result.Coverage.Completeness != "partial" {
+				t.Fatal("agent failure was retried or accepted", result, err, calls)
+			}
+			if len(result.Issues) != 1 || result.Issues[0].Kind != "agent_failed" || result.Issues[0].Source != "claude-code" || !strings.Contains(result.Issues[0].Reason, want) {
+				t.Fatal("agent failure was described as unreadable policy", result.Issues)
+			}
+			if len(result.Requirements) != 1 || !strings.Contains(result.Requirements[0].Reason, want) || result.Requirements[0].Outcome != "not_processed" {
+				t.Fatal("unfinished source lost the recovery reason", result.Requirements)
+			}
+		})
 	}
 }

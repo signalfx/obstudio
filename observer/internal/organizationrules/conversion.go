@@ -938,13 +938,22 @@ func Convert(ctx context.Context, agent string, source SourceDocument, model Dra
 	intent, attempts, err := classifyConversionIntent(ctx, agent, original, model)
 	result.Attempts = attempts
 	if err != nil {
+		reason := "Document purpose could not be assessed; the conversion remains unfinished"
+		kind, issueSource := "unreadable", "document"
+		if len(attempts) > 0 {
+			status := attempts[len(attempts)-1].Status
+			if strings.HasPrefix(status, "agent_") {
+				reason = conversionFailureReason(status)
+				kind, issueSource = "agent_failed", agent
+			}
+		}
 		result.Units = conversionUnits(original)
 		result.Coverage.Units = len(result.Units)
 		result.Coverage.ByOutcome["not_processed"] = len(result.Units)
 		for _, unit := range result.Units {
-			result.Requirements = append(result.Requirements, RequirementOutcome{Unit: unit.ID, Outcome: "not_processed", Reason: "Document purpose could not be assessed; review the source and retry", Rules: []string{}, Uncovered: []string{unit.Text}, Missing: []string{}})
+			result.Requirements = append(result.Requirements, RequirementOutcome{Unit: unit.ID, Outcome: "not_processed", Reason: reason, Rules: []string{}, Uncovered: []string{unit.Text}, Missing: []string{}})
 		}
-		result.Issues = append(result.Issues, ConversionIssue{Kind: "unreadable", Source: "document", Reason: "Document purpose could not be assessed; the conversion remains unfinished"})
+		result.Issues = append(result.Issues, ConversionIssue{Kind: kind, Source: issueSource, Reason: reason})
 		return result, nil
 	}
 	result.Intent = &intent
