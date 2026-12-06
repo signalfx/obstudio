@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261206T054249311196Z",
+    "run_id": "20261206T060433751606Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -97,7 +97,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "2fb656d428fb41a75f62fd938a649e512465e61dd0a1ea5dc479bfccb3bfc05a",
+    "digest": "8b93e68c36cf9ed688a1bcfd2eb9edcef20b7acc62a0265bf7f83fb3f0b85496",
     "eval_kinds": [
       "rubric"
     ],
@@ -122,7 +122,7 @@
       "skills/references/report-flow-contract.md": "dd63998993b71cbab4cda94d831960fd335f47a5b4fdf900e05c63453ad42c9d",
       "skills/references/scripts/observe_report.py": "3434362f2e462448f716146794176218030d72a2e773dbebd3d66de3c4da3d6d",
       "skills/references/scripts/observe_report_core.py": "cff69974ca9ff83c4ca42d5bfdaba4f777e732b397a7c51ff3b28fb1adc567f4",
-      "skills/references/scripts/observe_report_html.py": "2cf3f62f3ead3d5abcc279a98538df48f30a3de024f02ff3e75b13f9a3b63c2e",
+      "skills/references/scripts/observe_report_html.py": "0c38f5fbe55d3b4ba589d7cc1113fbcb8fe1e87e5ea08d4ddb28531debf5f1ec",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
       "skills/references/splunk-agent-observability.md": "819faa9e9f27d2b1b41c13980809801fa242c9b6309eb4eae854688a538f4bf4",
       "skills/references/splunk-api.md": "9e1c638466c7b7ec168f68c7700821a1311e89e0db15d87bf49322d95df010cb",
@@ -130,11 +130,11 @@
       "skills/references/tests/observe_report_fixtures.py": "a61b7801066f10db3d2eff1f5c3f21e7940489e2fa2aef2eba012415f1badfa4",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
       "skills/references/tests/test_observe_report_flow.py": "cc42f12d4bfe7e1bfb4d7310a72e8af0275b43879e2a47abe484afdb86e916aa",
-      "skills/references/tests/test_observe_report_html.py": "ba747a0887a341a700fc69fb3d21ef5341444af86bb4a57daa19616aae46975c",
-      "skills/references/tests/test_observe_report_organization.py": "2a8387be525d1c4dad457bf2e095920cb084098092bbe68e4a4424e7c94ca0e2",
+      "skills/references/tests/test_observe_report_html.py": "db062ed3d7af12528307f511243c70e379fb65ed47cfeba26ac5e2493c20dc0c",
+      "skills/references/tests/test_observe_report_organization.py": "72ad5cf41eda5b585b7fcb85fee1f64e0f57310007c660fb7ac693a7a8d5dfd0",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "5728be00e341db1fca725fe80c92f726862a9f2e727d44014a18788ebd066a22",
-      "evals/go/chi-basic/eval/qual/organization-rules-report-fields.json": "89b418df3401dad097fcf919c39dfd283c397b5fc0df2cdfe14907de634b10aa",
+      "evals/go/chi-basic/eval/qual/organization-rules-report-fields.json": "b547993f3be8a2ac4a70281beb3c3e613babee2f7d92a614e335aadacd2b48f3",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "e6eccec7b5a14523fdf512b078588bbbf86ee8ace651b11b539cb69b5fb8fbf7"
     },

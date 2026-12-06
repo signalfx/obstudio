@@ -1259,7 +1259,6 @@ def render_overlay_impact(
     instrumentation: dict[str, Any] | None,
     verify: dict[str, Any] | None,
     source_references: dict[str, list[dict[str, str]]],
-    labels: dict[str, str] | None = None,
 ) -> str:
     if instrumentation is None:
         return ""
@@ -1303,7 +1302,7 @@ def render_overlay_impact(
             follow_up = "<br>".join(esc(action) for action in item["follow_up_actions"])
             rows.append(
                 "<tr>"
-                f'<td><code>{esc(item["id"])}</code><br><span class="muted">{esc((labels or {}).get(finding["id"], finding["id"]))}</span></td>'
+                f'<td><code>{esc(item["id"])}</code><br><span class="muted">{esc(finding["id"])}</span></td>'
                 f'<td>{source_reference_html(item["source"], source_references)}<br>'
                 f'<strong>{esc(item["change_kind"])}</strong> — {esc(item["change"])}</td>'
                 f'<td><strong>{esc(item["type"])} {esc(item["name"])}</strong><br>'
@@ -1710,7 +1709,6 @@ def render_verification_details(
     verify: dict[str, Any] | None,
     instrumentation: dict[str, Any],
     source_references: dict[str, list[dict[str, str]]],
-    labels: dict[str, str] | None = None,
 ) -> str:
     if verify is None:
         return (
@@ -1736,7 +1734,7 @@ def render_verification_details(
             )
             scenario_rows.append(
                 '<tr>'
-                f'<td><code>{esc((labels or {}).get(finding["id"], finding["id"]))}</code><br><code>{esc(scenario["id"])}</code></td>'
+                f'<td><code>{esc(finding["id"])}</code><br><code>{esc(scenario["id"])}</code></td>'
                 f'<td><strong>{esc(human_item_proof_status(scenario))}</strong><br>'
                 f'<span class="muted">{esc(human_proof_mode(scenario["proof_mode"]))} · '
                 f'{esc(human_visibility(scenario["visibility"]))}</span></td>'
@@ -2945,9 +2943,8 @@ async function saveOrganizationValues() {{
   if (hasSelectedAoConfiguration()) {{
     const project = document.getElementById("ao-project-value")?.value.trim();
     const stream = document.getElementById("ao-agent_stream-value")?.value.trim();
-    if (project && stream) selection.ao_target = {{project_name: project, agent_stream_name: stream, create_if_missing: DATA.selection.ao_target?.create_if_missing !== false}};
-    else if (!aoInputsEdited && !project && !stream && DATA.selection.ao_target &&
-      (DATA.selection.ao_target.project_id || DATA.selection.ao_target.agent_stream_id)) selection.ao_target = DATA.selection.ao_target;
+    if (!aoInputsEdited && DATA.selection.ao_target) selection.ao_target = DATA.selection.ao_target;
+    else if (project && stream) selection.ao_target = {{project_name: project, agent_stream_name: stream, create_if_missing: DATA.selection.ao_target?.create_if_missing !== false}};
   }}
   organizationSaveInProgress = true;
   button.disabled = true;

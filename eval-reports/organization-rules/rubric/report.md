@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | organization-rules |
-| Run ID | 20261206T054247577348Z |
+| Run ID | 20261206T060433980037Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | 1 | 100% (7/7), avg score 100 | 871.8K | 4.7m | - | - | - |
+| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | 1 | 100% (7/7), avg score 100 | 990.1K | 4.7m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 859075 | 788352 | 0 | 12764 | 1812 | unknown | 871839 |
+| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 977994 | 901376 | 0 | 12122 | 2058 | unknown | 990116 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 336576 | 290688 | 0 | 3454 | 516 | unknown | 340030 |
+| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 354843 | 306176 | 0 | 3483 | 642 | unknown | 358326 |
 
 ## Rubric Failures
 

@@ -230,6 +230,42 @@ result = {packet, bootstrapStatus, status: nodes['organization-save-status'].tex
         self.assertIn("changed", result["bootstrapStatus"].lower())
         self.assertIn("changed", result["status"].lower())
 
+    def test_saving_organization_values_preserves_untouched_ao_selectors(self) -> None:
+        raw = sample_splunk_agent_observability_report()
+        raw["organization_rules"] = sample_organization_report()["organization_rules"]
+        report = MODULE.normalize_audit_report(raw)
+        targets = [
+            {"project_name": "checkout", "agent_stream_id": "as-1", "create_if_missing": False},
+            {"project_id": "p-1", "agent_stream_name": "requests", "create_if_missing": False},
+            {"project_id": "p-1", "agent_stream_id": "as-1", "create_if_missing": False},
+            {"project_name": "checkout", "agent_stream_name": "requests", "create_if_missing": False},
+            {"create_if_missing": False},
+        ]
+        for target in targets:
+            with self.subTest(target=target):
+                selection = MODULE.normalize_selection({
+                    **MODULE.empty_selection(report), "schema_version": 4,
+                    "requested_ids": ["AO-001", "ORG-api"], "approved_ids": ["AO-001", "ORG-api"],
+                    "ao_target": target,
+                }, report)
+                result = run_async_selection_javascript(report, selection, '''
+for (const resource of ['project', 'agent_stream']) {
+  nodes[`ao-${resource}-value`].value = DATA.selection.ao_target[resource + '_name'] || '';
+}
+let packet;
+const fetch = async (_url, options) => {
+  packet = JSON.parse(options.body);
+  return {ok: true, json: async () => ({selection_sha256: 'next'})};
+};
+await saveOrganizationValues();
+result = {packet, status: nodes['organization-save-status'].textContent};
+''', values={"api.application-id": "configured-app"})
+                saved = MODULE.normalize_selection(result["packet"]["selection"], report)
+                self.assertEqual(saved["ao_target"], selection["ao_target"])
+                self.assertEqual(saved["approved_ids"], selection["approved_ids"])
+                self.assertEqual(saved["organization_values"], {"api.application-id": "configured-app"})
+                self.assertEqual(result["status"], "Values saved")
+
     def test_saving_cleared_ao_names_does_not_restore_the_previous_destination(self) -> None:
         raw = sample_splunk_agent_observability_report()
         raw["organization_rules"] = sample_organization_report()["organization_rules"]

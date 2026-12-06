@@ -75,6 +75,7 @@ vm.runInNewContext(data.source+';renderCards();renderCards();',c);if(linkPasses!
         html = result.stdout
         self.assertEqual(html.count('data-id="ORG-shared-entry"'), 1)
         self.assertLess(html.index('Organization gaps'), html.index('OpenTelemetry gaps'))
+        self.assertIn('grouped by source; each group is ordered by priority', rendered)
         self.assertLess(html.index('data-id="ORG-shared-entry"'), html.index('OpenTelemetry gaps'))
         self.assertGreater(html.index('data-id="OTEL-001"'), html.index('OpenTelemetry gaps'))
         self.assertIn('Covered: 1', html)
@@ -314,8 +315,6 @@ process.stdout.write(JSON.stringify({cards,stableId,selected:first.ids(),reopene
             self.assertIn('<code>org-2</code>', rendered)
             self.assertNotIn('<code>org-1</code>', rendered)
             self.assertIn('id="selected-ORG-second-route"', rendered)
-        details = MODULE.render_verification_details(verify, implementation, {}, labels)
-        self.assertIn('<code>org-2</code>', details)
         self.assertIn('<code>org-1</code>', MODULE.render_unselected_findings(report, selection))
         self.assertEqual(report, original)
         with tempfile.TemporaryDirectory() as directory:
