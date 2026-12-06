@@ -1,0 +1,21 @@
+# Use as the project's CI configuration from an organization-owned repository
+# and immutable commit. The runner owns the executable and policy directory.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+stages: [verify]
+
+organization-rules:
+  stage: verify
+  tags: [organization-rules-verifier]
+  allow_failure: false
+  interruptible: false
+  timeout: 20 minutes
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - bash "${OBSTUDIO_CI_ROOT:-/opt/organization-rules}/gitlab-project.sh"
+  artifacts:
+    when: always
+    paths: [organization-rules-artifacts/]
