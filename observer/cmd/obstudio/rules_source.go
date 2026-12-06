@@ -206,10 +206,7 @@ func resolveCommandRules(ctx context.Context, project, explicit string) (string,
 		if err != nil {
 			return "", err
 		}
-		source := readRulesSource(explicit)
-		if source == nil {
-			source = &organizationrules.RulesSource{Mode: "local", Path: explicit, FetchedAt: time.Now().UTC()}
-		}
+		source := &organizationrules.RulesSource{Mode: "local", Path: explicit, FetchedAt: time.Now().UTC()}
 		doc, err := organizationrules.NewWorkspace(project).Snapshot(raw, source)
 		return doc.Path, err
 	}

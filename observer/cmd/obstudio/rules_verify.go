@@ -186,14 +186,7 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 				if err := organizationrules.WriteReportHTML(output, value, labels); err != nil {
 					return err
 				}
-				if len(value.Guidance) > 0 {
-					guidance := organizationrules.GuidanceReport{Status: organizationrules.SummarizeGuidance(value.Guidance), Bindings: value.Bindings, Guidance: value.Guidance}
-					if err := organizationrules.MergeSection(output, "organization_guidance", guidance); err != nil {
-						return err
-					}
-					return organizationrules.WriteGuidanceReportHTML(output, guidance, labels)
-				}
-				return nil
+				return writeOrganizationGuidance(output, value, labels)
 			}
 			if err := persist(report); err != nil {
 				return err

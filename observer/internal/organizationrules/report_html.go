@@ -89,6 +89,17 @@ func WriteGuidanceReportHTML(jsonPath string, report GuidanceReport, suppliedLab
 	}
 	const start = "<!-- obstudio-organization-guidance:start -->"
 	const end = "<!-- obstudio-organization-guidance:end -->"
+	if len(report.Guidance) == 0 {
+		text := string(data)
+		if a := strings.Index(text, start); a >= 0 {
+			b := strings.Index(text[a:], end)
+			if b < 0 {
+				return errors.New("incomplete guidance HTML section")
+			}
+			return writeHTMLAtomically(path, text[:a]+text[a+b+len(end):])
+		}
+		return nil
+	}
 	items := append([]GuidanceAssessment{}, report.Guidance...)
 	for index := range items {
 		status := items[index].Status

@@ -141,6 +141,54 @@ func TestOrganizationInstrumentationPreservesChangesAndClosesGaps(t *testing.T) 
 	}
 }
 
+func TestOrganizationInstrumentationRemovesEarlierWrittenRequirements(t *testing.T) {
+	project := ciCandidate(t)
+	raw, err := os.ReadFile(commandRulesFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := organizationrules.Validate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := organizationrules.CodeIdentity(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(project, organizationrules.InstrumentationPath)
+	old := organizationrules.GuidanceReport{Status: "concern", Bindings: organizationrules.Bindings{Rules: "earlier-rules"}, Guidance: []organizationrules.GuidanceAssessment{{ID: "REMOVED", Text: "Earlier written requirement", Status: "concern"}}}
+	if err := organizationrules.MergeSection(path, "organization_guidance", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := organizationrules.MergeSection(path, "user_notes", "keep"); err != nil {
+		t.Fatal(err)
+	}
+	if err := organizationrules.WriteGuidanceReportHTML(path, old); err != nil {
+		t.Fatal(err)
+	}
+	bindings := organizationrules.Bindings{Code: code, Rules: file.Hash}
+	report := organizationrules.Verification{Status: "PASS", Bindings: bindings}
+	for _, rule := range file.Rules {
+		report.Checks = append(report.Checks, organizationrules.RequiredCheck{ID: rule.ID, Rule: rule, Attempts: []organizationrules.Attempt{{Status: "PASS", Bindings: bindings}}})
+	}
+	if err := writeOrganizationInstrumentation(path, bindings, nil, report); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := organizationrules.CreateEvidence(context.Background(), project, file); err != nil {
+		t.Fatal("removed written requirement still blocks current evidence", err)
+	}
+	for _, name := range []string{path, strings.TrimSuffix(path, ".json") + ".html"} {
+		data, err := os.ReadFile(name)
+		if err != nil || bytes.Contains(data, []byte("REMOVED")) || bytes.Contains(data, []byte("Earlier written requirement")) {
+			t.Fatal("report retained a removed requirement", name, err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(data, []byte(`"user_notes": "keep"`)) {
+		t.Fatal("unrelated notes changed", err)
+	}
+}
+
 func TestOrganizationInstrumentationKeepsTypedGroupStatusSeparateFromGuidance(t *testing.T) {
 	for _, test := range []struct {
 		name         string

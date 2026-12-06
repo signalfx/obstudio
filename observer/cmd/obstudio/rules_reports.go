@@ -63,14 +63,16 @@ func writeOrganizationInstrumentation(path string, bindings organizationrules.Bi
 	if err := organizationrules.MergeSection(path, "organization_rules", section); err != nil {
 		return err
 	}
-	if len(report.Guidance) > 0 {
-		guidance := organizationrules.GuidanceReport{Status: organizationrules.SummarizeGuidance(report.Guidance), Bindings: bindings, Guidance: report.Guidance}
-		if err := organizationrules.MergeSection(path, "organization_guidance", guidance); err != nil {
-			return err
-		}
-		if err := organizationrules.WriteGuidanceReportHTML(path, guidance, labels...); err != nil {
-			return err
-		}
+	if err := writeOrganizationGuidance(path, report, labels...); err != nil {
+		return err
 	}
 	return organizationrules.WriteReportHTML(path, section, labels...)
+}
+
+func writeOrganizationGuidance(path string, report organizationrules.Verification, labels ...map[string]string) error {
+	guidance := organizationrules.GuidanceReport{Status: organizationrules.SummarizeGuidance(report.Guidance), Bindings: report.Bindings, Guidance: report.Guidance}
+	if err := organizationrules.MergeSection(path, "organization_guidance", guidance); err != nil {
+		return err
+	}
+	return organizationrules.WriteGuidanceReportHTML(path, guidance, labels...)
 }
