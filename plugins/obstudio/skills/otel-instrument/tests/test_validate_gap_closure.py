@@ -160,6 +160,44 @@ INSTRUMENT_INCIDENT = INSTRUMENT_NO_GENAI.replace(
 
 
 class ValidateGapClosureTest(unittest.TestCase):
+    def test_organization_labels_keep_selection_and_unproven_status_bound(self) -> None:
+        raw = SHARED.sample_report()
+        template = raw["findings"][0]
+        rows = []
+        for suffix in ("first", "second"):
+            row = copy.deepcopy(template)
+            row.update(id=f"ORG-{suffix}", finding_group="organization-rules", organization_rule_id=f"R-{suffix}", dependencies=[])
+            rows.append(row)
+        raw["organization_rules"] = {"rulesHash": "rules-a", "codeHash": "code-a", "auditFindings": rows}
+        audit = REPORT_MODULE.normalize_audit_report(raw)
+        selected_id = "ORG-second"
+        selected = next(row for row in audit["findings"] if row["id"] == selected_id)
+        selection = self.canonical_selection_for_ids(audit, [selected_id])
+        implementation = SHARED.sample_instrumentation(audit, REPORT_MODULE.audit_digest(audit), selection)
+        implementation = json.loads(json.dumps(implementation).replace("OTEL-001", selected_id))
+        implementation = REPORT_MODULE.normalize_instrumentation(implementation, audit, selection)
+        for label, status, succeeds in [("org-2", "Not proven", True), (selected_id, "Not proven", True), ("org-1", "Not proven", False), ("org-2", "Working", False)]:
+            with self.subTest(label=label, status=status):
+                markdown = f"""# OTel Instrumentation Report: sample
+
+**Result:** Partial
+
+## Audit Gap Closure
+{CANONICAL_CLOSURE_HEADER}
+| {label} — {selected['title']} | Wrapped the handler. | go test ./... | {status} | main.go:42 |
+
+## Validation Gates
+| Gate | Result |
+|---|---|
+| Runtime evidence | Not proven |
+"""
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    for name, text in {"audit.md": AUDIT_NO_GENAI, "instrumentation.md": markdown, "audit.json": json.dumps(audit), "selection.json": json.dumps(selection), "instrumentation.json": json.dumps(implementation)}.items():
+                        (root / name).write_text(text, encoding="utf-8")
+                    result = subprocess.run([sys.executable, str(VALIDATOR), str(root / "audit.md"), str(root / "instrumentation.md"), "--audit-json", str(root / "audit.json"), "--selection-json", str(root / "selection.json"), "--instrumentation-json", str(root / "instrumentation.json")], capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+
     def canonical_audit(
         self,
         *,

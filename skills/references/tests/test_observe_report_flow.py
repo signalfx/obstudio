@@ -8,11 +8,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import http.server
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from observe_report_fixtures import (
     MODULE,
@@ -22,10 +25,165 @@ from observe_report_fixtures import (
     sample_instrumentation,
     sample_report,
     sample_verify,
+    sample_organization_report,
 )
 
 
 class ObserveReportTest(unittest.TestCase):
+    def test_required_input_metadata_matches_native_bounds(self) -> None:
+        for label, description, count, valid in [
+            ("é" * 100, "é" * 500, 1, True),
+            ("é" * 101, "Description", 1, False),
+            ("Label", "é" * 501, 1, False),
+            ("Label\x85", "Description", 1, False),
+            ("Label\u200b", "Description", 1, True),
+            ("Label", "Description", 30, True),
+            ("Label", "Description", 64, True),
+        ]:
+            with self.subTest(label=label, count=count):
+                raw = sample_organization_report()
+                raw["organization_rules"]["auditFindings"][0]["required_inputs"] = [
+                    {"key": f"input-{index}", "label": label, "description": description}
+                    for index in range(count)
+                ]
+                if valid:
+                    MODULE.normalize_audit_report(raw)
+                else:
+                    with self.assertRaises(MODULE.ReportError):
+                        MODULE.normalize_audit_report(raw)
+
+    def test_report_saves_bound_values_for_a_later_command_run_and_clears_them(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "reports"
+            root.mkdir()
+            data = sample_organization_report()
+            (root / "otel-audit.json").write_text(json.dumps(data))
+            audit = MODULE.normalize_audit_report(data)
+            selection = MODULE.normalize_selection({**MODULE.empty_selection(audit), "schema_version": 4, "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"], "organization_values": {"api.application-id": "configured-app"}, "approved_by": "Developer"}, audit)
+            handler = MODULE.report_server_handler(root, "test-token", None)
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                origin = f"http://127.0.0.1:{server.server_port}"
+
+                def save(value, digest, expected=200, request_origin=origin, path="test-token/selection"):
+                    request = Request(origin + "/" + path, data=json.dumps({"selection": value, "previous_selection_sha256": digest}).encode(), headers={"Content-Type": "application/json", "Origin": request_origin})
+                    try:
+                        with urlopen(request, timeout=2) as response:
+                            self.assertEqual(response.status, expected)
+                            return json.loads(response.read())
+                    except HTTPError as error:
+                        self.assertEqual(error.code, expected)
+                        error.close()
+                        return None
+
+                try:
+                    saved = save(selection, MODULE.selection_digest(MODULE.empty_selection(audit)))
+                    on_disk = MODULE.load_selection(root / "otel-selection.json", audit)
+                    self.assertEqual(on_disk, selection)
+                    self.assertTrue(MODULE.required_input_status(MODULE.required_input_groups(audit), on_disk)["ready"])
+                    self.assertEqual(on_disk["approved_by"], "Developer")
+                    with urlopen(origin + "/test-token/selection", timeout=2) as response:
+                        reloaded = json.loads(response.read())
+                    self.assertEqual(reloaded["selection"], on_disk)
+                    self.assertEqual(reloaded["selection_sha256"], saved["selection_sha256"])
+                    cleared = {**selection, "organization_values": {}}
+                    save(cleared, saved["selection_sha256"])
+                    on_disk = MODULE.load_selection(root / "otel-selection.json", audit)
+                    self.assertFalse(MODULE.required_input_status(MODULE.required_input_groups(audit), on_disk)["ready"])
+                    self.assertEqual(on_disk["approved_ids"], selection["approved_ids"])
+                    before = (root / "otel-selection.json").read_bytes()
+                    save(selection, saved["selection_sha256"], expected=409)
+                    save(selection, MODULE.selection_digest(on_disk), expected=403, request_origin="https://other.example")
+                    save(selection, MODULE.selection_digest(on_disk), expected=404, path="wrong-token/selection")
+                    save({**selection, "audit_id": "different-audit"}, MODULE.selection_digest(on_disk), expected=400)
+                    self.assertEqual((root / "otel-selection.json").read_bytes(), before)
+                    stale = json.dumps({**selection, "audit_id": "earlier-audit"}).encode()
+                    (root / "otel-selection.json").write_bytes(stale)
+                    save(selection, MODULE.selection_digest(on_disk))
+                    archived = list((root / "history").glob("selection-*/otel-selection.json"))
+                    self.assertEqual(len(archived), 1)
+                    self.assertEqual(archived[0].read_bytes(), stale)
+                    self.assertEqual(MODULE.load_selection(root / "otel-selection.json", audit), selection)
+                    original = MODULE.normalize_selection
+                    moved = Path(directory) / "original-reports"
+                    swapped = False
+
+                    def swap_after_validation(*args, **kwargs):
+                        nonlocal swapped
+                        result = original(*args, **kwargs)
+                        if not swapped:
+                            swapped = True
+                            root.rename(moved)
+                            root.mkdir()
+                        return result
+
+                    with mock.patch.object(MODULE, "normalize_selection", side_effect=swap_after_validation):
+                        save(selection, MODULE.selection_digest(selection), expected=400)
+                    self.assertFalse((root / "otel-selection.json").exists())
+                    self.assertEqual(json.loads((moved / "otel-selection.json").read_text()), selection)
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=2)
+
+    def test_organization_values_gate_and_binding(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        raw = {**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}
+        selection = MODULE.normalize_selection(raw, report)
+        status = MODULE.required_input_status(MODULE.required_input_groups(report), selection)
+        self.assertFalse(status["ready"])
+        self.assertEqual([field["label"] for field in status["missing_inputs"]], ["Application identifier"])
+        self.assertNotIn("organization_values", selection)
+        supplied = MODULE.normalize_selection({**raw, "schema_version": 4, "organization_values": {"api.application-id": " approved-app "}}, report)
+        self.assertTrue(MODULE.required_input_status(MODULE.required_input_groups(report), supplied)["ready"])
+        self.assertEqual(supplied["organization_values"], {"api.application-id": "approved-app"})
+        changed = MODULE.normalize_selection({**supplied, "organization_values": {"api.application-id": "other-app"}}, report)
+        self.assertNotEqual(MODULE.selection_digest(supplied), MODULE.selection_digest(changed))
+        unselected = MODULE.normalize_selection({**raw, "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]}, report)
+        self.assertTrue(MODULE.required_input_status(MODULE.required_input_groups(report), unselected)["ready"])
+        for values in ({"unknown": "value"}, {"api.application-id": " "}, {"api.application-id": "bad\nvalue"}):
+            with self.subTest(values=values), self.assertRaises(MODULE.ReportError):
+                MODULE.normalize_selection({**raw, "schema_version": 4, "organization_values": values}, report)
+
+    def test_cli_organization_inputs_are_ready_only_after_values_are_supplied(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "audit.json", root / "selection.json"
+            audit.write_text(json.dumps(sample_organization_report()))
+            for extra, ready in (([], False), (["--org-value", "api.application-id=chosen=application"], True)):
+                result = subprocess.run([sys.executable, str(SCRIPT), "select", str(audit), "--ids", "ORG-api", "-o", str(output), *extra], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                check = subprocess.run([sys.executable, str(SCRIPT), "required-inputs", str(audit), "--selection-json", str(output)], capture_output=True, text=True)
+                self.assertEqual(check.returncode, 0, check.stderr)
+                self.assertEqual(json.loads(check.stdout)["ready"], ready)
+
+    def test_organization_coverage_counts_rules_instead_of_route_instances(self) -> None:
+        raw = sample_organization_report()
+        section = raw["organization_rules"]
+        section["coverage"] = [
+            {"ruleId": rule, "target": {"id": target}, "case": "success", "status": status, "reason": "Evidence"}
+            for rule, target, status in [("R1", "one", "covered"), ("R1", "two", "missing"), ("R2", "one", "covered"), ("R3", "one", "not_assessed"), ("R4", "one", "not_applicable")]
+        ]
+        coverage = MODULE.organization_rule_coverage(MODULE.normalize_audit_report(raw))
+        self.assertEqual((coverage["covered"], coverage["not_covered"], coverage["not_applicable"], coverage["percent"]), (1, 2, 1, 33))
+        self.assertEqual(len(coverage["rules"]), 4)
+        self.assertEqual(coverage["rules"][0]["status"], "missing")
+
+    def test_instrumentation_layout_preserves_long_narrative_and_coverage_controls(self) -> None:
+        audit = MODULE.normalize_audit_report(sample_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(audit), "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]}, audit)
+        raw = sample_instrumentation(audit, MODULE.audit_digest(audit), selection)
+        source = "application/" + "nested-component/" * 12 + "RequestTelemetry.java:93"
+        raw["findings"][0]["changes"] = [f"Update shared instrumentation at {source}"]
+        implementation = MODULE.normalize_instrumentation(raw, audit, selection)
+        proof = MODULE.normalize_verify(sample_verify(audit, MODULE.audit_digest(audit), MODULE.instrumentation_digest(implementation)), audit, selection, implementation)
+        rendered = MODULE.render_instrumentation_html(audit, selection, implementation, proof)
+        self.assertIn(source, rendered)
+        self.assertIn("Coverage details", rendered)
+        self.assertIn('id="selected-OTEL-001"', rendered)
+        self.assertIn(".selected-issues { display:grid; grid-template-columns:minmax(0,1fr);", rendered)
+        self.assertIn(".selected-issue-grid > *,.finding-proof > *,.coverage-detail-body > * { min-width:0; }", rendered)
+
     def test_cli_render_html_reads_review_selection_from_saved_audit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

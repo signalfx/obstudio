@@ -14,7 +14,8 @@ from typing import Any
 OVERLAY_SCHEMA_VERSION = 1
 DECISION_SELECTION_SCHEMA_VERSION = 2
 CURRENT_SELECTION_SCHEMA_VERSION = 3
-SUPPORTED_SELECTION_SCHEMA_VERSIONS = {1, 2, CURRENT_SELECTION_SCHEMA_VERSION}
+ORGANIZATION_SELECTION_SCHEMA_VERSION = 4
+SUPPORTED_SELECTION_SCHEMA_VERSIONS = {1, 2, CURRENT_SELECTION_SCHEMA_VERSION, ORGANIZATION_SELECTION_SCHEMA_VERSION}
 CURRENT_AUDIT_SCHEMA_VERSION = 2
 SUPPORTED_AUDIT_SCHEMA_VERSIONS = {1, CURRENT_AUDIT_SCHEMA_VERSION}
 STABLE_ID = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
@@ -653,6 +654,20 @@ def normalize_finding(
             report["organization_rule_ids"] = sorted(stable_id(value, f"{path}.organization_rule_ids") for value in ids)
         if "organization_targets" in row:
             report["organization_targets"] = sorted(set(string_list(row["organization_targets"], f"{path}.organization_targets")))
+        if "required_inputs" in row:
+            raw_inputs = object_list(row["required_inputs"], f"{path}.required_inputs")
+            inputs = []
+            seen_inputs = set()
+            for index, raw in enumerate(raw_inputs):
+                input_path = f"{path}.required_inputs[{index}]"
+                key = stable_id(raw.get("key"), f"{input_path}.key")
+                label = text(raw.get("label"), f"{input_path}.label")
+                description = text(raw.get("description"), f"{input_path}.description")
+                if key in seen_inputs or len(key) > 128 or len(label.encode("utf-8")) > 200 or len(description.encode("utf-8")) > 1000 or any(unicodedata.category(c) == "Cc" for c in label + description):
+                    fail(f"{input_path} needs a unique key and readable label and description")
+                seen_inputs.add(key)
+                inputs.append({"key": key, "label": label, "description": description})
+            report["required_inputs"] = sorted(inputs, key=lambda item: item["key"])
     if audit_schema_version == CURRENT_AUDIT_SCHEMA_VERSION:
         for index, value in enumerate(report["follow_up_actions"]):
             validate_audit_review_next_step(
@@ -1086,6 +1101,7 @@ def normalize_audit_report(data: dict[str, Any]) -> dict[str, Any]:
         report["findings"].extend(organization["auditFindings"])
         if organization_ids and report["meta"]["status"] == "Pass":
             report["meta"]["status"] = "Partial"
+    organization_input_definitions(report)
     return report
 
 
@@ -1484,7 +1500,7 @@ def ao_target_eligible_finding_ids(report: dict[str, Any]) -> list[str]:
 
 
 def required_input_groups(report: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
+    groups = [
         {**group, "finding_ids": [
             finding["id"] for finding in report["findings"]
             if finding.get("finding_group") == group["finding_group"]
@@ -1492,6 +1508,27 @@ def required_input_groups(report: dict[str, Any]) -> list[dict[str, Any]]:
         for group in REQUIRED_INPUT_GROUPS
         if any(finding.get("finding_group") == group["finding_group"] for finding in report["findings"])
     ]
+    for key, definition in organization_input_definitions(report).items():
+        groups.append({
+            "key": "organization_values",
+            "finding_ids": definition["finding_ids"],
+            "fields": [{"key": key, "label": definition["label"], "selectors": [key]}],
+        })
+    return groups
+
+
+def organization_input_definitions(report: dict[str, Any]) -> dict[str, Any]:
+    definitions: dict[str, Any] = {}
+    for finding in report["findings"]:
+        for field in finding.get("required_inputs", []):
+            key = field["key"]
+            previous = definitions.get(key)
+            if previous and any(previous[name] != field[name] for name in ("label", "description")):
+                fail(f"required organization input {key} has conflicting definitions; use separate keys for different application values")
+            if previous is None:
+                definitions[key] = {**field, "finding_ids": []}
+            definitions[key]["finding_ids"].append(finding["id"])
+    return definitions
 
 
 def required_input_status(
@@ -1627,6 +1664,19 @@ def normalize_selection(data: dict[str, Any], report: dict[str, Any], path: str 
         if not has_selected_agent_instrumentation(report, approved_ids):
             fail(f"{path}.ao_target requires a selected Agent Observability instrumentation finding")
         normalized["ao_target"] = normalize_ao_target(data["ao_target"], f"{path}.ao_target")
+    if "organization_values" in data:
+        if schema_version < ORGANIZATION_SELECTION_SCHEMA_VERSION:
+            fail(f"{path}.schema_version must be at least {ORGANIZATION_SELECTION_SCHEMA_VERSION} when organization_values is present")
+        values = as_object(data["organization_values"], f"{path}.organization_values")
+        definitions = organization_input_definitions(report)
+        normalized_values = {}
+        for key, value in values.items():
+            if key not in definitions:
+                fail(f"{path}.organization_values contains undefined input {key}")
+            if not isinstance(value, str) or not value.strip() or len(value) > 512 or any(unicodedata.category(c).startswith("C") for c in value):
+                fail(f"{path}.organization_values.{key} requires a nonblank value of at most 512 characters without control characters")
+            normalized_values[key] = value.strip()
+        normalized["organization_values"] = dict(sorted(normalized_values.items()))
     return normalized
 
 
@@ -2436,6 +2486,32 @@ def finding_labels(report: dict[str, Any]) -> dict[str, str]:
     return labels
 
 
+def organization_rule_coverage(report: dict[str, Any]) -> dict[str, Any]:
+    section = report.get("organization_rules") or {}
+    rules = {row["id"]: {**row, "checks": []} for row in section.get("ruleDefinitions", [])}
+    for row in section.get("coverage", []):
+        rules.setdefault(row["ruleId"], {"id": row["ruleId"], "description": "", "checks": []})["checks"].append(row)
+    for rule in rules.values():
+        statuses = {row["status"] for row in rule["checks"]}
+        if statuses == {"not_applicable"}:
+            rule["status"] = "not_applicable"
+        elif statuses and statuses <= {"covered", "not_applicable"}:
+            rule["status"] = "covered"
+        elif "missing" in statuses:
+            rule["status"] = "missing"
+        elif "partial" in statuses:
+            rule["status"] = "partial"
+        else:
+            rule["status"] = "not_assessed"
+    covered = sum(row["status"] == "covered" for row in rules.values())
+    not_applicable = sum(row["status"] == "not_applicable" for row in rules.values())
+    applicable = len(rules) - not_applicable
+    return {"covered": covered, "not_covered": applicable - covered, "not_applicable": not_applicable,
+            "scope_complete": section.get("discovery", {}).get("complete") is not False,
+            "applicable": applicable, "percent": round(100 * covered / applicable) if applicable else None,
+            "rules": sorted(rules.values(), key=lambda row: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", row["id"])])}
+
+
 
 def normalize_organization_section(data: Any, schema_version: int) -> dict[str, Any] | None:
     if data is None:
@@ -2464,6 +2540,17 @@ def normalize_organization_section(data: Any, schema_version: int) -> dict[str, 
         "default_selected_ids": defaults,
         "needs_refresh": bool(section.get("needs_refresh")) or ("auditFindings" not in section and bool(section.get("findings") or section.get("guidance"))),
     }
+    if "ruleDefinitions" in section:
+        definitions = []
+        seen_rules = set()
+        for index, raw in enumerate(object_list(section["ruleDefinitions"], "organization_rules.ruleDefinitions")):
+            path = f"organization_rules.ruleDefinitions[{index}]"
+            rule_id = stable_id(raw.get("id"), f"{path}.id")
+            if rule_id in seen_rules:
+                fail(f"{path}.id is duplicated")
+            seen_rules.add(rule_id)
+            definitions.append({"id": rule_id, "description": text(raw.get("description"), f"{path}.description"), "definition": as_object(raw.get("definition"), f"{path}.definition")})
+        result["ruleDefinitions"] = definitions
     if section.get("version") == 2:
         result["version"] = 2
         if "discovery" in section:
