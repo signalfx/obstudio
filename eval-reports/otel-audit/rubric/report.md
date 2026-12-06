@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-audit |
-| Run ID | 20261206T011018642181Z |
+| Run ID | 20261206T013339578740Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | 1 | 100% (7/7), avg score 100 | 649.1K | 2.8m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | 1 | 100% (7/7), avg score 100 | 942.1K | 3.0m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 642119 | 569472 | 0 | 7006 | 973 | unknown | 649125 |
+| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 934248 | 854144 | 0 | 7809 | 1357 | unknown | 942057 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 224563 | 184960 | 0 | 1957 | 164 | unknown | 226520 |
+| with_skill | go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 198939 | 154496 | 0 | 1993 | 204 | unknown | 200932 |
 
 ## Rubric Failures
 
