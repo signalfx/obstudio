@@ -229,10 +229,30 @@ func TestOrganizationVerificationRejectsBrokenPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result["scenarios"].([]map[string]any)[0]["expected_signals"] = map[string]any{"changed": "contract"}
-	encoded, _ := json.Marshal(result)
-	if _, err := linkOrganizationVerification(section, encoded); err == nil {
-		t.Fatal("silently accepted a modified contract")
+	for _, field := range []string{"trigger", "expected_signals", "proof_level", "acceptance_criteria"} {
+		t.Run(field, func(t *testing.T) {
+			scenario := result["scenarios"].([]map[string]any)[0]
+			original := scenario[field]
+			scenario[field] = map[string]any{"changed": "contract"}
+			encoded, _ := json.Marshal(result)
+			_, err := linkOrganizationVerification(section, encoded)
+			if err == nil || !strings.Contains(err.Error(), scenario["id"].(string)) ||
+				!strings.Contains(err.Error(), "generated field "+field) ||
+				!strings.Contains(err.Error(), "remove this scenario from verification.scenarios and rerun rules audit") {
+				t.Fatal("modified contract lacks actionable recovery", err)
+			}
+			var repaired map[string]any
+			if err := json.Unmarshal(encoded, &repaired); err != nil {
+				t.Fatal(err)
+			}
+			repaired["scenarios"] = repaired["scenarios"].([]any)[1:]
+			recovery, _ := json.Marshal(repaired)
+			regenerated, err := linkOrganizationVerification(section, recovery)
+			if err != nil || len(regenerated["scenarios"].([]map[string]any)) != len(result["scenarios"].([]map[string]any)) {
+				t.Fatal("documented recovery could not regenerate the plan", err)
+			}
+			scenario[field] = original
+		})
 	}
 	section.AuditFindings[0]["id"] = "missing-group"
 	if _, err := linkOrganizationVerification(section, nil); err == nil {

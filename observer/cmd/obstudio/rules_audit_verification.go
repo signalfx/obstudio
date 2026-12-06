@@ -164,7 +164,7 @@ func linkOrganizationVerification(section organizationAuditSection, raw json.Raw
 					for _, key := range []string{"trigger", "expected_signals", "proof_level", "acceptance_criteria"} {
 						text, _ := previous[key].(string)
 						if text != row[key] {
-							return nil, fmt.Errorf("organization verification scenario %s changed its rule contract; rerun the source audit with a new plan", id)
+							return nil, fmt.Errorf("organization verification scenario %s changed generated field %s; restore that field, or remove this scenario from verification.scenarios and rerun rules audit to regenerate it", id, key)
 						}
 					}
 					// Keep authored fixture details and environment references, while
