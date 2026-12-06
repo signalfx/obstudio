@@ -329,12 +329,16 @@ func TestWrittenReviewCannotFinishAfterRulesChange(t *testing.T) {
 }
 
 func TestStandaloneReviewUpdatesOnlyMatchingRuntimeSummary(t *testing.T) {
-	for _, changed := range []string{"", "code", "rules", "commit", "verifier"} {
+	for _, changed := range []string{"", "code", "rules", "commit", "verifier", "final_inputs_blocked"} {
 		t.Run(changed, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "otel-verify.json")
 			b := organizationrules.Bindings{Code: "code", Rules: "rules", Commit: "commit", Verifier: "verifier", Configuration: "runtime-config"}
 			v := organizationrules.Verification{Bindings: b, Checks: []organizationrules.RequiredCheck{{ID: "check", Attempts: []organizationrules.Attempt{{Status: "PASS", Bindings: b}}}}, Guidance: []organizationrules.GuidanceAssessment{{ID: "R1", Text: "Redact credentials", Status: "not_assessed", Bindings: b}}}
 			v.Finish(b)
+			if changed == "final_inputs_blocked" {
+				v.Status, v.ChecksStatus = "BLOCKED", "BLOCKED"
+				v.Reason, v.ChecksReason = "Final verification inputs were unreadable", "Final verification inputs were unreadable"
+			}
 			if err := organizationrules.MergeSection(path, "organization_rules", v); err != nil {
 				t.Fatal(err)
 			}
@@ -365,6 +369,9 @@ func TestStandaloneReviewUpdatesOnlyMatchingRuntimeSummary(t *testing.T) {
 				}
 			} else if actual.V.Status != "BLOCKED" {
 				t.Fatalf("stale source review updated runtime: %s", data)
+			}
+			if changed == "final_inputs_blocked" && (actual.V.ChecksStatus != "BLOCKED" || actual.V.ChecksReason != v.ChecksReason) {
+				t.Fatalf("source-only review cleared a runtime input block: %s", data)
 			}
 		})
 	}

@@ -125,7 +125,9 @@ func updateOrganizationReviewSummary(path string, review organizationrules.Guida
 			v.Guidance[i] = current
 		}
 	}
-	v.Finish(b)
+	if v.ChecksStatus != "BLOCKED" || v.ChecksReason == "" {
+		v.Finish(b)
+	}
 	if err = organizationrules.MergeSection(path, "organization_rules", v); err != nil {
 		return err
 	}
