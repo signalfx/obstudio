@@ -160,6 +160,7 @@ const context = {
     'OTEL-001': { selectable: true }, 'AO-001': { selectable: true }
   },
   findingNextStep: () => 'Select this finding',
+  findingLabel: id => id,
 };
 vm.runInNewContext(payload.source + '\nthis.card = renderFindingCard;', context);
 process.stdout.write(JSON.stringify({
@@ -1072,6 +1073,7 @@ process.stdout.write(JSON.stringify({
 const requested = new Set();
 const selected = new Set(["OTEL-001"]);
 const modeGuidance = {{default: {{selection: "Select"}}}};
+const findingLabel = id => id;
 {functions}
 const classes = new Set();
 const label = {{textContent: ""}};

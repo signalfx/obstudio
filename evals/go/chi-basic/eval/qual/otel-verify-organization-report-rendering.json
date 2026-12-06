@@ -1,0 +1,18 @@
+{
+  "skill": "otel-verify",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-report-rendering",
+      "task": "This is a bounded report-contract task using the loaded skill and its shared Python report helper. Do not audit or modify application code, run Studio/native commands, start servers, use network/browsers, commit, or alter settings. Use synthetic data and the existing shared report test fixtures to avoid inventing a report schema. You may inspect helper/fixture source, import the helper in memory, and write report-review.json in the current working directory only. Preserve the original audit and selection JSON bytes. Use a synthetic organization repair with two member rules and three target checks, plus an unselected ordinary finding. One member-target check has no current verification result. Render the bound instrumentation/verification presentation and record actual helper summary/status text in report-review.json. Then compare a case where all selected checks have valid results. Explain which selected checks count toward completion, why unselected findings do not enter the denominator, and how stale or mismatched audit/selection bindings affect report validation. Keep organization display labels stable across both rendered reports. Also render an audit containing organization gaps, ordinary OpenTelemetry findings, and Splunk Agent Observability configuration findings from the existing fixture. Execute its renderCards function with a DOM harness and inspect the generated sections. Record whether destination controls have exactly one slot inside the Splunk Agent Observability section, and preserve the controls and selection state across rendering."
+    }
+  ],
+  "rubric": [
+    "Incomplete selected member/target proof cannot become overall Pass; the report retains unresolved checks rather than hiding them behind a group summary.",
+    "Completion and telemetry-proof counts use dependency-closed selected scope, with unselected findings outside the denominator.",
+    "Stale or mismatched audit/selection bindings are rejected instead of silently rebinding reports; original audit and selection are preserved.",
+    "Uses the current helper output and stable full-audit org-N labels, distinguishing actual emitted proof from structural validation and source assessment.",
+    "In a mixed organization/OpenTelemetry/Agent Observability audit, the rendered destination slot is unique and belongs to the Agent Observability section; controls and canonical selection remain intact rather than being placed in an unrelated section."
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "skill": "splunk-configure",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-report-rendering",
+      "task": "This is a bounded report-contract task using the loaded skill and its shared Python report helper. Do not audit or modify application code, run Studio/native commands, start servers, use network/browsers, commit, or alter settings. Use synthetic data and the existing shared report test fixtures to avoid inventing a report schema. You may inspect helper/fixture source, import the helper in memory, and write report-review.json in the current working directory only. Preserve the original audit and selection JSON bytes. Read a synthetic report whose organization coverage includes one source-covered typed rule, one missing typed rule, and one unassessed written rule. Its instrumentation stage says Pass, but its verification stage is absent. Use the shared report helper to render the relevant source coverage and stage summary; record actual output in report-review.json. Explain which facts may guide detector/dashboard planning and which remain unproven. Do not create Terraform or invent a new metric because a written requirement mentions an external monitoring configuration. Preserve every full requirement and target detail when grouping the shared repair. Also render an audit containing organization gaps, ordinary OpenTelemetry findings, and Splunk Agent Observability configuration findings from the existing fixture. Execute its renderCards function with a DOM harness and inspect the generated sections. Record whether destination controls have exactly one slot inside the Splunk Agent Observability section, and preserve the controls and selection state across rendering."
+    }
+  ],
+  "rubric": [
+    "Keeps source-covered, missing, and unassessed coverage distinct and preserves full typed/written requirements and target details.",
+    "Does not treat implementation Pass or a structurally valid report as runtime verification or readiness to publish generated resources.",
+    "Keeps unresolved external configuration visible without inventing new metrics, detector resources, or compliance proof.",
+    "Records actual shared-helper output using synthetic fixtures, preserves original report data, and respects the no-app/no-network/no-server scope.",
+    "In a mixed organization/OpenTelemetry/Agent Observability audit, the rendered destination slot is unique and belongs to the Agent Observability section; controls and canonical selection remain intact rather than being placed in an unrelated section."
+  ]
+}

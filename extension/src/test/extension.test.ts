@@ -2541,7 +2541,7 @@ test('each synchronized Copilot skill retains executable report helpers without 
 			const flow = execFileSync(python, [
 				'-I', launcher, 'validate-flow', audit, '--selection-json', selection,
 			], { cwd: root, encoding: 'utf8' });
-			assert.match(flow, /PASS: audit -> selection/);
+			assert.match(flow, /PASS: report structure and bindings valid: audit -> selection/);
 			assert.deepEqual(JSON.parse(fs.readFileSync(selection, 'utf8')).approved_ids, ['OTEL-001']);
 			if (name === 'otel-instrument') {
 				const instrumentation = path.join(reportRoot, 'otel-instrumentation.json');
@@ -2562,7 +2562,7 @@ test('each synchronized Copilot skill retains executable report helpers without 
 				const flags = ['--selection-json', selection, '--instrumentation-json', instrumentation, '--verify-json', verification];
 				assert.match(execFileSync(python, ['-I', launcher, 'validate-flow', audit, ...flags], {
 					cwd: root, encoding: 'utf8',
-				}), /PASS: audit -> selection -> instrumentation -> verify/);
+				}), /PASS: report structure and bindings valid: audit -> selection -> instrumentation -> verify/);
 				const html = path.join(reportRoot, 'otel-instrumentation.html');
 				const rendered = JSON.parse(execFileSync(python, [
 					'-I', launcher, 'render-instrumentation-html', audit, '-o', html, ...flags,

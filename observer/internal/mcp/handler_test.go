@@ -337,22 +337,25 @@ func TestDispatchToolsList(t *testing.T) {
 		t.Fatalf("tools is not []toolDef: %T", toolsRaw)
 	}
 
-	if len(toolsList) != 11 {
-		t.Fatalf("expected 11 tools, got %d", len(toolsList))
+	if len(toolsList) != 14 {
+		t.Fatalf("expected 14 tools, got %d", len(toolsList))
 	}
 
 	expectedToolNames := map[string]bool{
-		"observer_metrics_overview":     false,
-		"observer_metric_detail":        false,
-		"observer_traces_overview":      false,
-		"observer_trace_detail":         false,
-		"observer_token_usage_overview": false,
-		"observer_logs_overview":        false,
-		"observer_validation_status":    false,
-		"observer_validation_analyze":   false,
-		"observer_validation_refresh":   false,
-		"observer_clear":                false,
-		"observer_status":               false,
+		"observer_organization_rules":          false,
+		"observer_organization_rules_convert":  false,
+		"observer_organization_rules_validate": false,
+		"observer_metrics_overview":            false,
+		"observer_metric_detail":               false,
+		"observer_traces_overview":             false,
+		"observer_trace_detail":                false,
+		"observer_token_usage_overview":        false,
+		"observer_logs_overview":               false,
+		"observer_validation_status":           false,
+		"observer_validation_analyze":          false,
+		"observer_validation_refresh":          false,
+		"observer_clear":                       false,
+		"observer_status":                      false,
 	}
 
 	for _, tool := range toolsList {

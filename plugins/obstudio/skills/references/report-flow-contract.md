@@ -74,6 +74,13 @@ Apply these precedence and identity rules throughout the chain:
 - Instrumentation and verification Markdown reports are generated, readable
   technical outputs. They never override JSON. If JSON and Markdown disagree,
   fail or regenerate the Markdown; never merge the conflicting state.
+- Use the same organization finding labels in audit, instrumentation, and
+  verification prose and tables. Obtain the ID-to-label map with
+  `python3 <shared-reference-dir>/scripts/observe_report.py finding-labels .observe/otel-audit.json`.
+  Labels such as `org-1` and `org-2` follow the complete audit's display order.
+  Keep those labels when reporting a selected subset; selecting only `org-2`
+  keeps that label. Include the rule ID and target when useful. Preserve the
+  original IDs in JSON, dependency edges, selections, and command arguments.
 - Only executable `default`/`fix all` finding IDs in the dependency-closed
   `approved_ids` of `.observe/otel-selection.json` may flow into instrumentation
   and verification. `manual decision` and `external follow-up` findings remain
@@ -103,6 +110,17 @@ Each document has one job. Do not mix these responsibilities.
 | `.observe/splunk-configure-verify.md` | `$splunk-configure` | Detector output validation: Terraform syntax, SignalFlow shape, coverage, safety checks | Live apply results unless explicitly requested |
 
 ## Human HTML Usage Flow
+
+When organization rules are present, the audit has separate Organization gaps
+and OpenTelemetry gaps sections. Order findings by priority within each section.
+An organization finding describes a shared missing or incorrect code change;
+its rule IDs and affected targets stay in its details. Per-route checks belong
+in source-coverage or verification details, rather than separate copies of the
+same repair. Source-covered and unassessed rules remain coverage state. Missing
+runtime evidence is a verification limitation, never proof of an instrumentation
+gap. Bind each repair group to all its member checks and keep the same group ID
+across reports. Grouped runtime status passes only when every required member
+check passes on current inputs.
 
 Use the two HTML reports for different moments in the workflow:
 
@@ -286,8 +304,21 @@ decision view. Start with exactly one human verification-state heading and one
 proof-and-delivery sentence, then enumerate every dependency-closed selected
 finding exactly once in canonical audit order. For a `Partial` result with no
 `not_working` finding, use **Verification incomplete — no observed failures**.
-State the proven telemetry count as **X of Y telemetry changes are proven** and
-state separately whether local OTLP delivery and Splunk Observability Cloud
+An absent verification record means **Verification result missing**; use
+**Verification not run** only when a supplied record explicitly says `Not run`.
+Describe implementation `Pass` without verification as **Instrumentation changes
+recorded**, rather than an overall success. Count verified requirements against
+the complete selected scope, separately from the number of telemetry changes.
+Keep deselected findings outside that denominator. Written organization findings
+use the existing `ORG-G-` IDs and separate source-review results; keep them out of
+telemetry-verification counts. Preserve their stable IDs and canonical bindings.
+`validate-flow` checks report structure and bindings. Its successful exit validates
+the supplied reports; it does not prove workflow completion. State stage results
+and whether both stages passed when reporting that command's outcome.
+Use **X telemetry changes await verification** while verification is missing or
+explicitly not run. When verification has run, state the proven telemetry count
+as **X of Y telemetry changes are proven**. State separately whether local OTLP
+delivery and Splunk Observability Cloud
 were checked. Do not label the instrumentation stage as failed merely because
 scenario coverage is incomplete, and do not infer merge readiness when the
 artifacts contain no merge policy. Render zero product-visible items as **not

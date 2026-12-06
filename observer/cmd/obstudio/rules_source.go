@@ -71,10 +71,18 @@ func newRulesSourceCmd() *cobra.Command {
 
 func newRulesResolveCmd() *cobra.Command {
 	var project, studioURL string
+	var setup, noBrowser bool
+	var setupTimeout time.Duration
 	var input organizationrules.LoadRequest
 	cmd := &cobra.Command{Use: "resolve", Short: "Load rules once and return a fixed execution copy for this run", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if noBrowser && !setup {
+			return errors.New("--no-browser requires --setup")
+		}
+		if setup && (rulesSetupInCI() || setupTimeout <= 0) {
+			return errors.New("--setup needs an interactive run and a positive --setup-timeout; configure CI rules before running checks")
+		}
 		var doc organizationrules.Document
 		var err error
 		if studioURL != "" {
@@ -84,6 +92,11 @@ func newRulesResolveCmd() *cobra.Command {
 			err = requestRulesStudio(ctx, studioURL, "resolve", input, &doc)
 		} else {
 			doc, err = organizationrules.NewWorkspace(project).Load(ctx, input, "")
+		}
+		if setup && err != nil && doc.Setup != nil && doc.Setup.Status != "studio_mismatch" {
+			doc, err = resolveRulesWithSetup(ctx, project, studioURL, input, doc, rulesSetupOptions{
+				timeout: setupTimeout, noBrowser: noBrowser, output: cmd.ErrOrStderr(),
+			}, defaultRulesSetupServices())
 		}
 		if err != nil {
 			if doc.Setup != nil {
@@ -100,6 +113,9 @@ func newRulesResolveCmd() *cobra.Command {
 	cmd.Flags().StringVar(&studioURL, "studio-url", "", "Use the running Studio's settings instead of a local folder")
 	cmd.Flags().BoolVar(&input.Required, "required", false, "Require organization rules before continuing")
 	cmd.Flags().StringVar(&input.ExpectedStudioID, "expected-studio", "", "Studio ID returned before setup; reject a different Studio")
+	cmd.Flags().BoolVar(&setup, "setup", false, "Start or reuse Studio for missing rules setup, then resume after configuration")
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "With --setup, print the setup link instead of opening a browser")
+	cmd.Flags().DurationVar(&setupTimeout, "setup-timeout", 15*time.Minute, "Maximum time to wait for rules setup")
 	return cmd
 }
 
@@ -193,4 +209,37 @@ func requestRulesStudio(ctx context.Context, base, action string, input, result 
 		return fmt.Errorf("Studio rules request failed (HTTP %d)", resp.StatusCode)
 	}
 	return nil
+}
+
+// An explicit --rules is already a selected execution input. Only a standalone
+// command without that input resolves the workspace's configured source.
+func resolveCommandRules(ctx context.Context, project, explicit string) (string, error) {
+	if explicit != "" {
+		if readRulesSource(explicit) != nil {
+			return explicit, nil
+		}
+		raw, err := readCommandFile(explicit, organizationrules.MaxBytes)
+		if err != nil {
+			return "", err
+		}
+		source := &organizationrules.RulesSource{Mode: "local", Path: explicit, FetchedAt: time.Now().UTC()}
+		doc, err := organizationrules.NewWorkspace(project).Snapshot(raw, source)
+		return doc.Path, err
+	}
+	doc, err := organizationrules.NewWorkspace(project).Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !doc.Exists {
+		return "", errors.New("no organization rules saved; import a file or configure a remote source")
+	}
+	return doc.Path, nil
+}
+
+func readRulesSource(path string) *organizationrules.RulesSource {
+	var source organizationrules.RulesSource
+	if decodeRulesInput(path+".source.json", &source) != nil {
+		return nil
+	}
+	return &source
 }
