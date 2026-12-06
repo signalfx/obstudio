@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261206T060433751606Z",
+    "run_id": "20261206T061313930424Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -70,6 +70,22 @@
       "runtime_check_count": 0
     },
     {
+      "id": "go/chi-basic/qual/organization-rules-source-assessment",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "source-assessment-contract"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-source-assessment.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/organization-rules",
+      "sanity_check_count": 0,
+      "rubric_check_count": 8,
+      "runtime_check_count": 0
+    },
+    {
       "id": "go/chi-basic/qual/organization-rules-source-gaps",
       "case": "go/chi-basic",
       "language": "go",
@@ -88,16 +104,16 @@
     }
   ],
   "summary": {
-    "eval_count": 4,
-    "case_count": 5,
-    "prompt_count": 5,
+    "eval_count": 5,
+    "case_count": 6,
+    "prompt_count": 6,
     "sanity_check_count": 0,
-    "rubric_check_count": 44,
+    "rubric_check_count": 52,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "8b93e68c36cf9ed688a1bcfd2eb9edcef20b7acc62a0265bf7f83fb3f0b85496",
+    "digest": "fd36816a0f985ee7a40104e43a554cf3ca3f420e86631b8cf174bbf559979474",
     "eval_kinds": [
       "rubric"
     ],
@@ -118,8 +134,8 @@
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/organization-rules-ci.md": "ad5ac6f52bb844e9ea1b6d39754b4a5bd70124aeb98f8d38e96b3726365af5d2",
-      "skills/references/organization-rules-preflight.md": "c7b65bed5067c2d9082d965782993fba72edd872b9b7349fbc01f8c0b1f6eac6",
-      "skills/references/report-flow-contract.md": "dd63998993b71cbab4cda94d831960fd335f47a5b4fdf900e05c63453ad42c9d",
+      "skills/references/organization-rules-preflight.md": "b6dff4d0fcec1a6a95916c0574219ac017de0eda148dafaa75f8d4822cbde7bf",
+      "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
       "skills/references/scripts/observe_report.py": "3434362f2e462448f716146794176218030d72a2e773dbebd3d66de3c4da3d6d",
       "skills/references/scripts/observe_report_core.py": "cff69974ca9ff83c4ca42d5bfdaba4f777e732b397a7c51ff3b28fb1adc567f4",
       "skills/references/scripts/observe_report_html.py": "0c38f5fbe55d3b4ba589d7cc1113fbcb8fe1e87e5ea08d4ddb28531debf5f1ec",
@@ -135,6 +151,7 @@
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "5728be00e341db1fca725fe80c92f726862a9f2e727d44014a18788ebd066a22",
       "evals/go/chi-basic/eval/qual/organization-rules-report-fields.json": "b547993f3be8a2ac4a70281beb3c3e613babee2f7d92a614e335aadacd2b48f3",
+      "evals/go/chi-basic/eval/qual/organization-rules-source-assessment.json": "9bb61a9aa0b5df539c72d463bf151c5d2e254a567ab9b78f6d9c85e2c0e3275c",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "e6eccec7b5a14523fdf512b078588bbbf86ee8ace651b11b539cb69b5fb8fbf7"
     },
@@ -163,6 +180,13 @@
         "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-report-fields.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "report-fields",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-source-assessment.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "source-assessment-contract",
         "eval_kind": "rubric",
         "eval_inputs": []
       },

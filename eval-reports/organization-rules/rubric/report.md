@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | organization-rules |
-| Run ID | 20261206T060433980037Z |
+| Run ID | 20261206T061314254055Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | 1 | 100% (7/7), avg score 100 | 990.1K | 4.7m | - | - | - |
+| with_skill | go/chi-basic/qual/organization-rules-source-assessment | go/chi-basic | 1 | 100% (8/8), avg score 100 | 290.6K | 2.7m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 977994 | 901376 | 0 | 12122 | 2058 | unknown | 990116 |
+| with_skill | go/chi-basic/qual/organization-rules-source-assessment | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 283712 | 255744 | 0 | 6839 | 761 | unknown | 290551 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-report-fields | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 354843 | 306176 | 0 | 3483 | 642 | unknown | 358326 |
+| with_skill | go/chi-basic/qual/organization-rules-source-assessment | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 139180 | 108928 | 0 | 2200 | 332 | unknown | 141380 |
 
 ## Rubric Failures
 

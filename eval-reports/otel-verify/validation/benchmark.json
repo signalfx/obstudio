@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-verify",
-    "run_id": "20261206T060753232113Z",
+    "run_id": "20261206T061625653025Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -83,6 +83,22 @@
       "skill_path": "skills/otel-verify",
       "sanity_check_count": 0,
       "rubric_check_count": 7,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/otel-verify-source-assessment",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "source-assessment-contract"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-assessment.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-verify",
+      "sanity_check_count": 0,
+      "rubric_check_count": 8,
       "runtime_check_count": 0
     },
     {
@@ -392,16 +408,16 @@
     }
   ],
   "summary": {
-    "eval_count": 23,
-    "case_count": 24,
-    "prompt_count": 24,
+    "eval_count": 24,
+    "case_count": 25,
+    "prompt_count": 25,
     "sanity_check_count": 0,
-    "rubric_check_count": 153,
+    "rubric_check_count": 161,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "9f868f48dc800b9c4b48478933cfeab5bcc710e1f9b47a6219417dfa9d6b3b4d",
+    "digest": "76ae7b19f02be1175eaca72a3cc207228bb33838954601d182046df0be7b4bf9",
     "eval_kinds": [
       "rubric"
     ],
@@ -429,8 +445,8 @@
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/organization-rules-ci.md": "ad5ac6f52bb844e9ea1b6d39754b4a5bd70124aeb98f8d38e96b3726365af5d2",
-      "skills/references/organization-rules-preflight.md": "c7b65bed5067c2d9082d965782993fba72edd872b9b7349fbc01f8c0b1f6eac6",
-      "skills/references/report-flow-contract.md": "dd63998993b71cbab4cda94d831960fd335f47a5b4fdf900e05c63453ad42c9d",
+      "skills/references/organization-rules-preflight.md": "b6dff4d0fcec1a6a95916c0574219ac017de0eda148dafaa75f8d4822cbde7bf",
+      "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
       "skills/references/scripts/observe_report.py": "3434362f2e462448f716146794176218030d72a2e773dbebd3d66de3c4da3d6d",
       "skills/references/scripts/observe_report_core.py": "cff69974ca9ff83c4ca42d5bfdaba4f777e732b397a7c51ff3b28fb1adc567f4",
       "skills/references/scripts/observe_report_html.py": "0c38f5fbe55d3b4ba589d7cc1113fbcb8fe1e87e5ea08d4ddb28531debf5f1ec",
@@ -447,6 +463,7 @@
       "evals/go/chi-basic/eval/qual/otel-verify-ci.json": "02121fe3b879ea91df8e019d1c40f7a81caf0d19314f000139248e2fc0c1436c",
       "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json": "c81dbb8e7c2ea35f2175edb92311bc27c10171a44dd43195bba9d0c3be8d28f8",
       "evals/go/chi-basic/eval/qual/otel-verify-report-fields.json": "fe234f15964decf9ae54c018114a5c1ce983a486307f007b11590b081a19f9dc",
+      "evals/go/chi-basic/eval/qual/otel-verify-source-assessment.json": "4f7848f2fe9de4542e4da9bd39f1233a7c884b42c79a07011938ff9ba1b31b44",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json": "62496739b193b506ce837715265acd6a900e6c64b1f00f409805e2fa30136ce2",
       "evals/go/chi-basic/eval/inputs/canonical-verify-evidence.txt": "b49c3c3b48f8cc4e834c5ce7646dea40e70271eab8904c7946d1145501321734",
@@ -592,6 +609,13 @@
         "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-report-fields.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "report-fields",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-assessment.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "source-assessment-contract",
         "eval_kind": "rubric",
         "eval_inputs": []
       },

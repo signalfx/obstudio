@@ -317,6 +317,14 @@ dependency explains why it is included, and blocked executable work names its bl
 IDs and directs the reviewer to resolve them first. Do not label verification,
 explorer, dashboard, or detector follow-up as the immediate next step.
 
+Summarize attribute repairs only when every source assessment in the group
+explicitly lists `attributeGaps`. A rule can declare attributes while its actual
+defect concerns a metric unit, span kind, or log body. Keep that defect's source
+description and repair. Use the source assessment's `impact` for the monitoring
+benefit; do not reuse a rule's introduction or provenance as "Why it matters".
+Full rule definitions and all required attributes stay
+in technical details, including attributes that already meet the rule.
+
 Show a compact telemetry shape on the card from exact
 `expected_telemetry[*].type` counts, including configuration and resource
 items. When a finding has dependencies, show their stable IDs as a selection

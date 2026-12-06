@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "splunk-configure",
-    "run_id": "20261206T060853859803Z",
+    "run_id": "20261206T061726295614Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -67,6 +67,22 @@
       "skill_path": "skills/splunk-configure",
       "sanity_check_count": 0,
       "rubric_check_count": 7,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "dashboards/checkout-configure/qual/splunk-configure-source-assessment",
+      "case": "dashboards/checkout-configure",
+      "language": "dashboards",
+      "service": "checkout-configure",
+      "prompt_count": 1,
+      "prompts": [
+        "source-assessment-contract"
+      ],
+      "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-source-assessment.json",
+      "eval_dir": "evals/dashboards/checkout-configure",
+      "skill_path": "skills/splunk-configure",
+      "sanity_check_count": 0,
+      "rubric_check_count": 8,
       "runtime_check_count": 0
     },
     {
@@ -137,16 +153,16 @@
     }
   ],
   "summary": {
-    "eval_count": 7,
-    "case_count": 9,
-    "prompt_count": 9,
+    "eval_count": 8,
+    "case_count": 10,
+    "prompt_count": 10,
     "sanity_check_count": 0,
-    "rubric_check_count": 53,
+    "rubric_check_count": 61,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "f418d982cc188182f2dbf7f4b6d8a26a4823ae619fe95db377214c4271b0d0e0",
+    "digest": "90b8cf151d1c6158197f03b303fc1042e1858b1d3072ae847243e48bcf660b70",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -164,8 +180,8 @@
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/organization-rules-ci.md": "ad5ac6f52bb844e9ea1b6d39754b4a5bd70124aeb98f8d38e96b3726365af5d2",
-      "skills/references/organization-rules-preflight.md": "c7b65bed5067c2d9082d965782993fba72edd872b9b7349fbc01f8c0b1f6eac6",
-      "skills/references/report-flow-contract.md": "dd63998993b71cbab4cda94d831960fd335f47a5b4fdf900e05c63453ad42c9d",
+      "skills/references/organization-rules-preflight.md": "b6dff4d0fcec1a6a95916c0574219ac017de0eda148dafaa75f8d4822cbde7bf",
+      "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
       "skills/references/scripts/observe_report.py": "3434362f2e462448f716146794176218030d72a2e773dbebd3d66de3c4da3d6d",
       "skills/references/scripts/observe_report_core.py": "cff69974ca9ff83c4ca42d5bfdaba4f777e732b397a7c51ff3b28fb1adc567f4",
       "skills/references/scripts/observe_report_html.py": "0c38f5fbe55d3b4ba589d7cc1113fbcb8fe1e87e5ea08d4ddb28531debf5f1ec",
@@ -187,6 +203,7 @@
       "evals/dashboards/checkout-configure/eval/inputs/organization-audit.json": "888fac42b61bd32fbfc2b6849f08f01eb1c55665f73c12fef54474a33f64102e",
       "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json": "589b68b64cd8b10af70631b11718e176e5a668c8fa5f7ac0ce3d103bce11cbc4",
       "evals/dashboards/checkout-configure/eval/qual/splunk-configure-report-fields.json": "6b2ef8eab4aee3be5a5ae62b0ea081810317d28270da8e864052808c50075131",
+      "evals/dashboards/checkout-configure/eval/qual/splunk-configure-source-assessment.json": "e0f8b3434bd10bf261712aa83f2dda5b8171840ae29f6db78957a47f56bd2801",
       "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json": "06e26cd8bea089f1b06ec87805e8a3b8646c83a20f76d12d6a218ffafad3ae29",
       "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
       "evals/go/chi-basic/main.go": "98fc93b9ffcd0a996424992672480e110976bbe4d721a8e3a5fefe96fb57512d",
@@ -232,6 +249,13 @@
         "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-report-fields.json",
         "fixture_dir": "evals/dashboards/checkout-configure",
         "prompt_id": "report-fields",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-source-assessment.json",
+        "fixture_dir": "evals/dashboards/checkout-configure",
+        "prompt_id": "source-assessment-contract",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
