@@ -8,7 +8,7 @@ next run.
 
 ## Load current rules
 
-1. An explicitly supplied rules file, including protected CI `--rules FILE`,
+1. An explicitly supplied rules file, including an execution copy supplied by CI,
    selects the policy for this run. Validate and use that file. Studio's local
    rules and packaged defaults cannot override it.
 2. Otherwise, when connected to Studio, call `observer_organization_rules` at

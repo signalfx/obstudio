@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-audit",
-    "run_id": "20261206T010916723195Z",
+    "run_id": "20261206T012131748133Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -39,39 +39,6 @@
       "runtime_check_count": 0
     },
     {
-      "id": "go/chi-basic/qual/otel-audit-cold-start",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "cold-start-audit-with-user-setup"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-cold-start.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-audit",
-      "sanity_check_count": 0,
-      "rubric_check_count": 4,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-audit-connection-setup",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 2,
-      "prompts": [
-        "command-setup-start-and-resume",
-        "connection-setup-retry-identity"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-connection-setup.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-audit",
-      "sanity_check_count": 0,
-      "rubric_check_count": 6,
-      "runtime_check_count": 0
-    },
-    {
       "id": "go/chi-basic/qual/otel-audit-organization-report-rendering",
       "case": "go/chi-basic",
       "language": "go",
@@ -85,54 +52,6 @@
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
       "rubric_check_count": 7,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-audit-organization-rules",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "organization-rules-preflight-and-freshness"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-organization-rules.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-audit",
-      "sanity_check_count": 0,
-      "rubric_check_count": 5,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-audit-organization-selection",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "organization-selection-handoff"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-organization-selection.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-audit",
-      "sanity_check_count": 0,
-      "rubric_check_count": 8,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-audit-report-status",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "instrumentation-verification-status"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-report-status.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-audit",
-      "sanity_check_count": 0,
-      "rubric_check_count": 5,
       "runtime_check_count": 0
     },
     {
@@ -150,22 +69,6 @@
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
       "rubric_check_count": 12,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-audit-source-modes",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "local-and-remote-run-snapshots"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-source-modes.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-audit",
-      "sanity_check_count": 0,
-      "rubric_check_count": 5,
       "runtime_check_count": 0
     },
     {
@@ -760,16 +663,16 @@
     }
   ],
   "summary": {
-    "eval_count": 45,
-    "case_count": 62,
-    "prompt_count": 62,
+    "eval_count": 39,
+    "case_count": 55,
+    "prompt_count": 55,
     "sanity_check_count": 0,
-    "rubric_check_count": 388,
+    "rubric_check_count": 349,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "e2bac06bb571d127eecc425fe7d6ac89884844479a03854babc592cd3e255cab",
+    "digest": "0c1afaf8eb9ebbaa8ef01c870699df8919cf22df5eced34d00b56ddbbe816bfb",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -806,19 +709,9 @@
       "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
       "skills/references/tests/test_observe_report_organization.py": "9ec3827497380f7dacb964050c8fc212ac0608498d6a6a02353d7c391f3181fe",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "evals/go/chi-basic/eval/qual/otel-audit-cold-start.json": "e6279eecd27488cc4dc22e008784a270ccbdfb93c9e5b6e8cc8877877956c00e",
-      "evals/go/chi-basic/eval/qual/otel-audit-connection-setup.json": "40c5dd5758ba09609e17c94b561215bb6bf8526e176737f6f5e6527bbf12de30",
       "evals/go/chi-basic/eval/qual/otel-audit-organization-report-rendering.json": "fec86292668869a8b175a5bd17d03dc2627d0bf9da5f9b84fea2f1efa71b0103",
-      "evals/go/chi-basic/eval/qual/otel-audit-organization-rules.json": "7f53e0b8dbd685de3e1dc37d814b97c2630b95a5b53f4d83352ff13b0a709454",
-      "evals/go/chi-basic/eval/qual/otel-audit-organization-selection.json": "babf72fd2c9bbb57ff545bb135699eaa4bcb5eab02df89a888efdfc97e8ffc63",
-      "evals/go/chi-basic/eval/inputs/otel-audit.json": "983cff8a66b0933677d770a0ad4a21b5c28a9065c225d01a6f7d3b0eab6c548c",
-      "evals/go/chi-basic/eval/inputs/otel-instrumentation.json": "65f4d8106106c08f9e4702a12b9bb8d8068ab80746352b34278a4e948393e8d6",
-      "evals/go/chi-basic/eval/inputs/otel-selection.json": "57337390811c6e4d39ee4f6babd02712f1bb08dcfb04aa4e62b4eb77823f5155",
-      "evals/go/chi-basic/eval/inputs/otel-verify.json": "cbb0d5b28f5ec59e1195c619888ab759d9909e5d640f13ba1f8eb48e3392e1bb",
-      "evals/go/chi-basic/eval/qual/otel-audit-report-status.json": "350bccb830cbe6bd98b687144c133e478b47ea75f24ab04ed8e9f957b43c16e4",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/otel-audit-source-gaps.json": "e235e0e48f750c3cc250196a77688be72e144d36d0492be2670522cf941ae394",
-      "evals/go/chi-basic/eval/qual/otel-audit-source-modes.json": "e92a244c94786b1581f34b74f581662715a43e4a60cacf846798505d079016cd",
       "evals/go/chi-partial/eval/qual/audit.json": "f3ee529239047e5771c74fdf99feba0b1b3cdcc8a4a815bc8123dfd60b9476d9",
       "evals/go/chi-partial/go.mod": "020a76f563f46b87335d34f0b1e247493e2b889f3170537d1ef1bc674bcbeb09",
       "evals/go/chi-partial/go.sum": "131a3ff4869a661b1e60adf49d534a5d29535076ab300121a9274602ce842a59",
@@ -1050,58 +943,11 @@
         "eval_inputs": []
       },
       {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-cold-start.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "cold-start-audit-with-user-setup",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-connection-setup.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "command-setup-start-and-resume",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-connection-setup.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "connection-setup-retry-identity",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
         "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-organization-report-rendering.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "organization-report-rendering",
         "eval_kind": "rubric",
         "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-organization-rules.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "organization-rules-preflight-and-freshness",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-organization-selection.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "organization-selection-handoff",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-report-status.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "instrumentation-verification-status",
-        "eval_kind": "rubric",
-        "eval_inputs": [
-          "eval/inputs/otel-audit.json",
-          "eval/inputs/otel-selection.json",
-          "eval/inputs/otel-instrumentation.json",
-          "eval/inputs/otel-verify.json"
-        ]
       },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-source-gaps.json",
@@ -1120,13 +966,6 @@
         "eval_inputs": [
           "eval/inputs/organization-selection-fixture.json"
         ]
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-audit-source-modes.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "local-and-remote-run-snapshots",
-        "eval_kind": "rubric",
-        "eval_inputs": []
       },
       {
         "definition_path": "evals/go/chi-partial/eval/qual/audit.json",

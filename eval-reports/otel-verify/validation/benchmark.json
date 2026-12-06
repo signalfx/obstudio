@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-verify",
-    "run_id": "20261206T011310135809Z",
+    "run_id": "20261206T012238513582Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -21,23 +21,6 @@
     "validation_scope": "full"
   },
   "evals": [
-    {
-      "id": "go/chi-basic/qual/otel-verify-connection-setup",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 2,
-      "prompts": [
-        "command-setup-start-and-resume",
-        "connection-setup-retry-identity"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-connection-setup.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-verify",
-      "sanity_check_count": 0,
-      "rubric_check_count": 6,
-      "runtime_check_count": 0
-    },
     {
       "id": "go/chi-basic/qual/otel-verify-organization-report-rendering",
       "case": "go/chi-basic",
@@ -55,54 +38,6 @@
       "runtime_check_count": 0
     },
     {
-      "id": "go/chi-basic/qual/otel-verify-organization-rules",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "organization-rules-preflight-and-freshness"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-rules.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-verify",
-      "sanity_check_count": 0,
-      "rubric_check_count": 5,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-verify-organization-selection",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "organization-selection-handoff"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-selection.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-verify",
-      "sanity_check_count": 0,
-      "rubric_check_count": 8,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-verify-report-status",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "instrumentation-verification-status"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-report-status.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-verify",
-      "sanity_check_count": 0,
-      "rubric_check_count": 5,
-      "runtime_check_count": 0
-    },
-    {
       "id": "go/chi-basic/qual/otel-verify-source-gaps",
       "case": "go/chi-basic",
       "language": "go",
@@ -117,22 +52,6 @@
       "skill_path": "skills/otel-verify",
       "sanity_check_count": 0,
       "rubric_check_count": 12,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "go/chi-basic/qual/otel-verify-source-modes",
-      "case": "go/chi-basic",
-      "language": "go",
-      "service": "chi-basic",
-      "prompt_count": 1,
-      "prompts": [
-        "local-and-remote-run-snapshots"
-      ],
-      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-modes.json",
-      "eval_dir": "evals/go/chi-basic",
-      "skill_path": "skills/otel-verify",
-      "sanity_check_count": 0,
-      "rubric_check_count": 5,
       "runtime_check_count": 0
     },
     {
@@ -425,23 +344,23 @@
     }
   ],
   "summary": {
-    "eval_count": 25,
-    "case_count": 27,
-    "prompt_count": 27,
+    "eval_count": 20,
+    "case_count": 21,
+    "prompt_count": 21,
     "sanity_check_count": 0,
-    "rubric_check_count": 172,
+    "rubric_check_count": 137,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "2490aa309f1753afa2f2ee02dac5b59c35db572f4d23a36872cfee6dbb9218ea",
+    "digest": "e3a046fa0b1dbb48dbb42678058798aaf6628c90cdfc74ecb17cfcdb82c5a6a8",
     "eval_kinds": [
       "rubric"
     ],
     "evaluator_semantics_version": 1,
     "files": {
       "evals/codex-evals.validation.toml": "503794fa37e80a742e98969f1d4bbdd17d1f9cfe7d6607c4012498c43905b53e",
-      "evals/go/chi-basic/eval/qual/otel-verify-connection-setup.json": "5af51da76daaa59db019775bc4560d0e004a1d5f9e62daf82265155f5f0226cd",
+      "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json": "c81dbb8e7c2ea35f2175edb92311bc27c10171a44dd43195bba9d0c3be8d28f8",
       "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
       "evals/go/chi-basic/main.go": "98fc93b9ffcd0a996424992672480e110976bbe4d721a8e3a5fefe96fb57512d",
       "skills/otel-verify/SKILL.md": "7a4e81d6326cd4089212d965511b7426c5414f4f375f19d22769cf5e9fc02fc5",
@@ -476,18 +395,13 @@
       "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
       "skills/references/tests/test_observe_report_organization.py": "9ec3827497380f7dacb964050c8fc212ac0608498d6a6a02353d7c391f3181fe",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json": "c81dbb8e7c2ea35f2175edb92311bc27c10171a44dd43195bba9d0c3be8d28f8",
-      "evals/go/chi-basic/eval/qual/otel-verify-organization-rules.json": "63619d012669ad2195e4abdd970b70d2e9eaaede453f7459de2b377a1e627bcb",
-      "evals/go/chi-basic/eval/qual/otel-verify-organization-selection.json": "5d00e54005e5068956784311b5a4fcf9ce6c741c7c417a4727a8a7f594853c0c",
+      "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
+      "evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json": "62496739b193b506ce837715265acd6a900e6c64b1f00f409805e2fa30136ce2",
+      "evals/go/chi-basic/eval/inputs/canonical-verify-evidence.txt": "b49c3c3b48f8cc4e834c5ce7646dea40e70271eab8904c7946d1145501321734",
       "evals/go/chi-basic/eval/inputs/otel-audit.json": "983cff8a66b0933677d770a0ad4a21b5c28a9065c225d01a6f7d3b0eab6c548c",
       "evals/go/chi-basic/eval/inputs/otel-instrumentation.json": "65f4d8106106c08f9e4702a12b9bb8d8068ab80746352b34278a4e948393e8d6",
       "evals/go/chi-basic/eval/inputs/otel-selection.json": "57337390811c6e4d39ee4f6babd02712f1bb08dcfb04aa4e62b4eb77823f5155",
       "evals/go/chi-basic/eval/inputs/otel-verify.json": "cbb0d5b28f5ec59e1195c619888ab759d9909e5d640f13ba1f8eb48e3392e1bb",
-      "evals/go/chi-basic/eval/qual/otel-verify-report-status.json": "0ae56e8ea3e39e8538154eeaebe676ab5acf596c4cb80e4aee000d54c2d86bf5",
-      "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
-      "evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json": "62496739b193b506ce837715265acd6a900e6c64b1f00f409805e2fa30136ce2",
-      "evals/go/chi-basic/eval/qual/otel-verify-source-modes.json": "12fad481a234ba12af7edb76bf2d7b5cc2494512e3ac4b31ad299b55342835f0",
-      "evals/go/chi-basic/eval/inputs/canonical-verify-evidence.txt": "b49c3c3b48f8cc4e834c5ce7646dea40e70271eab8904c7946d1145501321734",
       "evals/go/chi-basic/eval/qual/verify.json": "60698b3937fe05ecba48292cfcabf482fc7e2f6a5adf69b467bd76313008e96b",
       "evals/go/native-genai-demo/README.md": "0c368f3c02fe251d816cbe166981b59b29769064ad67b12a09d89cee48af1048",
       "evals/go/native-genai-demo/eval/inputs/candidate-provenance.json": "50cd7a5cd8b96642fb8925d176a1539d7531710cd8021692d75bdf5e57648865",
@@ -601,51 +515,11 @@
     ],
     "selections": [
       {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-connection-setup.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "command-setup-start-and-resume",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-connection-setup.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "connection-setup-retry-identity",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
         "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "organization-report-rendering",
         "eval_kind": "rubric",
         "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-rules.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "organization-rules-preflight-and-freshness",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-selection.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "organization-selection-handoff",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-report-status.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "instrumentation-verification-status",
-        "eval_kind": "rubric",
-        "eval_inputs": [
-          "eval/inputs/otel-audit.json",
-          "eval/inputs/otel-selection.json",
-          "eval/inputs/otel-instrumentation.json",
-          "eval/inputs/otel-verify.json"
-        ]
       },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json",
@@ -664,13 +538,6 @@
         "eval_inputs": [
           "eval/inputs/organization-selection-fixture.json"
         ]
-      },
-      {
-        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-modes.json",
-        "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "local-and-remote-run-snapshots",
-        "eval_kind": "rubric",
-        "eval_inputs": []
       },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/verify.json",
