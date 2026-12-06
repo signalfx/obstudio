@@ -169,6 +169,23 @@ type RuntimeConfig struct {
 	GoBinary       string `json:"goBinary,omitempty"`
 	Sampling       string `json:"sampling"`
 	TimeoutSeconds int    `json:"timeoutSeconds"`
+	ReviewAgent    string `json:"reviewAgent,omitempty"`
+}
+
+// Run reviews written requirements through the selected agent before typed checks.
+func Run(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error) error {
+	if config.TimeoutSeconds <= 0 || config.TimeoutSeconds > 120 {
+		return errors.New("timeoutSeconds must be between 1 and 120")
+	}
+	if len(report.Guidance) > 0 {
+		report.Guidance = ReviewGuidance(ctx, directory, report.Guidance, report.Bindings, config.ReviewAgent, nil)
+		if persist != nil {
+			if err := persist(*report); err != nil {
+				return err
+			}
+		}
+	}
+	return RunChecks(ctx, directory, report, inputs, config, persist)
 }
 
 func RunChecks(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error) error {
