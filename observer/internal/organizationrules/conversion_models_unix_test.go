@@ -34,7 +34,7 @@ func TestModelCatalogHelper(t *testing.T) {
 		return
 	}
 	if os.Getenv("OBSTUDIO_TEST_AGENT_ENV_CHECK") == "1" {
-		for _, name := range []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET"} {
+		for _, name := range []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET", "SELECTED_RULES_SECRET"} {
 			if os.Getenv(name) != "" {
 				os.Exit(20)
 			}
@@ -224,7 +224,17 @@ func TestAgentLaunchersKeepProviderAuthAndFilterRulesCredentials(t *testing.T) {
 			t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+originalPath)
 			t.Setenv("CODEX_HOME", t.TempDir())
 			t.Setenv("OBSTUDIO_TEST_AGENT_ENV_CHECK", "1")
-			for _, name := range []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET"} {
+			storeDir := t.TempDir()
+			t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", storeDir)
+			id := strings.Repeat("a", 32)
+			metadata, err := json.Marshal(Connection{ID: id, Name: "Read-only rules", Provider: "gitlab", ServerURL: "https://gitlab.example.test", CredentialType: "private-token", TokenEnv: "SELECTED_RULES_SECRET"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(storeDir, id+".json"), metadata, 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET", "SELECTED_RULES_SECRET"} {
 				t.Setenv(name, "test-unrelated-secret")
 			}
 			for _, name := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "PRIVATE_PROVIDER_KEY"} {
@@ -496,5 +506,19 @@ func TestConversionReportsUnavailableModelsWithoutLeakingDiagnostics(t *testing.
 		if reason := conversionFailureReason("agent_failed:" + diagnostics.category()); !strings.Contains(reason, "cannot use this model") || strings.Contains(reason, message) {
 			t.Fatalf("missing bounded actionable feedback: %s", reason)
 		}
+	}
+}
+
+func TestClaudeEffortMetadataDoesNotGuessCapabilities(t *testing.T) {
+	catalog := ConversionModelCatalog{}
+	err := decodeClaudeModels([]byte(`{"models":[{"value":"legacy","displayName":"Legacy"},{"value":"unsupported","displayName":"Unsupported","supportsEffort":false,"supportedEffortLevels":["high"]},{"value":"thinking","displayName":"Thinking","supportsEffort":true,"supportedEffortLevels":["xhigh"]}]}`), &catalog)
+	if err != nil || len(catalog.Models) != 3 {
+		t.Fatal(catalog, err)
+	}
+	if len(catalog.Models[0].Efforts) != 0 || len(catalog.Models[1].Efforts) != 0 || len(catalog.Models[2].Efforts) != 1 || catalog.Models[2].Efforts[0].Name != "Extra high" {
+		t.Fatal(catalog)
+	}
+	if err := ValidateSourceConfig(SourceConfig{Mode: "local", Effort: "high"}); err == nil {
+		t.Fatal("local rules accepted conversion settings")
 	}
 }
