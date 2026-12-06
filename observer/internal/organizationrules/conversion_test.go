@@ -517,6 +517,29 @@ func TestClaudeStructuredDraftUsesValidatedObjectAndSanitizesFailures(t *testing
 	}
 }
 
+func TestClaudeStructuredDraftRecognizesSignInFailureWithoutHTTPStatus(t *testing.T) {
+	for _, message := range []string{
+		"Failed to authenticate: OAuth session expired and could not be refreshed",
+		"  FAILED TO AUTHENTICATE: private-provider-detail  ",
+	} {
+		input, err := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": message})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := claudeStructuredDraft(input, &boundedDiagnostics{}); err == nil || err.Error() != "agent_failed:auth" {
+			t.Fatalf("expected a sanitized sign-in error, got %v", err)
+		}
+	}
+	for _, input := range []string{
+		`{"type":"result","subtype":"success","is_error":false,"result":"Failed to authenticate: quoted source text","structured_output":{"units":[],"informational":[]}}`,
+		`{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"result":"Failed to authenticate: is an example log message"}`,
+	} {
+		if _, err := claudeStructuredDraft([]byte(input), &boundedDiagnostics{}); err != nil && err.Error() == "agent_failed:auth" {
+			t.Fatal("source content was mistaken for a sign-in failure")
+		}
+	}
+}
+
 func TestRulesAndAgentFiltersAgreeOnReservedCredentials(t *testing.T) {
 	names := []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "rules_read_token", "ci_job_token", "obstudio_rules_private", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET", "obstudio_confluence_token", "atlassian_client_secret"}
 	for _, name := range names {

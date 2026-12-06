@@ -772,6 +772,9 @@ func claudeStructuredDraft(data []byte, diagnostics *boundedDiagnostics) ([]byte
 	}
 	if result.IsError || result.Subtype != "success" {
 		category := diagnostics.category()
+		if result.IsError && result.Subtype == "success" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(result.Result)), "failed to authenticate:") {
+			category = "auth"
+		}
 		switch result.APIStatus {
 		case 401:
 			category = "auth"
