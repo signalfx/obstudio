@@ -1113,7 +1113,8 @@ suite('VS Code Host', () => {
 		const skills = files.filter((file) => file.type === 'skill')
 			.map((file) => vscode.Uri.from(file.uri).toString());
 		const contributions = extension.packageJSON.contributes.chatSkills as Array<{ path: string }>;
-		assert.equal(contributions.length, 9);
+		assert.equal(contributions.length, 10);
+		assert.ok(contributions.some((entry) => entry.path === './dist/copilot-skills/organization-rules/SKILL.md'));
 		for (const contribution of contributions) {
 			const uri = vscode.Uri.joinPath(extension.extensionUri, contribution.path);
 			assert.ok(skills.includes(uri.toString()), `host did not discover ${contribution.path}`);

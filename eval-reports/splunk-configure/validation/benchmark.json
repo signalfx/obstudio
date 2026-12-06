@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "splunk-configure",
-    "run_id": "20261206T003212995382Z",
+    "run_id": "20261206T011440578446Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -38,6 +38,22 @@
       "runtime_check_count": 0
     },
     {
+      "id": "dashboards/checkout-configure/qual/organization-source-gaps",
+      "case": "dashboards/checkout-configure",
+      "language": "dashboards",
+      "service": "checkout-configure",
+      "prompt_count": 1,
+      "prompts": [
+        "organization-source-gaps"
+      ],
+      "definition_path": "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json",
+      "eval_dir": "evals/dashboards/checkout-configure",
+      "skill_path": "skills/splunk-configure",
+      "sanity_check_count": 0,
+      "rubric_check_count": 8,
+      "runtime_check_count": 0
+    },
+    {
       "id": "go/chi-basic/qual/splunk-configure-organization-report-rendering",
       "case": "go/chi-basic",
       "language": "go",
@@ -50,7 +66,7 @@
       "eval_dir": "evals/go/chi-basic",
       "skill_path": "skills/splunk-configure",
       "sanity_check_count": 0,
-      "rubric_check_count": 5,
+      "rubric_check_count": 7,
       "runtime_check_count": 0
     },
     {
@@ -105,16 +121,16 @@
     }
   ],
   "summary": {
-    "eval_count": 5,
-    "case_count": 7,
-    "prompt_count": 7,
+    "eval_count": 6,
+    "case_count": 8,
+    "prompt_count": 8,
     "sanity_check_count": 0,
-    "rubric_check_count": 36,
+    "rubric_check_count": 46,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "215832dcfd59f054175c5739727bd43d7a0430343c5e848433fd39f273fa8e56",
+    "digest": "00218959444a2cc8e992cbc55fdf1b999c5aea11149a5bd270d3565892278f43",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -124,15 +140,16 @@
       "evals/codex-evals.validation.toml": "503794fa37e80a742e98969f1d4bbdd17d1f9cfe7d6607c4012498c43905b53e",
       "evals/dashboards/checkout-configure/eval/qual/configure.json": "b28b67bc0e59e523648558ceb8eed23794cfcc29689bc218c89a20354b67c46f",
       "evals/dashboards/checkout-configure/otel-audit.json": "ba1843457773445a06e59522e1572316d95075f2c007576fd4becd75da33ce7d",
-      "skills/references/consumers.json": "e8ad6ebd603fcd186a599358d5ec7c5c0f4e553085f49238c918567ab4a3b601",
+      "skills/references/consumers.json": "93f9327f7351f90c1d655092a691f470db9098d9e878d2d570d3a10af1f00457",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
-      "skills/references/report-flow-contract.md": "83634e405f133957aa34695bb2ca88fc5a4ac2ba6c27d40d890f12182ce5d466",
-      "skills/references/scripts/observe_report.py": "f9244c80dce83127ab3412e6d1191e38e3f9e6b8b25e9635ad0c13851170b2ef",
+      "skills/references/organization-rules-preflight.md": "182f3667eaa7314ca16e102ba6770aab909671786b4624a67bca331a6b0294d0",
+      "skills/references/report-flow-contract.md": "c4cfe401871e9d106dcf49240b9115978f11400df5aeacc9a9f2208b6fbd3301",
+      "skills/references/scripts/observe_report.py": "86928bb26b02d964af81b447fcab87921edc9126e2fd668cb9222c7b4178dd29",
       "skills/references/scripts/observe_report_core.py": "ecfaaf70cfd912bd9752d2f69f67042a57abb1ce518bd01d4b49cf5b50304787",
       "skills/references/scripts/observe_report_html.py": "ea93a3f1ed2d51260f7b2fc0dc2cefdba4c7317cc626e910ce280e608604744f",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
@@ -143,21 +160,23 @@
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
       "skills/references/tests/test_observe_report_flow.py": "795ef358be0fc101d47b72335f1a3447b5333535cc828e33a8a759faaba1c422",
       "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
-      "skills/references/tests/test_observe_report_organization.py": "4baf08e544cfa7ac581faac6e96069eafd0baba3cdcdf37ba30676460e9d5a73",
+      "skills/references/tests/test_observe_report_organization.py": "9ec3827497380f7dacb964050c8fc212ac0608498d6a6a02353d7c391f3181fe",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "skills/splunk-configure/SKILL.md": "2e45e0647e0dbf8a9bbbd6d42310b7a0edc37056eb9df89fcdce20d5373aa1d0",
       "skills/splunk-configure/references/detector-classification.md": "c389dc47e64719b46fe0ee8674231e6dc8f61c27d59d828c2bc10b5032971295",
       "skills/splunk-configure/references/terraform-templates.md": "68dabdd5c40321baf57522de55cfa9c182557ed7791475998d814f004da835fc",
       "skills/splunk-configure/scripts/validate_configure_output.py": "21e9f845308434499c6ae19d7d9043e5fcca01ae8840d6a68cc782e82c9fc09e",
       "skills/splunk-configure/tests/test_validate_configure_output.py": "fdc01a7ef27c712df29a53b5ab5c21ad4de6ab5816301d337235226c113b8953",
-      "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json": "7a8a9aa9f40e8ca436dc97137848a913e42c18dacb7c698be4acd6988ed04fb1",
+      "evals/dashboards/checkout-configure/eval/inputs/organization-audit.json": "888fac42b61bd32fbfc2b6849f08f01eb1c55665f73c12fef54474a33f64102e",
+      "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json": "589b68b64cd8b10af70631b11718e176e5a668c8fa5f7ac0ce3d103bce11cbc4",
+      "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json": "06e26cd8bea089f1b06ec87805e8a3b8646c83a20f76d12d6a218ffafad3ae29",
       "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
       "evals/go/chi-basic/main.go": "98fc93b9ffcd0a996424992672480e110976bbe4d721a8e3a5fefe96fb57512d",
       "evals/python/ai-assistant-demo/Makefile": "3603e3404f82d150e09de40be763c2213a05185cd302c7d2426eee61f44260b1",
       "evals/python/ai-assistant-demo/README.md": "eebd4711ef5b6d9325e15d0488b43da6b3fde8bc48ffff91fa44841fd1dfaf0e",
       "evals/python/ai-assistant-demo/app.py": "fa5e1ef6707b71d0faec679ba88c81052382b85b42e895ee484454fbfd056f1e",
-      "evals/python/ai-assistant-demo/eval/inputs/ao-target-handoff-validator-snapshot.json": "2e28bc5515d17e31ac481517576794ba3e8b9851c7a3043e7730ef1ff4d292b7",
-      "evals/python/ai-assistant-demo/eval/inputs/finding-group-snapshot.json": "f1be7e9f42ce633f856a7e8f035a615b54e17ad9770946f98c830eaa3ed2dda9",
+      "evals/python/ai-assistant-demo/eval/inputs/ao-target-handoff-validator-snapshot.json": "ba8b78ba56ab406f68cf48ebf38beb6c0b66d727ec92c8eed39c9d6826683d08",
+      "evals/python/ai-assistant-demo/eval/inputs/finding-group-snapshot.json": "859a36afa312484d33d9def72fae16982751cf92751156d7baefc76d441f0e63",
       "evals/python/ai-assistant-demo/eval/qual/ao-target-handoff-configure.json": "bbd7f126dffc36de16adae1a3d30fa0f2efa8fc77a6e1093eaaa37570fddf519",
       "evals/python/ai-assistant-demo/eval_runner.py": "6b685cf5472871a9b227e652e47fd23a68b5ffe38021d4b6f3802236be65e2c8",
       "evals/python/ai-assistant-demo/load_demo.py": "a33aef8a368b24c3351f46722f2caab5ecf4b2791a998b058d7c4a458ff8f2e0",
@@ -181,6 +200,15 @@
         "prompt_id": "generate",
         "eval_kind": "rubric",
         "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json",
+        "fixture_dir": "evals/dashboards/checkout-configure",
+        "prompt_id": "organization-source-gaps",
+        "eval_kind": "rubric",
+        "eval_inputs": [
+          "eval/inputs/organization-audit.json"
+        ]
       },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json",

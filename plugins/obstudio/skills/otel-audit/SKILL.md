@@ -12,10 +12,19 @@ description: >-
   faster to detect or localize, or asks whether GenAI/LLM workflows follow
   OpenTelemetry semantic conventions. Do NOT use for implementing code changes
   -- use $otel-instrument instead.
-allowed-tools: Read Grep Glob Edit(**/.observe/**)
+allowed-tools: Read Grep Glob Edit(**/.observe/**) Bash(obstudio rules status:*) Bash(obstudio rules resolve:*) Bash(obstudio rules validate:*) Bash(obstudio rules audit:*) Bash(obstudio rules verify --code-identity:*) mcp__obstudio__observer_organization_rules mcp__obstudio__observer_status
 ---
 
 # Audit -- Observability Coverage Scan
+
+## Organization rules
+
+Before discovery, application edits, or verification, read
+[Organization rules preflight](../references/organization-rules-preflight.md)
+and follow the part for this workflow. Load the current rules on every run,
+including runs with existing reports or saved selections. Keep this skill's
+application-edit permissions and selection gates.
+
 
 ## Overview
 

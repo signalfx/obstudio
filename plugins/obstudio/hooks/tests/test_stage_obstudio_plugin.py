@@ -40,6 +40,10 @@ class StageObstudioPluginTest(unittest.TestCase):
             self.assertTrue((output / "skills" / "connect-splunk-observability-cloud" / "SKILL.md").is_file())
             self.assertTrue((output / "skills" / "create-splunk-free-account" / "SKILL.md").is_file())
             self.assertTrue((output / "skills" / "otel-instrument" / "SKILL.md").is_file())
+            for skill in ("otel-audit", "otel-instrument", "otel-verify"):
+                entrypoint = output / "skills" / skill / "SKILL.md"
+                self.assertIn("organization-rules-preflight.md", entrypoint.read_text(encoding="utf-8"))
+            self.assertTrue((output / "skills" / "references" / "organization-rules-preflight.md").is_file())
             self.assertTrue((output / "skills" / "references" / "report-flow-contract.md").is_file())
             self.assertFalse((output / "skills" / "otel-instrument").is_symlink())
             self.assertFalse(any(path.is_symlink() for path in output.rglob("*")))
@@ -549,6 +553,9 @@ class StageObstudioPluginTest(unittest.TestCase):
             STAGE.MAX_DEFAULT_PROMPTS,
         )
         self.assertTrue((skills_path / "otel-instrument" / "SKILL.md").is_file())
+        for skill in ("otel-audit", "otel-instrument", "otel-verify"):
+            self.assertTrue((skills_path / skill / "SKILL.md").is_file())
+        self.assertTrue((skills_path / "references" / "organization-rules-preflight.md").is_file())
         self.assertTrue((skills_path / "connect-splunk-observability-cloud" / "SKILL.md").is_file())
         self.assertTrue((skills_path / "create-splunk-free-account" / "SKILL.md").is_file())
         self.assertFalse(any(path.is_symlink() for path in skills_path.rglob("*")))

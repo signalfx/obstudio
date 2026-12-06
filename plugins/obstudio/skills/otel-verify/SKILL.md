@@ -15,6 +15,15 @@ description: >-
 
 # OTel Verify
 
+## Organization rules
+
+Before discovery, application edits, or verification, read
+[Organization rules preflight](../references/organization-rules-preflight.md)
+and follow the part for this workflow. Load the current rules on every run,
+including runs with existing reports or saved selections. Keep this skill's
+application-edit permissions and selection gates.
+
+
 Run deterministic checks that prove existing OpenTelemetry instrumentation
 works. Prefer app-code execution with fake inputs, optionally export the same
 scenarios to a local OTLP collector or Splunk Observability Studio, then write
