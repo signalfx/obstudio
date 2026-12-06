@@ -626,6 +626,9 @@ func TestSourceAuditCarriesRequiredConfigurationWithoutInventedValues(t *testing
 	if len(rows) != 1 || !reflect.DeepEqual(rows[0]["required_inputs"], []organizationConfigurationInput{input, zone}) {
 		t.Fatal("grouping lost or duplicated a required configuration input", rows)
 	}
+	if !reflect.DeepEqual(section.Findings[0].RequiredInputs, []organizationConfigurationInput{input, zone}) {
+		t.Fatal("persisted group lost or reordered required configuration inputs", section.Findings[0].RequiredInputs)
+	}
 	encoded, _ := json.Marshal(rows[0]["required_inputs"])
 	if strings.Contains(string(encoded), `"value"`) {
 		t.Fatal("audit supplied an invented configuration value")

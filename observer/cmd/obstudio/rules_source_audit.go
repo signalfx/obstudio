@@ -299,6 +299,10 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 			group.Status = "partial"
 		}
 	}
+	for index := range section.Findings {
+		group := &section.Findings[index]
+		group.RequiredInputs = organizationRequiredInputs(group.Checks)
+	}
 	return section, nil
 }
 
@@ -318,6 +322,25 @@ func bindOrganizationFindingGroups(report *organizationrules.Verification, secti
 			report.Checks[i].FindingID = ""
 		}
 	}
+}
+
+func organizationRequiredInputs(members []organizationFinding) []organizationConfigurationInput {
+	definitions := map[string]organizationConfigurationInput{}
+	for _, member := range members {
+		for _, input := range member.RequiredInputs {
+			definitions[input.Key] = input
+		}
+	}
+	keys := make([]string, 0, len(definitions))
+	for key := range definitions {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var inputs []organizationConfigurationInput
+	for _, key := range keys {
+		inputs = append(inputs, definitions[key])
+	}
+	return inputs
 }
 
 func groupedOrganizationSelectionFindings(section organizationAuditSection) []map[string]any {
@@ -349,11 +372,7 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 		ruleIDs, targets, gaps, fixes, evidence, constraints, attributes, attributeGaps := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 		presenceOnly, allAttributeGaps := true, true
 		impacts := []string{}
-		requiredInputs := map[string]organizationConfigurationInput{}
 		for _, member := range members {
-			for _, input := range member.RequiredInputs {
-				requiredInputs[input.Key] = input
-			}
 			ruleIDs = append(ruleIDs, member.RuleID)
 			if member.Target.ID != "" {
 				targets = append(targets, member.Target.ID)
@@ -450,16 +469,7 @@ func groupedOrganizationSelectionFindings(section organizationAuditSection) []ma
 			"expected_telemetry": []map[string]any{{"type": signal, "name": name, "attributes": attributes, "product_view": outcome}},
 			"follow_up_actions":  []string{"Select this finding and run $otel-instrument; it runs verification after implementation."},
 		}
-		if len(requiredInputs) > 0 {
-			inputKeys := make([]string, 0, len(requiredInputs))
-			for key := range requiredInputs {
-				inputKeys = append(inputKeys, key)
-			}
-			sort.Strings(inputKeys)
-			inputs := []organizationConfigurationInput{}
-			for _, key := range inputKeys {
-				inputs = append(inputs, requiredInputs[key])
-			}
+		if inputs := organizationRequiredInputs(members); len(inputs) > 0 {
 			row["required_inputs"] = inputs
 		}
 		if kind == "guidance" {
