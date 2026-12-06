@@ -392,29 +392,81 @@ inside `observed_telemetry`. Use **the generated trace** and a named span or
 signal in reader prose. Preserve the exact identifier in verification
 `trace_ids`, durable evidence, and Markdown `Technical Details` when needed.
 
-## Validate And Render Instrumentation
+## Validate, verify, and finalize instrumentation
 
-After writing instrumentation JSON, run:
+After writing instrumentation JSON, validate the implementation handoff:
 
 ```bash
 python3 "<directory-containing-loaded-SKILL.md>/scripts/observe_report.py" validate-flow \
   .observe/otel-audit.json \
   --selection-json .observe/otel-selection.json \
   --instrumentation-json .observe/otel-instrumentation.json
+```
 
-python3 "<directory-containing-loaded-SKILL.md>/scripts/observe_report.py" render-instrumentation-html \
+Continue directly into the sibling `otel-verify` workflow. Use the host's skill
+invocation when available; otherwise read `../../otel-verify/SKILL.md` and apply
+it in this task. Verify the same approved findings against the final code and
+keep the current organization-rules execution copy. Write the actual verification
+result to `.observe/otel-verify.json` and `.observe/otel-verify.md`, including
+exact blocked checks when a prerequisite is missing. During this nested workflow,
+defer final native organization verification and written-rule review until
+after the HTML finalization below. This ordering runs the final native checks
+once and keeps their report sections visible. Never create passing proof
+from implementation test results alone. An explicit user opt-out needs a bound
+`Not run` verification record with its reason.
+
+Then finalize the report:
+
+```bash
+python3 "<directory-containing-loaded-SKILL.md>/scripts/observe_report.py" finalize-instrumentation \
   .observe/otel-audit.json \
   -o .observe/otel-instrumentation.html \
   --selection-json .observe/otel-selection.json \
-  --instrumentation-json .observe/otel-instrumentation.json
+  --instrumentation-json .observe/otel-instrumentation.json \
+  --verify-json .observe/otel-verify.json
 ```
 
-After `$otel-verify` writes `.observe/otel-verify.json`, rerun validation and
-`render-instrumentation-html` with both the exact
-`--instrumentation-json .observe/otel-instrumentation.json` and
-`--verify-json .observe/otel-verify.json` paths. Do not infer the implementation
-overlay from the verification file's directory.
-The render command starts or reuses the restricted loopback report server and
+This command requires verification and rejects missing files, stale bindings,
+and incomplete finding coverage before changing the HTML. A valid blocked or
+partial record produces an explicitly unfinished report; `complete` becomes
+true only when both stages pass. Keep the exact implementation path rather than
+inferring it from the verification file's directory. The existing
+`render-instrumentation-html` command remains available for draft previews and
+does not replace this final step.
+
+After finalization, finish organization verification with the starting rules
+execution copy and the reviewed runtime inputs and configuration:
+
+```sh
+obstudio rules verify --project APP --rules FILE \
+  --audit APP/.observe/otel-audit.json \
+  --test-inputs INPUTS --configuration CONFIG \
+  --output APP/.observe/otel-verify.json \
+  --instrumentation-output APP/.observe/otel-instrumentation.json
+```
+
+Use the existing preflight's `reviewAgent` setting for written rules. Missing
+inputs, unsupported runtime features, and failed checks stay unfinished; report
+the exact prerequisite. If native checks already ran before finalization, rerun
+them on the final code with the same execution copy. Keep their resulting
+organization sections in both reports and check their statuses before claiming
+completion. Do not render either HTML report again after this step: rendering
+replaces native sections. If another render is necessary, repeat the native step.
+The finalization command's `complete` field describes the ordinary workflow.
+This skill is complete only when that field is true and the final native result
+is `PASS` or `REVIEWED`. Any required native failure, blocked check, or unresolved
+written instruction keeps the skill unfinished.
+
+Compare the ordinary organization-finding rows with the final native results.
+When they disagree, reconcile them with current evidence and investigate
+verifier disagreement before changing working application code. Update the
+ordinary overlays and their bindings as needed, run `finalize-instrumentation`
+again, then repeat the final native step. This also applies when native proof
+resolves an ordinary row that was waiting for verification. Report any remaining
+disagreement as unfinished; preserve the evidence instead of selecting the more
+favorable result. An ordinary workflow without organization rules skips this step.
+
+The finalization command starts or reuses the restricted loopback report server and
 returns browser-safe links for both `otel-instrumentation.html` and
 `otel.html`. Use those HTTP links in the final response without opening them
 automatically. Keep Markdown and JSON artifacts as absolute local-file links.

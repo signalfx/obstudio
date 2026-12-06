@@ -1171,7 +1171,7 @@ def cmd_finalize_audit(args: argparse.Namespace) -> int:
         args.html,
         render_html(
             report,
-            load_selection(None, report),
+            load_selection(None, report, audit_data=raw_report),
             source_root,
             args.html.resolve().parent,
             selection_is_explicit=bool(raw_report.get("review_selection")),
@@ -1490,6 +1490,13 @@ def cmd_finalize_instrumentation(args: argparse.Namespace) -> int:
             "verification report is missing; continue this instrumentation run "
             "with the otel-verify workflow and write the bound verification "
             "report, including any blocked checks, before finalizing"
+        )
+    raw = load_json(args.verify_json)
+    if raw.get("kind") != "otel-verify" and ("organization_rules" in raw or "organization_guidance" in raw):
+        fail(
+            "verification report contains only organization results; continue this "
+            "instrumentation run with otel-verify and write the complete bound "
+            "verification report before finalizing"
         )
     return cmd_render_instrumentation_html(args)
 

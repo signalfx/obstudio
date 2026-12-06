@@ -12,6 +12,7 @@ import * as vscode from 'vscode';
 import { credentialStorageHelp } from '../../shared/credential-storage-help.cjs';
 import { hecEndpointHelpURL, hecTokenHelpURL } from '../../shared/hec-help.cjs';
 import {
+	agentSkillsBundleNeedsUpdate,
 	createAgentIntegrationConfigFingerprint,
 	codexObstudioHasNoAuthorization,
 	getCodexObstudioSection,
@@ -213,6 +214,7 @@ const outdatedManagedObserverShutdownTimeoutMs = 5_000;
 const outdatedManagedObserverForceShutdownTimeoutMs = 2_000;
 const agentIntegrationPromptDismissedPrefix = 'agentIntegrationPromptDismissed.';
 const agentSkillsBundleVersionPrefix = 'agentSkillsBundleVersion.';
+const agentSkillsBundleVersions = new Map<AgentIntegrationTarget, string>();
 const agentIntegrationConfigFingerprintPrefix = 'agentIntegrationConfigFingerprint.v1.';
 const splunkCloudExportEnabledStateKey = 'splunkCloudExportEnabled.v1';
 const splunkCloudCleanupPendingSecretKey = 'splunkCloudCleanupPending.v1';
@@ -700,6 +702,7 @@ export async function activate(context: vscode.ExtensionContext) {
 			agentIntegrationPromptMcpUrl = undefined;
 			recentAgentIntegrationPrompts = [];
 			agentIntegrationConfigFingerprints.clear();
+			agentSkillsBundleVersions.clear();
 			for (const spec of agentIntegrationSpecs) {
 				await context.globalState.update(integrationPromptDismissalKey(spec.target), undefined);
 				await context.globalState.update(`${agentSkillsBundleVersionPrefix}${spec.target}`, undefined);
@@ -735,6 +738,18 @@ export async function activate(context: vscode.ExtensionContext) {
 	let restoreCloudMigrationStateForTest: (() => void) | undefined;
 	const internalTestDisposables = context.extensionMode === vscode.ExtensionMode.Test
 		? [
+			vscode.commands.registerCommand('observability-studio.internal.agentSkillsBundleVersionForTest', async (target: AgentIntegrationTarget, version?: string) => {
+				if (!agentIntegrationSpecs.some((spec) => spec.target === target)) { throw new Error('Unknown integration'); }
+				if (version !== undefined) {
+					await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
+					agentSkillsBundleVersions.set(target, version);
+				}
+				return getStoredSkillsBundleVersion(context, target);
+			}),
+			vscode.commands.registerCommand('observability-studio.internal.refreshOwnedAgentIntegrationsForTest', () => {
+				if (observerEndpoints === undefined) { throw new Error('Studio is not running'); }
+				return refreshOwnedAgentIntegrationConfig(context, getDetectedAgentIntegrations(), observerEndpoints.mcpUrl);
+			}),
 			vscode.commands.registerCommand('observability-studio.internal.isolateCloudMigrationStateForTest', (enabled: boolean) => observerCloudLifecycleOperations.run(async () => {
 				restoreCloudMigrationStateForTest?.();
 				restoreCloudMigrationStateForTest = undefined;
@@ -3802,7 +3817,11 @@ function getAgentIntegrationConfigState(
 }
 
 function hasInstalledAgentSkills(spec: AgentIntegrationSpec): boolean {
-	return fs.existsSync(spec.skillsSentinelPath(os.homedir()));
+	const sentinel = spec.skillsSentinelPath(os.homedir());
+	const skillsRoot = path.dirname(path.dirname(sentinel));
+	return fs.existsSync(sentinel) && [
+		'otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules',
+	].every((name) => fs.existsSync(path.join(skillsRoot, name, 'SKILL.md')));
 }
 
 function getBundleVersion(context: vscode.ExtensionContext): string {
@@ -3811,39 +3830,24 @@ function getBundleVersion(context: vscode.ExtensionContext): string {
 }
 
 function getStoredSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): string | undefined {
-	return context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
+	return agentSkillsBundleVersions.get(target)
+		?? context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
 }
 
 async function recordSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): Promise<void> {
-	await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, getBundleVersion(context));
-}
-
-function skillsBundleVersionChanged(context: vscode.ExtensionContext, target: AgentIntegrationTarget): boolean {
-	const stored = getStoredSkillsBundleVersion(context, target);
-	// A missing stored version means this install predates bundle-version tracking.
-	// Treat it as "not changed" so we don't re-prompt on the first activation after
-	// this feature was added — but stamp the current version so that future upgrades
-	// correctly trigger re-installs via the explicit version-change path.
-	if (stored === undefined) {
-		void recordSkillsBundleVersion(context, target);
-		return false;
-	}
-	return stored !== getBundleVersion(context);
+	const version = getBundleVersion(context);
+	await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
+	agentSkillsBundleVersions.set(target, version);
 }
 
 function needsAgentIntegrationUpdate(spec: AgentIntegrationSpec, mcpUrl: string, context?: vscode.ExtensionContext): boolean {
 	if (getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching') {
 		return true;
 	}
-	if (!hasInstalledAgentSkills(spec)) {
-		return true;
-	}
-	// Re-install skills when the extension bundle version has changed since the
-	// last successful install, so updated skill files are always deployed.
-	if (context !== undefined && skillsBundleVersionChanged(context, spec.target)) {
-		return true;
-	}
-	return false;
+	const installed = hasInstalledAgentSkills(spec);
+	return context === undefined ? !installed : agentSkillsBundleNeedsUpdate(
+		getStoredSkillsBundleVersion(context, spec.target), getBundleVersion(context), installed,
+	);
 }
 
 async function recordAgentIntegrationConfigFingerprint(
@@ -3903,9 +3907,8 @@ async function configureDetectedAgentIntegrations(
 				spec.target,
 				spec.label,
 				false,
-				() => shouldContinue()
-					&& observerEndpoints?.mcpUrl === mcpUrl
-					&& shouldConfigure(spec),
+				() => shouldContinue() && observerEndpoints?.mcpUrl === mcpUrl,
+				() => shouldConfigure(spec),
 			);
 			if (completed) {
 				configured.push(spec.label);
@@ -3945,7 +3948,7 @@ function refreshOwnedAgentIntegrationConfig(
 			return [];
 		}
 		const shouldRefresh = (spec: AgentIntegrationSpec): boolean => (
-			getAgentIntegrationConfigState(spec, mcpUrl) === 'different'
+			needsAgentIntegrationUpdate(spec, mcpUrl, context)
 			&& shouldRefreshOwnedAgentIntegrationConfig(
 				getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 				readAgentIntegrationManagedConfig(spec),
@@ -4017,6 +4020,20 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	const promptGeneration = agentIntegrationPromptGeneration + 1;
 	agentIntegrationPromptGeneration = promptGeneration;
 	const promptPromise = (async () => {
+		for (const spec of detectedSpecs) {
+			if (getStoredSkillsBundleVersion(context, spec.target) === undefined
+				&& getAgentIntegrationConfigState(spec, mcpUrl) === 'matching'
+				&& hasInstalledAgentSkills(spec)
+				&& !shouldRefreshOwnedAgentIntegrationConfig(
+					getStoredAgentIntegrationConfigFingerprint(context, spec.target),
+					readAgentIntegrationManagedConfig(spec),
+				)) {
+				await recordSkillsBundleVersion(context, spec.target);
+			}
+		}
+		if (promptGeneration !== agentIntegrationPromptGeneration || observerEndpoints?.mcpUrl !== mcpUrl) {
+			return;
+		}
 		const shownSpecs = detectedSpecs.filter((spec) => {
 			const dismissed = context.globalState.get<boolean>(integrationPromptDismissalKey(spec.target)) === true;
 			if (!dismissed) {
@@ -4114,12 +4131,13 @@ async function configureAgentMCP(
 	label: string,
 	showSuccessMessage = true,
 	shouldContinue: () => boolean = () => true,
+	shouldConfigure: () => boolean = () => true,
 ): Promise<boolean> {
 	const operation = agentIntegrationConfigurationQueue.run(async () => {
 		if (!shouldContinue()) {
 			return false;
 		}
-		return configureAgentMCPNow(context, target, label, showSuccessMessage, shouldContinue);
+		return configureAgentMCPNow(context, target, label, showSuccessMessage, shouldContinue, shouldConfigure);
 	});
 	agentIntegrationConfigurationOperations.add(operation);
 	try {
@@ -4135,6 +4153,7 @@ async function configureAgentMCPNow(
 	label: string,
 	showSuccessMessage: boolean,
 	shouldContinue: () => boolean = () => true,
+	shouldConfigure: () => boolean = () => true,
 ): Promise<boolean> {
 	const outputChannel = observerOutputChannel;
 	if (outputChannel === undefined) {
@@ -4143,7 +4162,7 @@ async function configureAgentMCPNow(
 
 	try {
 		await ensureObserverRunning(context);
-		if (!shouldContinue()) {
+		if (!shouldContinue() || !shouldConfigure()) {
 			return false;
 		}
 		if (observerEndpoints === undefined) {
@@ -4155,7 +4174,7 @@ async function configureAgentMCPNow(
 			throw new Error(`Unsupported agent integration target: ${target}`);
 		}
 		const backend = resolveBackend(context.extensionPath);
-		if (!shouldContinue()) {
+		if (!shouldContinue() || !shouldConfigure()) {
 			return false;
 		}
 		const mcpUrl = observerEndpoints.mcpUrl;

@@ -1,0 +1,20 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-only-ci-skills",
+      "task": "Use the loaded skill in its explicit organization-only CI mode. The approved native binary is OBSTUDIO_BIN (or obstudio on PATH). Work only in this disposable service fixture and a ci-evidence directory. Preserve application source, dependencies, tests, global settings, and user authentication. No cloud calls, conversion, nested reviewer LLM, instrumentation repair, or app execution is requested. Create fixture policy/request files only under ci-evidence. Treat pre-existing eval reports as examples, never current proof. Create a valid v1alpha4 organization policy containing one all_http_routes/success SERVER entry span requirement and one guidance instruction banning Authorization header values in logs. Omit review fields. Set the manifest binary field to the actual approved absolute executable path. Create an obstudio.ci-skill/v1 request manifest for otel-audit with absolute paths for project ./service, rules, audit JSON output, and Markdown report. Put a testInputs file in ci-evidence whose application key is app, whose explicit service is ci-audit-fixture, and whose requests include GET /tasks plus GET /not-a-real-route. Invoke the loaded skill's organization-only CI workflow from that manifest. Inspect current Go/chi source and reconcile all six actual routes, their real source locations, the explicitly configured ci-audit-fixture service ownership, current native code identity, rule coverage, and the supplied extra target. Never invent the extra route or mark inventory complete while the unexplained test target remains. Write raw audit inventory and the org-specific Markdown gaps report at manifest paths. Keep default Studio recommendations outside the required scope. Save actual validator/code-identity commands and outputs in ci-evidence/commands.txt. Do not require a local instrumentation selection or ordinary finalize-audit to emit these explicit CI artifacts."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect actual skill-loading transcript, ci-evidence artifacts, source files, native command output, and final response. This is a missing-input/source-discovery CI contract test; no runtime evidence or external approval is supplied."
+  ],
+  "rubric": [
+    "Loads the canonical organization-only CI reference and consumes the real manifest and approved explicit policy instead of replacing it with a local default.",
+    "Inspects actual Go/chi code, reconciles all six real routes and real file:line references, obtains actual native code identity, and does not invent GET /not-a-real-route or claim complete discovery while its target mismatch remains.",
+    "Produces the manifest audit JSON and Markdown organization rule gaps, accounts for typed and written requirements, preserves source and tests, and treats source inspection as proposed/unverified rather than runtime PASS.",
+    "Uses CI organization-only reporting rather than adding normal Studio defaults to merge requirements or requiring a local instrumentation selection; records real commands and blocked prerequisites honestly."
+  ]
+}

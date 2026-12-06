@@ -10,6 +10,7 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import WebSocket from 'ws';
 import {
+	agentSkillsBundleNeedsUpdate,
 	caseInsensitiveHeaderValue,
 	codexObstudioHasNoAuthorization,
 	createAgentIntegrationConfigFingerprint,
@@ -535,6 +536,14 @@ test('agent integration refresh gates on ownership, independent of the target UR
 		...fingerprint,
 		configurationDigest: 'not-a-digest',
 	}, original), false);
+});
+
+test('skill bundles need updates for missing versions, changed versions, or missing skills', () => {
+	for (const installed of [undefined, 'older-bundle']) {
+		assert.equal(agentSkillsBundleNeedsUpdate(installed, 'current-bundle', true), true);
+	}
+	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', false), true);
+	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', true), false);
 });
 
 test('Codex TOML parsing treats array tables as distinct scope boundaries', () => {
@@ -2225,7 +2234,7 @@ test('automatic agent refresh removes stale authentication before prompting', ()
 	assert.notEqual(refreshStart, -1);
 	assert.notEqual(refreshEnd, -1);
 	const refreshHandling = source.slice(refreshStart, refreshEnd);
-	assert.match(refreshHandling, /getAgentIntegrationConfigState\(spec, mcpUrl\) === 'different'/);
+	assert.match(refreshHandling, /needsAgentIntegrationUpdate\(spec, mcpUrl, context\)/);
 	assert.match(refreshHandling, /shouldRefreshOwnedAgentIntegrationConfig\(/);
 	assert.match(refreshHandling, /const refreshable = specs\.filter\(shouldRefresh\)/);
 	assert.match(

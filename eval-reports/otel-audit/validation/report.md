@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-audit |
-| Run ID | 20261206T003108934844Z |
+| Run ID | 20261206T081512525815Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -18,7 +18,11 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Eval | Service | Prompts | Eval File | Sanity Checks | Rubric Checks | Runtime Checks |
 |---|---|---:|---|---:|---:|---:|
 | go/chi-basic/qual/audit | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/audit.json | 0 | 11 | 0 |
-| go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-organization-report-rendering.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-audit-ci | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-ci.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-audit-ci-assessments | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-ci-assessments.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-audit-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-organization-report-rendering.json | 0 | 7 | 0 |
+| go/chi-basic/qual/otel-audit-setup-resume | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-audit-setup-resume.json | 0 | 5 | 0 |
+| go/chi-basic/qual/otel-audit-source-gaps | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-audit-source-gaps.json | 0 | 12 | 0 |
 | go/chi-partial/qual/audit | go/chi-partial | 2 | evals/go/chi-partial/eval/qual/audit.json | 0 | 6 | 0 |
 | go/kvstore/qual/audit | go/kvstore | 2 | evals/go/kvstore/eval/qual/audit.json | 0 | 7 | 0 |
 | go/native-genai-demo/qual/audit | go/native-genai-demo | 1 | evals/go/native-genai-demo/eval/qual/audit.json | 0 | 6 | 0 |
