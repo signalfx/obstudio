@@ -259,6 +259,7 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 			Inventory    organizationrules.Inventory `json:"inventory"`
 			Current      json.RawMessage             `json:"current_instrumentation"`
 			Organization organizationAuditSection    `json:"organization_rules"`
+			Verification json.RawMessage             `json:"verification"`
 		}
 		if err := json.Unmarshal(raw, &report); err != nil {
 			return err
@@ -285,12 +286,19 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 		if finalCode != code {
 			return errors.New("application changed during the source audit; rerun the audit")
 		}
+		sections := map[string]any{}
 		if !currentSourceOnly {
 			section.RulesSource = readRulesSource(auditRules)
 			section.Discovery = &organizationSourceDiscovery{Complete: report.Inventory.Complete, Limitations: report.Inventory.Limitations}
 			section.AuditFindings = organizationSelectionFindings(section)
+			verification, err := linkOrganizationVerification(section, report.Verification)
+			if err != nil {
+				return err
+			}
+			sections["verification"] = verification
 		}
-		if err := organizationrules.MergeSection(auditReport, "organization_rules", section); err != nil {
+		sections["organization_rules"] = section
+		if err := organizationrules.MergeSections(auditReport, sections); err != nil {
 			return err
 		}
 		if currentSourceOnly {

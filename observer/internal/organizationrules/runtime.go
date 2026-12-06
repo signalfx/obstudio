@@ -87,6 +87,12 @@ func excludedSourcePath(name string) bool {
 }
 
 func MergeSection(path, section string, value any) error {
+	return MergeSections(path, map[string]any{section: value})
+}
+
+// MergeSections publishes related report sections together, so references never
+// become visible before the definitions they point to.
+func MergeSections(path string, sections map[string]any) error {
 	data, err := ReadReport(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -97,12 +103,17 @@ func MergeSection(path, section string, value any) error {
 			return fmt.Errorf("read existing report: %w", err)
 		}
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return err
+	if document == nil {
+		return errors.New("report must contain a JSON object")
 	}
-	document[section] = encoded
-	encoded, err = json.MarshalIndent(document, "", "  ")
+	for section, value := range sections {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		document[section] = encoded
+	}
+	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return err
 	}

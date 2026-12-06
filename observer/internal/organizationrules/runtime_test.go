@@ -647,3 +647,50 @@ func run() error {
 	return provider.Shutdown(shutdown)
 }
 `
+
+func TestMergeSectionsPublishesRelatedReferencesTogether(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.json")
+	original := []byte(`{"keep":{"value":1},"organization_rules":{"old":true}}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MergeSections(path, map[string]any{"organization_rules": map[string]any{"refs": []string{"check"}}, "verification": map[string]any{"scenarios": []string{"check"}}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	if string(result["keep"]) == "" || string(result["verification"]) == "" || strings.Contains(string(result["organization_rules"]), "old") {
+		t.Fatal(string(data))
+	}
+	if err := MergeSections(path, map[string]any{"organization_rules": "changed", "verification": make(chan int)}); err == nil {
+		t.Fatal("accepted an unencodable section")
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(data) {
+		t.Fatal("failed update left partial references")
+	}
+}
+
+func TestMergeSectionsRejectsNonObjectWithoutChangingReport(t *testing.T) {
+	for _, original := range []string{"null", "[]", `"text"`} {
+		t.Run(original, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.json")
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := MergeSections(path, map[string]any{"verification": map[string]any{}}); err == nil {
+				t.Fatal("accepted a non-object report")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || string(after) != original {
+				t.Fatal("invalid report was changed", err)
+			}
+		})
+	}
+}
