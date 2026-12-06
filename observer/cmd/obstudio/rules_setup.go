@@ -62,8 +62,6 @@ func resolveRulesWithSetup(ctx context.Context, project, studioURL string, input
 		if !sameRulesSetupFolder(project, status.StudioFolder) {
 			return failed, errors.New("the running Studio uses a different rules folder; select its --studio-url explicitly or stop it from its owner before retrying")
 		}
-		// The folder identity becomes the verified running instance's identity.
-		input.ExpectedStudioID = status.StudioID
 	} else if err := status.CheckStudio(input.ExpectedStudioID); err != nil {
 		return failed, err
 	}
@@ -80,6 +78,10 @@ func resolveRulesWithSetup(ctx context.Context, project, studioURL string, input
 		} else if doc.Setup != nil {
 			status, failed = *doc.Setup, doc
 			lastState = rulesSetupState(status)
+		} else if err != nil {
+			return failed, err
+		} else {
+			return failed, errors.New("Studio returned no completed rules setup; update Studio and retry")
 		}
 	}
 	fmt.Fprintf(options.output, "Finish organization rules setup in Studio:\n%s\nWaiting for setup. Press Ctrl+C to stop waiting.\n", status.UIURL)

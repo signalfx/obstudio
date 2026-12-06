@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261206T010730145880Z",
+    "run_id": "20261206T012948756513Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -986,7 +986,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "5fdaa914d477e41446c54e79837f564eff2c5cfa3b80f363d3201acde4b00471",
+    "digest": "71e141f68469928f223a3e5ab7c2513b29133c6a2467aff32728f48efb1dbc0d",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1202,8 +1202,8 @@
       "observer/cmd/obstudio/rules_reports_test.go": "cf07e55b2174e867d2829ad74600d6576adcbb4f39563b799ca577434bd257d4",
       "observer/cmd/obstudio/rules_review.go": "5c7dae96e90dd7910774cf0890676ee0d6306cad0aab3c7d87dc6f0bbbf6bb63",
       "observer/cmd/obstudio/rules_selection.go": "2c11f33d250120dcc34fde4b3ecffaf75ec2d2887cdb14993795c25160917fc5",
-      "observer/cmd/obstudio/rules_setup.go": "77776a0fef54fe4b0b9c7f777099497cec22fa5d7de47bf896d28321197d90f5",
-      "observer/cmd/obstudio/rules_setup_test.go": "0d44d62a86d1d57d964b52a18155923968d81e2b0869182afe796d4e55567ed6",
+      "observer/cmd/obstudio/rules_setup.go": "ae3277adbe960182c8b7049ae803cff5725b8c4ecbabb9f6c40bf8351c684677",
+      "observer/cmd/obstudio/rules_setup_test.go": "27e6bd13a151bc2af63450e1811f94256d277d1a91dabdf1b1cf83616c7bee84",
       "observer/cmd/obstudio/rules_source.go": "55759ac5067f984e17d58a80101696284c5f51947c185041b9844324bccd331c",
       "observer/cmd/obstudio/rules_source_audit.go": "31c7086a948d5d97a9072077fb960b56f514e31acc1d56ff9e32e5e79131d6d2",
       "observer/cmd/obstudio/rules_source_audit_test.go": "c89f354fbf85c342c2d5a956e0214c1dc4917093d6c8611cd0d1ef20844dadff",

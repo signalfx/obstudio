@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,6 +109,58 @@ func TestRulesSetupExistingStudioAndBrowserFallback(t *testing.T) {
 				t.Fatal(doc, err, opens, output.String())
 			}
 		})
+	}
+}
+
+func TestRulesSetupReturnsResolveFailureWithoutSetup(t *testing.T) {
+	for _, initiallyConfigured := range []bool{true, false} {
+		for _, transportFailure := range []bool{true, false} {
+			name := fmt.Sprintf("configured=%t/transport=%t", initiallyConfigured, transportFailure)
+			t.Run(name, func(t *testing.T) {
+				w, server, failed := rulesSetupFixture(t)
+				polls, resolves, opens := 0, 0, 0
+				resolveErr := errors.New("rules service unavailable")
+				services := rulesSetupServices{
+					pollDelay: time.Millisecond,
+					open:      func(string) error { opens++; return nil },
+					request: func(_ context.Context, _, action string, _, result any) error {
+						if action == "status" {
+							polls++
+							if polls > 2 || (initiallyConfigured && polls > 1) {
+								t.Fatal("kept polling after a terminal resolve failure")
+							}
+							status := w.SetupStatus(server.URL)
+							if initiallyConfigured || polls == 2 {
+								status.Status = "configured"
+								status.LastFailure = nil
+							}
+							*result.(*organizationrules.Setup) = status
+							return nil
+						}
+						resolves++
+						if transportFailure {
+							return resolveErr
+						}
+						return nil // No rules or setup information in the response.
+					},
+				}
+				_, err := resolveRulesWithSetup(context.Background(), w.Root, server.URL, organizationrules.LoadRequest{Required: true}, failed, rulesSetupOptions{timeout: time.Second, output: &bytes.Buffer{}}, services)
+				if transportFailure {
+					if !errors.Is(err, resolveErr) {
+						t.Fatalf("lost resolve error: %v", err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), "no completed rules setup") {
+					t.Fatalf("accepted incomplete response: %v", err)
+				}
+				wantOpens := 1
+				if initiallyConfigured {
+					wantOpens = 0
+				}
+				if resolves != 1 || opens != wantOpens {
+					t.Fatal("unexpected retry or browser open", resolves, opens)
+				}
+			})
+		}
 	}
 }
 
