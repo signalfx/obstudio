@@ -127,6 +127,10 @@ class JsonApprovalFlowGuidanceTest(unittest.TestCase):
         self.assertIn("--instrumentation-output APP/.observe/otel-instrumentation.json", flow[native:])
         self.assertIn("Do not render either HTML report again after this step", flow[native:])
         self.assertIn("An ordinary workflow without organization rules skips this step", flow[native:])
+        self.assertIn("This skill is complete only when that field is true", flow[native:])
+        self.assertIn("is `PASS` or `REVIEWED`", flow[native:])
+        self.assertIn("again, then repeat the final native step", flow[native:])
+        self.assertIn("Report any remaining\ndisagreement as unfinished", flow[native:])
 
     def test_html_reports_use_returned_loopback_links(self) -> None:
         text = " ".join(

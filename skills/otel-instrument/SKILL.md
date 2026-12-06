@@ -1956,7 +1956,10 @@ selection, and run `finalize-instrumentation` with the resulting verification
 overlay. Run final native organization verification after this finalization,
 as described in the handoff, so rendering retains its results. A blocked check
 still needs a bound verification record; do not stop after a preview or a native
-organization-check result alone.
+organization-check result alone. Completion requires both the ordinary
+`complete: true` result and final native `PASS` or `REVIEWED` when organization
+rules apply. Reconcile conflicting results with current evidence, then finalize
+the ordinary report and repeat the native step as described in the handoff.
 Do not tell the user to rerun `$otel-verify`; name the concrete remaining repair,
 runtime prerequisite, or product-evidence step instead.
 

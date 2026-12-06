@@ -452,7 +452,19 @@ them on the final code with the same execution copy. Keep their resulting
 organization sections in both reports and check their statuses before claiming
 completion. Do not render either HTML report again after this step: rendering
 replaces native sections. If another render is necessary, repeat the native step.
-An ordinary workflow without organization rules skips this step.
+The finalization command's `complete` field describes the ordinary workflow.
+This skill is complete only when that field is true and the final native result
+is `PASS` or `REVIEWED`. Any required native failure, blocked check, or unresolved
+written instruction keeps the skill unfinished.
+
+Compare the ordinary organization-finding rows with the final native results.
+When they disagree, reconcile them with current evidence and investigate
+verifier disagreement before changing working application code. Update the
+ordinary overlays and their bindings as needed, run `finalize-instrumentation`
+again, then repeat the final native step. This also applies when native proof
+resolves an ordinary row that was waiting for verification. Report any remaining
+disagreement as unfinished; preserve the evidence instead of selecting the more
+favorable result. An ordinary workflow without organization rules skips this step.
 
 The finalization command starts or reuses the restricted loopback report server and
 returns browser-safe links for both `otel-instrumentation.html` and
