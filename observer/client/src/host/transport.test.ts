@@ -6,6 +6,9 @@ import {
   callObserverHostCloud,
   ObserverHostCloudRequestError,
   observerFetch,
+  saveObserverFile,
+  readObserverViewState,
+  writeObserverViewState,
   subscribeObserverHostTelemetry,
 } from "./transport";
 
@@ -23,6 +26,8 @@ type PostedMessage = {
 };
 
 afterEach(() => {
+  document.querySelector('meta[name="obstudio-host-capabilities"]')?.remove();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -62,6 +67,205 @@ describe("Splunk Observability Studio host transport", () => {
     expect(posted.some((message) => message.type === "obstudio.host.cancel")).toBe(false);
     const health = observerFetch("/api/health");
     respond(posted.at(-1), true, { body: "{}", status: 200, statusText: "OK" });
+    expect((await health).status).toBe(200);
+  });
+
+  it("stores recoverable UI drafts without replacing other host state", async () => {
+    let state: unknown = { otherPanel: { enabled: true } };
+    const api = { postMessage: vi.fn(), getState: () => state, setState: (value: unknown) => { state = value; } };
+    vi.stubGlobal("acquireVsCodeApi", () => api);
+    await writeObserverViewState("organization-rules-draft", { yaml: "draft" });
+    expect(await readObserverViewState("organization-rules-draft")).toEqual({ yaml: "draft" });
+    expect(state).toEqual({ otherPanel: { enabled: true }, "organization-rules-draft": { yaml: "draft" } });
+    await writeObserverViewState("organization-rules-draft", null);
+    expect(state).toEqual({ otherPanel: { enabled: true }, "organization-rules-draft": null });
+  });
+  it.each(["other-panel", 3, ["other-panel"]])("does not claim a draft was saved over an incompatible host snapshot (%j)", async state => {
+    const setState = vi.fn();
+    vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage: vi.fn(), getState: () => state, setState }));
+    expect(await writeObserverViewState("organization-rules-draft", { yaml: "draft" })).toBe(false);
+    expect(setState).not.toHaveBeenCalled();
+  });
+  it("uses advertised persistent storage when the legacy snapshot is incompatible", async () => {
+    const posted: PostedMessage[] = [];
+    const setState = vi.fn();
+    vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage: (value: PostedMessage) => posted.push(value), getState: () => ["other-panel"], setState }));
+    const meta = document.createElement("meta"); meta.name = "obstudio-host-capabilities"; meta.content = "view-state"; document.head.append(meta);
+    const pending = writeObserverViewState("organization-rules-draft", { yaml: "draft" });
+    respond(posted.at(-1), true, null);
+    expect(await pending).toBe(true);
+    expect(setState).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{ yaml: "new draft" }, null], [{ yaml: "new draft" }, { yaml: "old draft" }],
+    [null, { yaml: "old draft" }],
+  ])("recovers the newest fallback after a persistent write fails (%j)", async (value, stale) => {
+    let state: unknown = { otherPanel: true };
+    const posted: PostedMessage[] = [];
+    const api = { postMessage: (m: PostedMessage) => posted.push(m), getState: () => state, setState: (next: unknown) => { state = next; } };
+    vi.stubGlobal("acquireVsCodeApi", () => api);
+    const meta = document.createElement("meta"); meta.name = "obstudio-host-capabilities"; meta.content = "view-state"; document.head.append(meta);
+    const write = writeObserverViewState("organization-rules-draft", value);
+    respond(posted.at(-1), false);
+    expect(await write).toBe(true);
+    vi.stubGlobal("acquireVsCodeApi", () => api);
+    const count = posted.length;
+    const read = readObserverViewState("organization-rules-draft");
+    if (posted.length > count) respond(posted.at(-1), true, stale);
+    expect(await read).toEqual(value);
+    expect(state).toMatchObject({ otherPanel: true });
+  });
+  it("does not let an older write acknowledgement discard a newer fallback", async () => {
+    let state: unknown = {};
+    const posted: PostedMessage[] = [];
+    vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage: (m: PostedMessage) => posted.push(m), getState: () => state, setState: (next: unknown) => { state = next; } }));
+    const meta = document.createElement("meta"); meta.name = "obstudio-host-capabilities"; meta.content = "view-state"; document.head.append(meta);
+    const first = writeObserverViewState("organization-rules-draft", { yaml: "first" }); const firstRequest = posted.at(-1);
+    const second = writeObserverViewState("organization-rules-draft", { yaml: "second" });
+    respond(posted.at(-1), false); expect(await second).toBe(true);
+    respond(firstRequest, true, null); expect(await first).toBe(true);
+    const count = posted.length; const read = readObserverViewState("organization-rules-draft");
+    if (posted.length > count) respond(posted.at(-1), true, { yaml: "first" });
+    expect(await read).toEqual({ yaml: "second" });
+  });
+  it("uses persistent state after a confirmed write and keeps a newer write over an in-flight read", async () => {
+    let state: unknown = {};
+    const posted: PostedMessage[] = [];
+    vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage: (m: PostedMessage) => posted.push(m), getState: () => state, setState: (next: unknown) => { state = next; } }));
+    const meta = document.createElement("meta"); meta.name = "obstudio-host-capabilities"; meta.content = "view-state"; document.head.append(meta);
+    const write = writeObserverViewState("organization-rules-draft", { yaml: "first" });
+    respond(posted.at(-1), true, null); await write;
+    const confirmed = readObserverViewState("organization-rules-draft");
+    respond(posted.at(-1), true, { yaml: "host update" });
+    expect(await confirmed).toEqual({ yaml: "host update" });
+    const reading = readObserverViewState("organization-rules-draft"); const readRequest = posted.at(-1);
+    const newer = writeObserverViewState("organization-rules-draft", null);
+    respond(posted.at(-1), true, null); await newer;
+    respond(readRequest, true, { yaml: "old draft" });
+    expect(await reading).toBeNull();
+  });
+  it("reports unsaved browser drafts instead of claiming recovery is available", async () => {
+    expect(await writeObserverViewState("organization-rules-draft", {yaml:"uploaded draft"})).toBe(false);
+    expect(await readObserverViewState("organization-rules-draft")).toBeUndefined();
+    expect(await writeObserverViewState("organization-rules-draft", null)).toBe(true);
+  });
+  it.each(["get", "set"])("uses persistent storage when legacy %sState fails", async failing => {
+    const posted: PostedMessage[] = [];
+    vi.stubGlobal("acquireVsCodeApi", () => ({postMessage:(value:PostedMessage)=>posted.push(value), getState:()=>{if(failing==="get")throw Error("unavailable"); return {};}, setState:()=>{throw Error("unavailable");}}));
+    const meta = document.createElement("meta"); meta.name="obstudio-host-capabilities"; meta.content="view-state"; document.head.append(meta);
+    const pending = writeObserverViewState("organization-rules-draft", {yaml:"draft"});
+    respond(posted.at(-1), true, null);
+    expect(await pending).toBe(true);
+  });
+  it("isolates unavailable or failing draft storage from normal host requests", async () => {
+    const posted: PostedMessage[] = [];
+    vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage: (m: PostedMessage) => posted.push(m), getState: () => { throw Error("storage unavailable"); }, setState: vi.fn() }));
+    expect(await readObserverViewState("organization-rules-draft")).toBeUndefined();
+    expect(await writeObserverViewState("organization-rules-draft", {})).toBe(false);
+    const health = observerFetch("/api/health");
+    respond(posted.at(-1), true, { body: "{}", status: 200, statusText: "OK" });
+    expect((await health).status).toBe(200);
+  });
+  it("clears an oversized recovery snapshot instead of silently keeping an older draft", async () => {
+    const { posted } = installHost();
+    const meta = document.createElement("meta"); meta.name = "obstudio-host-capabilities"; meta.content = "view-state"; document.head.append(meta);
+    const writing = writeObserverViewState("organization-rules-draft", {yaml: "x".repeat(3 * 1024 * 1024)});
+    expect(posted.at(-1)?.request).toEqual({ kind: "view-state", key: "organization-rules-draft", state: null });
+    respond(posted.at(-1), true, null);
+    expect(await writing).toBe(false);
+  });
+  it("accepts the conversion job upload envelope and rejects oversized requests before waiting on the editor", async () => {
+    const path = "/api/organization/rules/jobs";
+    const { posted } = installHost();
+    const input = {source:{content:"x".repeat(1024 * 1024)}};
+    const body = JSON.stringify({ action: "convert", input });
+    const pending = observerFetch(path, {method:"POST",body});
+    expect(posted.at(-1)?.request?.body).toBe(body);
+    respond(posted.at(-1),true,{status:200,statusText:"OK",body:"{}"});
+    expect((await pending).status).toBe(200);
+    await expect(observerFetch(path, {method:"POST",body:"x".repeat(2 * 1024 * 1024 + 1)})).rejects.toThrow("too large");
+    const health = observerFetch("/api/health");
+    respond(posted.at(-1),true,{status:200,statusText:"OK",body:"{}"});
+    expect((await health).status).toBe(200);
+  });
+  it("downloads in a browser with the full content and delayed URL cleanup", async () => {
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:rules");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.isConnected).toBe(true);
+      expect(this.download).toBe("rules.yaml");
+    });
+    await expect(saveObserverFile("rules.yaml", "# unfinished draft\nrules: [")).resolves.toBe("started");
+    expect(click).toHaveBeenCalledOnce();
+    expect(await (createObjectURL.mock.calls[0][0] as Blob).text()).toBe("# unfinished draft\nrules: [");
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:rules");
+    expect(document.querySelector('a[download="rules.yaml"]')).toBeNull();
+  });
+
+  it("uses the native save adapter and distinguishes completion, cancellation, and failure", async () => {
+    const { posted } = installHost();
+    const meta = document.createElement("meta");
+    meta.name = "obstudio-host-capabilities"; meta.content = "save-file"; document.head.append(meta);
+    const saved = saveObserverFile("rules.yaml", "rules: []");
+    const request = posted.at(-1);
+    expect(request?.request).toEqual({kind:"save-file",fileName:"rules.yaml",content:"rules: []"});
+    respond(request,true,{saved:true}); await expect(saved).resolves.toBe("saved");
+    const cancelled = saveObserverFile("rules.yaml", "draft");
+    respond(posted.at(-1),true,{saved:false}); await expect(cancelled).resolves.toBe("cancelled");
+    const failed = saveObserverFile("rules.yaml", "draft");
+    const failure = expect(failed).rejects.toThrow("The IDE request failed");
+    respond(posted.at(-1),false); await failure;
+    const health = observerFetch("/api/health");
+    respond(posted.at(-1),true,{body:"{}",status:200,statusText:"OK"});
+    expect((await health).status).toBe(200);
+  });
+
+  it("fails only the missing save capability while existing editor requests still work", async () => {
+    const { posted } = installHost();
+    await expect(saveObserverFile("rules.yaml", "draft")).rejects.toThrow("updated Studio extension");
+    expect(posted).toHaveLength(0);
+    const health = observerFetch("/api/health");
+    respond(posted.at(-1),true,{body:"{}",status:200,statusText:"OK"});
+    expect((await health).status).toBe(200);
+  });
+  it("gives connection setup and disconnect their longer deadline", async () => {
+    vi.useFakeTimers();
+    const { posted } = installHost();
+    const connecting = observerFetch("/api/organization/rules/connections/save", { method: "POST" });
+    const connectionRequest = posted.at(-1);
+    const health = observerFetch("/api/health");
+    const timeout = expect(health).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(45_000);
+    await timeout;
+    respond(connectionRequest, true, { body: '{"id":"saved"}', status: 200, statusText: "OK" });
+    expect(await (await connecting).json()).toEqual({ id: "saved" });
+    const disconnecting = observerFetch("/api/organization/rules/connections/disconnect", { method: "POST" });
+    const disconnectTimeout = expect(disconnecting).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(60_001);
+    await disconnectTimeout;
+  });
+
+  it("allows model discovery to use its backend budget and isolates a failure from other requests", async () => {
+    vi.useFakeTimers();
+    const { posted } = installHost();
+    const models = observerFetch("/api/organization/rules/models", { method: "POST", body: JSON.stringify({agent:"codex"}) });
+    const request = posted.at(-1);
+    expect(request?.request?.path).toBe("/api/organization/rules/models");
+    await vi.advanceTimersByTimeAsync(20_001);
+    respond(request, true, { body: '{"agent":"codex","models":[]}', status: 200, statusText: "OK" });
+    expect(await (await models).json()).toEqual({ agent:"codex", models:[] });
+    const failing = observerFetch("/api/organization/rules/models", { method: "POST" });
+    const rejected = expect(failing).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(30_001); await rejected;
+    const health = observerFetch("/api/health");
+    respond(posted.at(-1), true, { body:"{}", status:200, statusText:"OK" });
     expect((await health).status).toBe(200);
   });
 

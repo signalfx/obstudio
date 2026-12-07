@@ -1,10 +1,66 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestEditorDefaultsFollowShellAndEnvFileSettings(t *testing.T) {
+	for _, mode := range []string{"default-file", "explicit-file", "shell", "no-file"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			path := filepath.Join(home, ".obstudio", "env")
+			t.Setenv("OBSTUDIO_ENV_FILE", "")
+			if mode == "explicit-file" {
+				path = filepath.Join(home, "custom.env")
+				t.Setenv("OBSTUDIO_ENV_FILE", path)
+			}
+			contents := ""
+			for _, suffix := range []string{"RULES_WORKSPACE_ROOT", "CODEX_PATH", "CLAUDE_PATH"} {
+				key := "OBSTUDIO_" + suffix
+				t.Setenv(key, "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("OBSTUDIO_EDITOR_DEFAULT_"+suffix, "editor-"+suffix)
+				contents += fmt.Sprintf("%s=file-%s\n", key, suffix)
+				if mode == "shell" {
+					t.Setenv(key, "shell-"+suffix)
+				}
+			}
+			if mode != "no-file" {
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := loadConfiguredEnvFile(""); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyEditorEnvironmentDefaults(); err != nil {
+				t.Fatal(err)
+			}
+			for _, suffix := range []string{"RULES_WORKSPACE_ROOT", "CODEX_PATH", "CLAUDE_PATH"} {
+				prefix := "file-"
+				if mode == "shell" {
+					prefix = "shell-"
+				}
+				if mode == "no-file" {
+					prefix = "editor-"
+				}
+				if value := os.Getenv("OBSTUDIO_" + suffix); value != prefix+suffix {
+					t.Fatal(mode, suffix, value)
+				}
+			}
+		})
+	}
+}
 
 func TestLoadEnvFileParsesEnvSyntax(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "obstudio.env")
@@ -122,5 +178,42 @@ func TestLoadConfiguredEnvFileErrorsForMissingExplicitPath(t *testing.T) {
 func TestParseEnvLineRejectsInvalidLine(t *testing.T) {
 	if _, _, _, err := parseEnvLine("HOST"); err == nil {
 		t.Fatal("expected parse error")
+	}
+}
+
+func TestEditorRulesRootUsesExplicitWorkspaceAfterEnvFile(t *testing.T) {
+	for _, mode := range []string{"env-file-workspace", "shell-workspace", "explicit-rules"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, key := range []string{"OBSTUDIO_WORKSPACE_ROOT", "OBSTUDIO_RULES_WORKSPACE_ROOT"} {
+				t.Setenv(key, "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("OBSTUDIO_EDITOR_DEFAULT_RULES_WORKSPACE_ROOT", t.TempDir())
+			workspace := t.TempDir()
+			path := filepath.Join(t.TempDir(), "startup.env")
+			if err := os.WriteFile(path, []byte("OBSTUDIO_WORKSPACE_ROOT="+workspace+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			want := workspace
+			if mode == "shell-workspace" {
+				want = t.TempDir()
+				t.Setenv("OBSTUDIO_WORKSPACE_ROOT", want)
+			}
+			if mode == "explicit-rules" {
+				want = t.TempDir()
+				t.Setenv("OBSTUDIO_RULES_WORKSPACE_ROOT", want)
+			}
+			if err := loadConfiguredEnvFile(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyEditorEnvironmentDefaults(); err != nil {
+				t.Fatal(err)
+			}
+			if got := os.Getenv("OBSTUDIO_RULES_WORKSPACE_ROOT"); got != want {
+				t.Fatalf("rules root = %q; want %q", got, want)
+			}
+		})
 	}
 }

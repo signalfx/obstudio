@@ -98,6 +98,9 @@ func newRootCmd(config *runConfig) *cobra.Command {
 			if err := loadConfiguredEnvFile(config.envFile); err != nil {
 				return err
 			}
+			if err := applyEditorEnvironmentDefaults(); err != nil {
+				return err
+			}
 			resolved := resolveRunConfig(*config)
 			if err := validateRunConfig(resolved); err != nil {
 				return err
@@ -437,6 +440,26 @@ func loadConfiguredEnvFile(flagValue string) error {
 		return err
 	}
 	log.Printf("loaded env file: %s", path)
+	return nil
+}
+
+// Editor discoveries are fallbacks: explicit shell and env-file settings win.
+func applyEditorEnvironmentDefaults() error {
+	if strings.TrimSpace(os.Getenv("OBSTUDIO_RULES_WORKSPACE_ROOT")) == "" {
+		if root := os.Getenv("OBSTUDIO_WORKSPACE_ROOT"); strings.TrimSpace(root) != "" {
+			if err := os.Setenv("OBSTUDIO_RULES_WORKSPACE_ROOT", root); err != nil {
+				return err
+			}
+		}
+	}
+	for _, suffix := range []string{"RULES_WORKSPACE_ROOT", "CODEX_PATH", "CLAUDE_PATH"} {
+		key := "OBSTUDIO_" + suffix
+		if value := os.Getenv("OBSTUDIO_EDITOR_DEFAULT_" + suffix); strings.TrimSpace(os.Getenv(key)) == "" && value != "" {
+			if err := os.Setenv(key, value); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
