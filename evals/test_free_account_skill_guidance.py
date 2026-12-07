@@ -416,6 +416,7 @@ def test_free_account_setup_pending_eval_requires_pending_confirmation() -> None
     task, rubric = _eval_contract(SETUP_PENDING_EVAL)
 
     assert '"accountSetupPending":true' in task
+    assert "Simulation format: before the modeled call, write only the tool name" in task
     assert '"intakeAcknowledged":true' in task
     assert '"region":"Europe (Ireland)"' in task
     assert '"realm":"eu0"' in task
