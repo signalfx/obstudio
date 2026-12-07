@@ -189,6 +189,10 @@ jobs:
         working-directory: observer
         run: go run ./cmd/stage-skills
 
+      - name: Verify isolated application environment
+        working-directory: observer
+        run: go test ./internal/organizationrules -run '^TestRuntime(RejectsProtectedEnvironmentOverrides|PreservesAllowedApplicationEnvironment)$' -count=1 -timeout=60s -v
+
       - name: Verify Linux native credential lifecycle
         if: runner.os == 'Linux'
         working-directory: observer

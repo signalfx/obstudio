@@ -113,7 +113,7 @@ export async function inspectListeningProcess(port: number): Promise<ListeningPr
 			cp.execFile(plan.command, plan.args, {
 				encoding: 'utf8',
 				maxBuffer: 64 * 1024,
-				timeout: 10_000,
+				timeout: process.platform === 'win32' ? 20_000 : 10_000,
 				windowsHide: true,
 			}, (error, stdout, stderr) => {
 				resolve({

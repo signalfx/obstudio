@@ -307,26 +307,73 @@ func supportedTargets() string {
 func newInstallCmd() *cobra.Command {
 	var requestedTargets []string
 	var sharedURL string
+	var skillsOnly bool
+	var packagePath, project, rulesPath, skillsPath string
 
 	cmd := &cobra.Command{
-		Use:   "install",
-		Short: "Install skills and configure MCP for one or more AI coding agents",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Use:   "install [PACKAGE.zip]",
+		Short: "Install an agent integration, skills package or local skill sources",
+		Long:  "With --rules, install validated rules and bundled skills, or local sources selected by --skills, directly into a project. With a ZIP, install its contents into a project. Both paths preserve existing connections and support claude-code, cursor and codex. With --skills-only, update bundled skills and their binary without changing agent connections or settings. With neither option, install bundled skills and configure the standard agent connection to Studio.",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			targetNames, err := normalizeInstallTargets(requestedTargets)
 			if err != nil {
 				return err
+			}
+			if len(args) == 1 {
+				if cmd.Flags().Changed("package") {
+					return errors.New("supply a package argument or --package, not both")
+				}
+				packagePath = args[0]
+			}
+			if cmd.Flags().Changed("package") && packagePath == "" {
+				return errors.New("--package requires a ZIP path")
+			}
+			if skillsOnly && (packagePath != "" || cmd.Flags().Changed("rules") || cmd.Flags().Changed("skills") || cmd.Flags().Changed("project") || cmd.Flags().Changed("shared-url")) {
+				return errors.New("--skills-only updates the bundled agent skills; use it with --target only")
+			}
+			if packagePath != "" {
+				if cmd.Flags().Changed("rules") || cmd.Flags().Changed("skills") {
+					return errors.New("choose a package or direct installation with --rules and optional --skills")
+				}
+				if sharedURL != "" {
+					return errors.New("--shared-url configures the standard install; package installation preserves the existing agent connection")
+				}
+				return installSkillsPackage(cmd, packagePath, project, targetNames)
+			}
+			if rulesPath != "" {
+				if sharedURL != "" {
+					return errors.New("--shared-url configures the standard install; direct source installation preserves the existing agent connection")
+				}
+				return installSkillsSource(cmd, rulesPath, skillsPath, project, targetNames)
+			}
+			if cmd.Flags().Changed("skills") || cmd.Flags().Changed("rules") {
+				return errors.New("direct source installation requires --rules FILE")
+			}
+			if cmd.Flags().Changed("project") {
+				return errors.New("--project requires a skills package or --rules FILE")
 			}
 			release, err := acquireManagedLifecycleLock()
 			if err != nil {
 				return err
 			}
 			defer release()
+			if skillsOnly {
+				return runInstallTargetsWith(targetNames, "", func(target, _ string) error {
+					return runInstallBundle(target, "", true)
+				})
+			}
 			return runInstallTargets(targetNames, sharedURL)
 		},
 	}
 
 	cmd.Flags().StringSliceVar(&requestedTargets, "target", nil, "Agent target or comma-separated targets ("+supportedTargets()+")")
 	cmd.Flags().StringVar(&sharedURL, "shared-url", "", "Use an existing HTTP MCP endpoint instead of auto-starting a local obstudio binary")
+	cmd.Flags().BoolVar(&skillsOnly, "skills-only", false, "Update bundled skills and binary without changing agent settings or connections")
+	cmd.Flags().StringVar(&packagePath, "package", "", "Install a skills ZIP into a project; preserves existing agent connections")
+	cmd.Flags().StringVar(&rulesPath, "rules", "", "Rules file for direct project installation without a ZIP")
+	cmd.Flags().StringVar(&skillsPath, "skills", "", "Skill source directory for direct installation (requires --rules; default: bundled skills)")
+	cmd.Flags().StringVar(&project, "project", ".", "ZIP or source destination project (targets: claude-code,cursor,codex)")
 	cmd.MarkFlagRequired("target")
 
 	return cmd
@@ -356,47 +403,63 @@ func normalizeInstallTargets(requested []string) ([]string, error) {
 }
 
 func runInstallTargets(requested []string, sharedURL string) error {
+	return runInstallTargetsWith(requested, sharedURL, runInstall)
+}
+
+func runInstallTargetsWith(requested []string, sharedURL string, install func(string, string) error) error {
 	targetNames, err := normalizeInstallTargets(requested)
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, target := range targetNames {
-		if err := runInstall(target, sharedURL); err != nil {
-			return fmt.Errorf("install target %s: %w", target, err)
+		if err := install(target, sharedURL); err != nil {
+			failures = append(failures, fmt.Errorf("install target %s: %w", target, err))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func runInstall(target, sharedURL string) error {
+	return runInstallBundle(target, sharedURL, false)
+}
+
+func runInstallBundle(target, sharedURL string, skillsOnly bool) error {
 	t, ok := targets[target]
 	if !ok {
 		return fmt.Errorf("unknown target: %s (supported: %s)", target, supportedTargets())
 	}
-	resolvedSharedURL, autodetectedSharedURL, err := resolveInstallSharedObserver(
-		sharedURL,
-		http.DefaultClient,
-	)
-	if err != nil {
-		return err
+	var resolvedSharedURL string
+	var autodetectedSharedURL bool
+	if skillsOnly {
+		if t.skillsDir == nil {
+			return fmt.Errorf("target %s does not support bundled skills", target)
+		}
+	} else {
+		var err error
+		resolvedSharedURL, autodetectedSharedURL, err = resolveInstallSharedObserver(sharedURL, http.DefaultClient)
+		if err != nil {
+			return err
+		}
 	}
 
 	home := userHome()
 	destDir := filepath.Join(home, sharedObserverStateDirName, "bin")
+	var staged *stagedSkillsInstall
+	var skillsFS fs.FS
 
 	if t.skillsDir != nil {
 		destDir = t.skillsDir(home)
-		skillsRoot := filepath.Dir(destDir)
-
 		fmt.Printf("Installing obstudio to %s\n", destDir)
-
-		removeSkillSymlinks(skillsRoot, destDir)
-
-		if err := os.RemoveAll(destDir); err != nil {
-			return fmt.Errorf("failed to clean destination: %w", err)
+		var err error
+		staged, err = stageSkillsInstall(destDir)
+		if err != nil {
+			return fmt.Errorf("prepare skills update: %w", err)
 		}
+		defer staged.close()
+		destDir = staged.path
 
-		skillsFS, err := fs.Sub(embeddedSkills, "_skills")
+		skillsFS, err = fs.Sub(embeddedSkills, "_skills")
 		if err != nil {
 			return fmt.Errorf("failed to read embedded skills: %w", err)
 		}
@@ -406,10 +469,6 @@ func runInstall(target, sharedURL string) error {
 		}
 		fmt.Println("  Skills installed (includes references).")
 
-		if err := createSkillSymlinks(skillsRoot, destDir); err != nil {
-			return fmt.Errorf("failed to create skill symlinks: %w", err)
-		}
-		fmt.Println("  Skill symlinks created for agent discovery.")
 	} else {
 		fmt.Printf("Installing obstudio to %s\n", destDir)
 		fmt.Println("  Skills installation not supported for this target; skipping.")
@@ -430,7 +489,7 @@ func runInstall(target, sharedURL string) error {
 		return fmt.Errorf("failed to set binary permissions: %w", err)
 	}
 	fmt.Println("  Binary installed.")
-	weaverInstalled, externalWeaver, err := ensureInstallWeaverRuntime(exePath, destDir, resolvedSharedURL == "")
+	weaverInstalled, externalWeaver, err := ensureInstallWeaverRuntime(exePath, destDir, !skillsOnly && resolvedSharedURL == "")
 	if err != nil {
 		return fmt.Errorf("failed to install Weaver runtime: %w", err)
 	}
@@ -438,6 +497,28 @@ func runInstall(target, sharedURL string) error {
 		fmt.Println("  Weaver runtime installed.")
 	} else if externalWeaver != "" && resolvedSharedURL == "" {
 		fmt.Printf("  Weaver runtime resolved via %s.\n", externalWeaver)
+	}
+	if staged != nil {
+		backup, err := staged.commit()
+		if err != nil {
+			return fmt.Errorf("activate skills update: %w", err)
+		}
+		destDir = staged.destination
+		installedBinary = filepath.Join(destDir, installedBinaryName)
+		if backup != "" {
+			fmt.Printf("  Previous skills and binary preserved at %s\n", backup)
+		}
+		if err := createSkillSymlinksFrom(filepath.Dir(destDir), destDir, skillsFS, os.Symlink); err != nil {
+			return fmt.Errorf("create skill discovery links (installed bundle preserved at %s): %w", destDir, err)
+		}
+		if err := pruneRetiredSkillSymlinks(filepath.Dir(destDir), destDir, skillsFS); err != nil {
+			return fmt.Errorf("retire skill discovery links (installed bundle preserved at %s): %w", destDir, err)
+		}
+		fmt.Println("  Skill symlinks created for agent discovery.")
+	}
+	if skillsOnly {
+		fmt.Printf("\nSkills updated. Restart %s before starting a new task.\n", target)
+		return nil
 	}
 
 	mcpFile := t.mcpConfig.path()
@@ -959,6 +1040,9 @@ func upsertCodexMCPServer(path string, server codexMCPServer, privateWrites ...b
 	}
 
 	content := string(data)
+	if _, err := codexTOMLCodeLines(splitLines(content)); err != nil {
+		return fmt.Errorf("inspect existing codex MCP config in %q: %w", path, err)
+	}
 	if server.URL != "" {
 		server.Headers, err = preservedCodexMCPHeaders(content, server.URL)
 		if err != nil {
@@ -1523,23 +1607,18 @@ func removeCodexManagedBlock(content string) string {
 	}
 
 	lines := splitLines(content)
+	codeLines, err := codexTOMLCodeLines(lines)
+	if err != nil {
+		return content
+	}
 	out := strings.Builder{}
-	skipping := false
 
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		switch {
-		case trimmed == codexManagedBlockStart:
-			skipping = true
+	for index, line := range lines {
+		trimmed := strings.TrimSpace(codeLines[index])
+		if trimmed == codexManagedBlockStart || trimmed == codexManagedBlockEnd {
 			continue
-		case skipping && trimmed == codexManagedBlockEnd:
-			skipping = false
-			continue
-		case skipping:
-			continue
-		default:
-			out.WriteString(line)
 		}
+		out.WriteString(line)
 	}
 
 	return out.String()
@@ -1551,11 +1630,15 @@ func removeCodexServerSections(content string) string {
 	}
 
 	lines := splitLines(content)
+	codeLines, err := codexTOMLCodeLines(lines)
+	if err != nil {
+		return content
+	}
 	out := strings.Builder{}
 	skipping := false
 
-	for _, line := range lines {
-		structural := tomlStructuralLine(line)
+	for index, line := range lines {
+		structural := tomlStructuralLine(codeLines[index])
 		if isTOMLTableHeader(structural) {
 			if isCodexObstudioHeader(structural) {
 				skipping = true
@@ -1725,6 +1808,11 @@ func extractFS(src fs.FS, destDir string) error {
 		}
 
 		target := filepath.Join(destDir, path)
+		if info, statErr := os.Lstat(target); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			if err := os.Remove(target); err != nil {
+				return err
+			}
+		}
 
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
@@ -1750,6 +1838,11 @@ func copyFile(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return fmt.Errorf("create parent directory for %q: %w", dst, err)
 	}
+	if info, err := os.Lstat(dst); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(dst); err != nil {
+			return err
+		}
+	}
 	if err := os.WriteFile(dst, data, 0o644); err != nil {
 		return fmt.Errorf("write %q: %w", dst, err)
 	}
@@ -1771,6 +1864,15 @@ func createSkillSymlinksWith(
 	obstudioDir string,
 	symlink func(string, string) error,
 ) error {
+	return createSkillSymlinksFrom(skillsRoot, obstudioDir, os.DirFS(obstudioDir), symlink)
+}
+
+func createSkillSymlinksFrom(
+	skillsRoot,
+	obstudioDir string,
+	source fs.FS,
+	symlink func(string, string) error,
+) error {
 	type symlinkPlan struct {
 		name               string
 		link               string
@@ -1782,7 +1884,7 @@ func createSkillSymlinksWith(
 	}
 
 	obstudioName := filepath.Base(obstudioDir)
-	entries, err := os.ReadDir(obstudioDir)
+	entries, err := fs.ReadDir(source, ".")
 	if err != nil {
 		return fmt.Errorf("read obstudio dir: %w", err)
 	}
@@ -1795,7 +1897,7 @@ func createSkillSymlinksWith(
 			continue
 		}
 		name := e.Name()
-		if _, statErr := os.Stat(filepath.Join(obstudioDir, name, "SKILL.md")); statErr != nil {
+		if _, statErr := fs.Stat(source, name+"/SKILL.md"); statErr != nil {
 			continue
 		}
 		link := filepath.Join(skillsRoot, name)
