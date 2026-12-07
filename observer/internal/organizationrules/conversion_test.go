@@ -550,7 +550,10 @@ func TestCodexConversionRejectsUnisolatedServerNames(t *testing.T) {
 }
 
 func TestConversionEnvironmentKeepsAgentAuthButDropsDocumentCredentials(t *testing.T) {
-	environment := conversionEnvironment([]string{"PATH=/bin", "OPENAI_API_KEY=agent-provider", "ANTHROPIC_AUTH_TOKEN=agent-provider", "PRIVATE_PROVIDER_KEY=agent-provider", "OBSTUDIO_CONFLUENCE_TOKEN=document-secret", "ATLASSIAN_CLIENT_SECRET=broker-secret", "RULES_READ_TOKEN=rules-secret", "CI_JOB_TOKEN=ci-secret", "OBSTUDIO_RULES_PRIVATE=rules-secret", "obstudio_rules_private=rules-secret", "rules_read_token=rules-secret"})
+	environment, err := conversionEnvironment([]string{"PATH=/bin", "OPENAI_API_KEY=agent-provider", "ANTHROPIC_AUTH_TOKEN=agent-provider", "PRIVATE_PROVIDER_KEY=agent-provider", "OBSTUDIO_CONFLUENCE_TOKEN=document-secret", "ATLASSIAN_CLIENT_SECRET=broker-secret", "RULES_READ_TOKEN=rules-secret", "CI_JOB_TOKEN=ci-secret", "OBSTUDIO_RULES_PRIVATE=rules-secret", "obstudio_rules_private=rules-secret", "rules_read_token=rules-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	joined := strings.Join(environment, "\n")
 	if strings.Contains(joined, "secret") || !strings.Contains(joined, "OPENAI_API_KEY=agent-provider") || !strings.Contains(joined, "ANTHROPIC_AUTH_TOKEN=agent-provider") || !strings.Contains(joined, "PRIVATE_PROVIDER_KEY=agent-provider") {
 		t.Fatal(environment)
@@ -601,12 +604,16 @@ func TestClaudeStructuredDraftRecognizesSignInFailureWithoutHTTPStatus(t *testin
 }
 
 func TestRulesAndAgentFiltersAgreeOnReservedCredentials(t *testing.T) {
-	names := []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "rules_read_token", "ci_job_token", "obstudio_rules_private"}
+	names := []string{"RULES_READ_TOKEN", "CI_JOB_TOKEN", "OBSTUDIO_RULES_PRIVATE", "rules_read_token", "ci_job_token", "obstudio_rules_private", "OBSTUDIO_CONFLUENCE_TOKEN", "ATLASSIAN_CLIENT_SECRET", "obstudio_confluence_token", "atlassian_client_secret"}
 	for _, name := range names {
 		t.Setenv(name, "test-unrelated-secret")
 	}
 	t.Setenv("PRIVATE_PROVIDER_KEY", "test-provider-auth")
-	for _, environment := range [][]string{rulesChildEnvironment(), conversionEnvironment(os.Environ())} {
+	for _, filter := range []func([]string) ([]string, error){func(env []string) ([]string, error) { return rulesChildEnvironment("", env) }, conversionEnvironment} {
+		environment, err := filter(os.Environ())
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, entry := range environment {
 			name, _, _ := strings.Cut(entry, "=")
 			for _, forbidden := range names {

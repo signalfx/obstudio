@@ -21,6 +21,13 @@ type boundedBackend struct {
 	failedWrites sync.Map
 }
 
+// NewSharedBackend bounds complete credential operations and serializes them
+// with Studio's other credential providers, including in other processes.
+// Legacy adapters can preserve their account names and recovery format.
+func NewSharedBackend(backend Backend) Backend {
+	return &boundedBackend{backend: backend, timeout: credentialOperationTimeout, shared: true}
+}
+
 type backendResult struct {
 	value string
 	err   error
@@ -106,6 +113,9 @@ func (b *boundedBackend) Set(key, value string) error {
 		}
 		return "", err
 	}, true)
+	if errors.Is(err, errOperationPending) {
+		return ErrWritePending
+	}
 	return err
 }
 
