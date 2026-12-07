@@ -2,7 +2,7 @@
 // @vitest-environment-options {"url":"http://localhost:17900"}
 
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLOUD_CONNECT_DESCRIPTION } from "../cloud/copy";
 import type { LogRecord, TraceSummary } from "../api/types";
@@ -1250,7 +1250,7 @@ describe("Overview telemetry summary", () => {
   });
 
   it("retries a failed service stats request without waiting for new spans", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
     try {
       let calls = 0;
       vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
@@ -1265,11 +1265,20 @@ describe("Overview telemetry summary", () => {
       }));
       render(<OverviewTab hasTelemetry stats={stats} />);
 
-      expect(await screen.findByText("Could not load service errors.")).toBeTruthy();
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(await screen.findByText("checkout")).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const services = screen.getByRole("region", { name: "Services with errors" });
+      expect(within(services).getByText("Could not load service errors.")).toBeTruthy();
+      expect(calls).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+      expect(calls).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(within(services).getByText("checkout")).toBeTruthy();
+      expect(within(services).getByText("2 errors")).toBeTruthy();
+      expect(within(services).queryByText("Could not load service errors.")).toBeNull();
       expect(calls).toBe(2);
     } finally {
+      cleanup();
       vi.useRealTimers();
     }
   });
