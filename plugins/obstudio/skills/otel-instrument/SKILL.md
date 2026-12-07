@@ -184,7 +184,8 @@ Markdown reports.
 - Check current Splunk AO SDK support for the application's actual language
   separately from native OTel support. Without a compatible supported AO SDK,
   use that language's public OTel libraries/instrumentation and apply the entire
-  applicable Required GenAI Coverage Profile, including Splunk AO/Galileo content
+  applicable Required GenAI Coverage Profile, including Splunk AO/Galileo
+  mappings and, only after the recorded content capture opt-in, content
   mappings, known parameters, correct kinds and complete trace trees. Follow the
   shared GenAI selection rule; AO SDK absence is not a blocker, permission to
   omit semantics, or a reason to install a Python sidecar. Preserve existing
@@ -341,8 +342,9 @@ Markdown reports.
   export-only processor is not a creator. Preserve all existing producers,
   providers and exporters and fill only proven gaps. Record before/after
   operation and field inventories and prove no lost coverage or duplicate
-  operation/export. Applicable safe content/vendor fields are required
-  acceptance; a published Opt-In label or metadata-only span is not closure.
+  operation/export. Applicable vendor fields are required acceptance, and so is
+  safe content once the recorded content capture mode is `redacted`; a published
+  Opt-In label or metadata-only span does not close an opted-in content field.
 - When GenAI incidents, postmortems, tickets, alerts, or failure examples are
   part of the request, use GenAI incident-evidence mode from
   `../references/genai-readiness.md`: map each AI pathway failure mechanism to
@@ -669,10 +671,14 @@ report background:
 
 - Implement exactly the selected IDs plus executable dependencies added by
   `select`; never add unselected work. Priority orders the audit only and never
-  authorizes instrumentation scope. When a selected GenAI finding lists
-  content attributes in `expected_telemetry` or `required_signals`, implement
-  those exact attributes without a second content-capture approval or runtime
-  enablement flag. Do not add content attributes absent from selected findings.
+  authorizes instrumentation scope. Content capture is off by default. When a
+  selected GenAI finding lists content attributes in `expected_telemetry` or
+  `required_signals` and the audit records content capture mode `redacted`,
+  implement those exact attributes without a further approval or runtime
+  enablement flag; the recorded answer is the opt-in. If no answer is recorded
+  for this audit, ask once and record it before enabling; with `metadata-only`
+  or no answer, emit no content attributes and prove their absence. Do not add
+  content attributes absent from selected findings.
   Before editing a selected model, retrieval, or tool finding, reconcile its
   listed content attributes with the current source boundaries and all eight
   attributes in the shared Content Capture Governance Contract. If a stale
@@ -682,8 +688,8 @@ report background:
   schema-conforming value from its actual owning boundary on the canonical
   model, retrieval, or tool span before that span ends. This includes provider
   input/output messages, observable system instructions and tool definitions,
-  retrieval query and documents, and tool-call arguments and result. A
-  metadata-only span, an HTTP-body substitute, or a test that checks only span
+  retrieval query and documents, and tool-call arguments and result. Under
+  `redacted` mode, a metadata-only span, an HTTP-body substitute, or a test that checks only span
   existence does not close any listed field. Keep the selected finding partial
   or blocked until focused completed-span tests prove each listed attribute,
   its structured shape, and the absence of raw content.
@@ -961,8 +967,8 @@ Use OTel GenAI semconv names when possible: `gen_ai.evaluation.result`,
 `gen_ai.evaluation.name`, `gen_ai.evaluation.score.value`,
 `gen_ai.evaluation.score.label`, safe `gen_ai.evaluation.explanation`, memory
 operation names such as `search_memory`, `create_memory`, `update_memory`,
-`upsert_memory`, and `delete_memory`, and content attributes required by the
-GenAI coverage profile (published by OTel as Opt-In) such as
+`upsert_memory`, and `delete_memory`, and, only after the recorded content capture opt-in, content attributes required
+by the GenAI coverage profile (published by OTel as Opt-In) such as
 `gen_ai.input.messages`, `gen_ai.output.messages`,
 `gen_ai.system_instructions`, `gen_ai.retrieval.documents`,
 `gen_ai.retrieval.query.text`, `gen_ai.tool.definitions`, and
@@ -1216,8 +1222,8 @@ active file path and added or changed variable names without exposing secrets.
   and add exactly one nested `retrieval {source}` child span for the distinct
   code-owned retrieval operation. Set `gen_ai.operation.name=retrieval` and a
   stable low-cardinality `gen_ai.data_source.id`; do not replace the outer tool
-  span or count one operation as the other. The required GenAI profile includes
-  actual redacted `gen_ai.retrieval.query.text` and
+  span or count one operation as the other. After content capture opt-in, the required
+  GenAI profile includes actual redacted `gen_ai.retrieval.query.text` and
   `gen_ai.retrieval.documents` when available. Preserve an explicitly selected
   content restriction and mark required content partial rather than silently
   overriding it. Add focused telemetry proof that executes the path,
@@ -1385,7 +1391,8 @@ active file path and added or changed variable names without exposing secrets.
     source-verified integration control that prevents raw capture; otherwise
     report the SDK privacy blocker and keep required coverage partial. A
     selected restricted-content closure for an existing producer may stay
-    metadata-only, but does not pass the required GenAI content profile.
+    metadata-only, but does not pass the required GenAI content profile once
+    content capture is opted in.
     Companion `redacted_input` or `redacted_output` values alone are not proof
     that the original raw values were removed. Never expose raw
     prompts, completions, retrieved documents, tool arguments/results,
@@ -1395,7 +1402,7 @@ active file path and added or changed variable names without exposing secrets.
     shutdown/termination, expected parentage and one-node counts, content
     absence with a unique sentinel, and duplicate-span prevention. When the
     Splunk AO sink and application provider coexist, inspect both outputs.
-    In the required profile also assert applicable redacted inputs/outputs,
+    When content capture is opted in, also assert applicable redacted inputs/outputs,
     instructions, effective tools, actual arguments/results and vendor message
     mappings against current OTel schemas and real invocation/result values.
     Check provider/request/response/usage and stream fields independently;

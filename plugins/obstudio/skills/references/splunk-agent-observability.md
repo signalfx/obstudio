@@ -1327,19 +1327,21 @@ are inspected. Before adding or preserving `@log` on a sensitive boundary,
 identify the exact values captured and the installed version's supported
 redaction or exclusion mechanism.
 
-Unless raw content capture is approved, do not add `@log` directly to a
+Raw content capture is never the default. Unless raw content capture is approved, do not add `@log` directly to a
 function whose parameters or return value contain prompts, completions,
 retrieved documents, tool arguments/results, user/account identifiers, secrets,
 or other sensitive values. Decorator or wrapper arguments and results must
 already be safe metadata, or the installed integration must have a verified
 control that prevents raw capture at the source. `redacted_input` and
 `redacted_output` companion values do not by themselves remove the original
-raw input or output. The required GenAI profile calls for useful bounded,
-redacted inputs/outputs through verified source-side controls, not raw capture
-or an optional content toggle. If the SDK path cannot meet that profile,
-record the precise content/API prerequisite and keep coverage partial. An
-explicitly selected metadata-only exception may use an app-owned OTel closure
-for an existing producer, but cannot pass full required content coverage.
+raw input or output. Content capture is off by default (`metadata-only`). After
+the user opts in to redacted capture, the required GenAI profile calls for
+useful bounded, redacted inputs/outputs through verified source-side controls,
+not raw capture. If the SDK path cannot meet that profile once opted in, record
+the precise content/API prerequisite and keep coverage partial. A
+metadata-only closure for an existing producer, the default or explicitly
+selected, may use an app-owned OTel closure and passes without content
+coverage, since none was requested.
 Do not claim that renaming a parameter,
 omitting metric dimensions, adding companion redacted fields, or using an
 exporter prevents the decorator from capturing content. If the installed SDK
@@ -1357,9 +1359,10 @@ credentials and no provider/model network calls. Prove all applicable outcomes:
 - expected workflow/model/tool/retrieval parent-child shape;
 - absence of a unique raw-content sentinel from every exported span attribute
   and event when capture is disabled or metadata-only;
-- presence and latest-schema validity of applicable redacted input/output,
-  instructions, tool definitions, arguments/results and vendor message
-  mappings, matching actual invocation/result values in the required profile;
+- when content capture is opted in, presence and latest-schema validity of
+  applicable redacted input/output, instructions, tool definitions,
+  arguments/results and vendor message mappings, matching actual
+  invocation/result values in the required profile;
 - truthful provider/request/response/usage/stream fields independently of
   content capture, with unavailable values explicitly unproven rather than zero;
 - error and generator/stream completion behavior;
