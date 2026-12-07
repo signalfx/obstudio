@@ -51,6 +51,9 @@ func newRulesCmd() *cobra.Command {
 	root.AddCommand(importCommand, validateCommand)
 	root.AddCommand(newRulesConvertCmd(), newRulesModelsCmd())
 	root.AddCommand(newRulesSourceCmd(), newRulesStatusCmd(), newRulesResolveCmd(), newRulesConnectionsCmd())
+	root.AddCommand(newRulesExecutionCommands()...)
+	root.AddCommand(newRulesReviewCmd())
+	root.AddCommand(newRulesCICmd(), newRulesEvidenceCmd())
 	return root
 }
 

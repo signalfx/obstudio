@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | splunk-configure |
-| Run ID | 20261202T175024617969Z |
+| Run ID | 20261207T005010351666Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | 2 | 100% (9/9), avg score 100 | 499.1K | 4.5m | - | - | - |
+| with_skill | go/chi-basic/qual/splunk-configure-organization-report-rendering | go/chi-basic | 1 | 100% (7/7), avg score 100 | 1.2M | 4.5m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 2/2 recognized | 489548 | 412288 | 0 | 9583 | 1426 | unknown | 499131 |
+| with_skill | go/chi-basic/qual/splunk-configure-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1141460 | 1060480 | 0 | 11527 | 2659 | unknown | 1152987 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 2/2 recognized | 488435 | 390656 | 0 | 3469 | 603 | unknown | 491904 |
+| with_skill | go/chi-basic/qual/splunk-configure-organization-report-rendering | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 431882 | 358144 | 0 | 3133 | 678 | unknown | 435015 |
 
 ## Rubric Failures
 

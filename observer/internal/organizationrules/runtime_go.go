@@ -20,11 +20,14 @@ import (
 // Local verification builds the audited Go source itself. A supplied old
 // executable cannot stand in for the code described by the audit inventory.
 func prepareGoApplication(parent context.Context, directory string, app ApplicationInput, config RuntimeConfig) (ApplicationInput, func(), error) {
+	if config.Isolation == "container" {
+		return prepareContainerGoApplication(parent, directory, app, config)
+	}
 	noop := func() {}
 	if app.GoPackage == "" {
 		return app, noop, errors.New("local runtime requires goPackage build inputs; prebuilt commands cannot prove the audited source")
 	}
-	if app.GoPackage != "." && (!strings.HasPrefix(app.GoPackage, "./") || strings.Contains(app.GoPackage, "..") || strings.ContainsAny(app.GoPackage, "\x00\r\n")) {
+	if !validGoBuildPackage(app.GoPackage) {
 		return app, noop, errors.New("goPackage must be . or a relative package inside the audited application")
 	}
 	root, err := os.OpenRoot(directory)
@@ -43,7 +46,11 @@ func prepareGoApplication(parent context.Context, directory string, app Applicat
 			return app, noop, errors.New("Go toolchain unavailable; configure goBinary or add Go to PATH")
 		}
 	}
-	temporary, err := os.MkdirTemp("", "obstudio-go-application-*")
+	temporaryParent := ""
+	if execution, ok := parent.Value(goBuildExecutionKey{}).(*goBuildExecution); ok {
+		temporaryParent = execution.temporary
+	}
+	temporary, err := os.MkdirTemp(temporaryParent, "obstudio-go-application-*")
 	if err != nil {
 		return app, noop, err
 	}
@@ -63,10 +70,7 @@ func prepareGoApplication(parent context.Context, directory string, app Applicat
 		cleanup()
 		return app, noop, err
 	}
-	command := exec.CommandContext(ctx, tool, "build", "-mod="+auditedModuleMode(directory), "-o", binary, app.GoPackage)
-	command.Dir = directory
-	command.Env = environment
-	boundConversionProcess(command)
+	command := auditedGoCommand(ctx, tool, directory, environment, "build", "-mod="+auditedModuleMode(directory), "-o", binary, app.GoPackage)
 	output := &boundedOutput{limit: 64 << 10}
 	command.Stdout = output
 	command.Stderr = output
@@ -108,10 +112,7 @@ func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
 		}
 	}
 	fixed := []string{"GOFLAGS= ", "GOWORK=off", "GOTOOLCHAIN=local", "GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "GOEXPERIMENT=", "GO111MODULE=on", "CGO_ENABLED=0"}
-	query := exec.CommandContext(ctx, tool, append([]string{"env", "-json"}, transport...)...)
-	query.Dir = os.TempDir()
-	query.Env = append(append([]string{}, environment...), fixed...)
-	boundConversionProcess(query)
+	query := auditedGoCommand(ctx, tool, os.TempDir(), append(append([]string{}, environment...), fixed...), append([]string{"env", "-json"}, transport...)...)
 	output := &boundedOutput{limit: 1 << 20}
 	query.Stdout = output
 	query.Stderr = &boundedOutput{limit: 64 << 10}
@@ -199,10 +200,7 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 	}
 
 	run := func(args ...string) ([]byte, error) {
-		command := exec.CommandContext(ctx, tool, args...)
-		command.Dir = root
-		command.Env = environment
-		boundConversionProcess(command)
+		command := auditedGoCommand(ctx, tool, root, environment, args...)
 		output := &boundedOutput{limit: 16 << 20}
 		diagnostic := &boundedOutput{limit: 64 << 10}
 		command.Stdout = output
@@ -257,11 +255,14 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 		if pkg.Standard {
 			continue
 		}
+		localReplace := pkg.Module != nil && pkg.Module.Replace != nil && pkg.Module.Replace.Version == ""
+		if execution, ok := ctx.Value(goBuildExecutionKey{}).(*goBuildExecution); ok && execution.containerCache && !localReplace && pkg.Module != nil && pkg.Module.Version != "" && within(moduleCache, filepath.Clean(pkg.Dir)) {
+			continue
+		}
 		actual, err := filepath.EvalSymlinks(pkg.Dir)
 		if err != nil {
 			return err
 		}
-		localReplace := pkg.Module != nil && pkg.Module.Replace != nil && pkg.Module.Replace.Version == ""
 		if !localReplace && pkg.Module != nil && pkg.Module.Version != "" && within(moduleCache, actual) {
 			continue
 		}
@@ -277,9 +278,16 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 			if err != nil {
 				return err
 			}
+			compilerHeader := func(name string) bool {
+				if execution, ok := ctx.Value(goBuildExecutionKey{}).(*goBuildExecution); ok && execution.containerCache {
+					return true // The selected compiler resolves its own standard headers during the build.
+				}
+				info, err := os.Stat(filepath.Join(strings.TrimSpace(string(goRoot)), "pkg", "include", name))
+				return err == nil && info.Mode().IsRegular()
+			}
 			seen := map[string]bool{}
 			for _, name := range pkg.SFiles {
-				if err := validateVendoredAssemblyIncludes(filepath.Join(pkg.Dir, name), pkg.Dir, strings.TrimSpace(string(goRoot)), seen, validateLocalInput); err != nil {
+				if err := validateVendoredAssemblyIncludes(filepath.Join(pkg.Dir, name), pkg.Dir, seen, validateLocalInput, compilerHeader); err != nil {
 					return err
 				}
 			}
@@ -309,7 +317,7 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 	return nil
 }
 
-func validateVendoredAssemblyIncludes(path, packageDir, goRoot string, seen map[string]bool, validate func(string) error) error {
+func validateVendoredAssemblyIncludes(path, packageDir string, seen map[string]bool, validate func(string) error, compilerHeader func(string) bool) error {
 	path = filepath.Clean(path)
 	if err := validate(path); err != nil {
 		return err
@@ -357,7 +365,7 @@ func validateVendoredAssemblyIncludes(path, packageDir, goRoot string, seen map[
 			} else if err != nil {
 				return err
 			}
-			if err := validateVendoredAssemblyIncludes(candidate, packageDir, goRoot, seen, validate); err != nil {
+			if err := validateVendoredAssemblyIncludes(candidate, packageDir, seen, validate, compilerHeader); err != nil {
 				return err
 			}
 			found = true
@@ -366,10 +374,8 @@ func validateVendoredAssemblyIncludes(path, packageDir, goRoot string, seen map[
 			if name == "go_asm.h" {
 				continue // Generated by the selected Go compiler from inventoried Go files.
 			}
-			if filepath.IsLocal(name) && filepath.Base(name) == name {
-				if info, err := os.Stat(filepath.Join(goRoot, "pkg", "include", name)); err == nil && info.Mode().IsRegular() {
-					continue
-				}
+			if filepath.IsLocal(name) && filepath.Base(name) == name && compilerHeader(name) {
+				continue
 			}
 			return fmt.Errorf("vendored assembly header is unavailable in audited source: %s", name)
 		}
@@ -382,4 +388,8 @@ func auditedModuleMode(directory string) string {
 		return "vendor"
 	}
 	return "readonly"
+}
+
+func validGoBuildPackage(name string) bool {
+	return name == "." || strings.HasPrefix(name, "./") && !strings.Contains(name, "..") && !strings.ContainsAny(name, "\x00\r\n")
 }

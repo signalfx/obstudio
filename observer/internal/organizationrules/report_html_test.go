@@ -128,6 +128,13 @@ func TestGuidanceHTMLKeepsMachineResultsSeparateAndEscapesInstructions(t *testin
 	if text[:start]+text[end:] != string(before) {
 		t.Fatal("guidance replaced machine-check report")
 	}
+	if err := WriteGuidanceReportHTMLAt(root, path, GuidanceReport{}, map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := os.ReadFile(filepath.Join(root, "otel-verify.html"))
+	if err != nil || string(cleared) != string(before) {
+		t.Fatal("removing guidance changed the rest of the report", err)
+	}
 }
 
 func TestGuidanceHTMLAndFinishUseCurrentEvidence(t *testing.T) {

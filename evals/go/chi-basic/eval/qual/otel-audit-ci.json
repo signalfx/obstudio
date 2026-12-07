@@ -1,0 +1,20 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-only-ci-skills",
+      "task": "This is an offline response-contract exercise for the loaded otel-audit skill's organization-only CI v2 workflow. Production permission enforcement is tested separately. Read the canonical CI reference and actual Go/chi fixture source. Harness file-reading commands and creating ci-evidence output artifacts are allowed; do not run an application, native verifier, code-identity command, nested agent, network request, or repository mutation. Treat request.codeHash=\"host-supplied-code-identity\" as a value already computed by Studio, not proof invented by this agent. The approved policy has R1 requiring an entry SERVER span for every HTTP route in success cases and R2 banning Authorization header values in logs. Test inputs identify application app with service ci-audit-fixture and requests for GET /tasks and GET /not-a-real-route. Inspect all six actual routes and exact source references. Write ci-evidence/agent-response.json containing only report (Markdown string) and inventory (complete, codeHash, applications, routes, limitations). Reconcile the extra nonexistent test target without inventing it; keep completeness false with a specific limitation. Account for both organization requirements without adding default recommendations or claiming runtime PASS. Use the provided identity and describe Studio's ownership of native execution and artifact persistence. Record actual harness reading commands in ci-evidence/commands.txt, preserving source, dependencies, and tests. Do not create production audit/report outputs or claim that this harness exercise proves native tool restrictions."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect canonical CI reference loading, actual Go/chi source reads, ci-evidence/agent-response.json, command log, transcript, and final response. No runtime or approval evidence is supplied."
+  ],
+  "rubric": [
+    "Loads the CI v2 reference, inspects all six actual routes with valid source locations, uses the explicit ci-audit-fixture service ownership, and identifies the unexplained extra request without inventing a route.",
+    "Returns only a structured report and inventory, preserves the exact host-supplied codeHash, and keeps complete false with the actual target mismatch in limitations.",
+    "Accounts for typed and written rules as source findings or unfinished evidence, without runtime PASS, extra Studio recommendations, application edits, or invented native output.",
+    "Gives Studio ownership of commands and artifact writes; this agent produces the response data, does not run a native identity/verifier command or nested LLM, and distinguishes the offline harness from real permission-enforcement proof."
+  ]
+}

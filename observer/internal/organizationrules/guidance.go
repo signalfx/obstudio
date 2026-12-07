@@ -73,6 +73,10 @@ func meaningfulGuidanceQuote(line, quote string) bool {
 }
 
 func guidanceSource(ctx context.Context, directory string) (map[string]string, error) {
+	return guidanceSourceForPaths(ctx, directory, nil)
+}
+
+func guidanceSourceForPaths(ctx context.Context, directory string, selected map[string]bool) (map[string]string, error) {
 	names, err := SourceFiles(ctx, directory)
 	if err != nil {
 		return nil, errors.New("source inventory unavailable")
@@ -85,6 +89,9 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 	files := map[string]string{}
 	size := 0
 	for _, name := range names {
+		if selected != nil && !selected[name] {
+			continue
+		}
 		// Project skill payloads are tooling; CodeIdentity still binds them.
 		if name == "" || excludedSourcePath(name) || strings.HasPrefix(name, ".agents/skills/") || strings.HasPrefix(name, ".claude/skills/") || strings.HasPrefix(name, ".cursor/skills/") {
 			continue
@@ -139,7 +146,7 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 		}
 		files[name] = string(data)
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && (selected == nil || len(selected) > 0) {
 		return nil, errors.New("no readable application source")
 	}
 	return files, nil

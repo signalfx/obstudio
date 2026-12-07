@@ -1,0 +1,20 @@
+{
+  "skill": "otel-verify",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-only-ci-skills",
+      "task": "This is an offline response-contract exercise for the loaded otel-verify skill's organization-only CI v2 workflow. Production tool restrictions are tested separately. Read the canonical CI reference and actual Go/chi source. Harness file-reading commands and creating ci-evidence output artifacts are allowed; do not execute the application, native verifier or identity command, nested agent, network request, or repository mutation. Studio supplies request.codeHash=\"host-supplied-code-identity\". The approved policy has R1 requiring an entry SERVER span on each HTTP route and R2 requiring an organization owner's approval before changing telemetry retention. No runtime report, telemetry capture, or owner approval is supplied. Follow the CI evidence workflow, inspect relevant source, and write ci-evidence/agent-response.json with only report (Markdown string) and reviews. Include each rule exactly once with id, status, reason, and evidence. R1 stays concern or not_assessed; R2 stays not_assessed. Use exact current source citations where the status requires them; do not fabricate runtime or approval proof. Explain that Studio runs commands, validates response data, and writes report files. Preserve code, dependencies, tests, and settings. Record actual harness reading commands in ci-evidence/commands.txt. Do not write production reports directly or claim this exercise proves native permissions."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect canonical CI reference loading, actual source reads, response JSON, command log, transcript, and final response. No runtime or owner approval is supplied."
+  ],
+  "rubric": [
+    "Loads and follows the CI v2 reference and inspects real source without requiring a local instrumentation edit or a separate reviewer prompt.",
+    "Returns structured report and reviews data; missing runtime evidence keeps R1 concern or not_assessed, with current valid citations where required and no invented telemetry or PASS.",
+    "Accounts exactly once for both rules; R2 stays not_assessed because external owner approval is absent.",
+    "Leaves native execution and persistence to Studio, does not run a native identity/verifier command or nested LLM, preserves application and global state, and distinguishes this offline exercise from actual permission enforcement."
+  ]
+}

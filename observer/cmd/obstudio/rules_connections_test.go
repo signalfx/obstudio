@@ -152,3 +152,40 @@ func TestRulesOAuthLoginCancellationCleansUpPendingCallback(t *testing.T) {
 		t.Fatal("canceled login left callback running")
 	}
 }
+
+func TestCIPrivateRulesConnection(t *testing.T) {
+	candidate, protected, revision := basicCIFixture(t)
+	raw, err := os.ReadFile(filepath.Join(protected, "rules.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSTUDIO_RULES_PROVIDER", "gitlab")
+	t.Setenv("OBSTUDIO_RULES_TOKEN_TYPE", "job-token")
+	t.Setenv("OBSTUDIO_RULES_TOKEN", "job-credential")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("JOB-TOKEN") != "job-credential" {
+			w.WriteHeader(403)
+			return
+		}
+		_, _ = w.Write(raw)
+	}))
+	defer server.Close()
+	t.Setenv("OBSTUDIO_RULES_SERVER_URL", server.URL)
+	if _, err := runRulesCommand(t, "rules", "source", "--project", protected, "--mode", "remote", "--url", server.URL+"/api/v4/projects/21/repository/files/rules.yaml/raw?ref=main"); err != nil {
+		t.Fatal(err)
+	}
+	run := func() error {
+		cmd := newRulesCICmd()
+		cmd.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", revision})
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		return cmd.ExecuteContext(context.Background())
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSTUDIO_RULES_TOKEN", "denied")
+	if err := run(); err == nil {
+		t.Fatal("CI accepted inaccessible private rules")
+	}
+}
