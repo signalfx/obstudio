@@ -45,6 +45,7 @@ type ConnTracker struct {
 	exporter       MetricsExporter
 	tracesExporter TracesExporter
 	logsExporter   LogsExporter
+	activity       func() // optional; called for every OTLP request
 
 	mu sync.Mutex
 
@@ -82,12 +83,14 @@ func StartConnTracker(
 	exporter MetricsExporter,
 	tracesExporter TracesExporter,
 	logsExporter LogsExporter,
+	activity func(),
 ) (*ConnTracker, error) {
 	ct := &ConnTracker{
 		store:           s,
 		exporter:        exporter,
 		tracesExporter:  tracesExporter,
 		logsExporter:    logsExporter,
+		activity:        activity,
 		grpcConns:       make(map[string]struct{}),
 		httpConnsByAddr: make(map[string]*httpConn),
 		httpConnsByID:   make(map[string]*httpConn),
@@ -333,7 +336,9 @@ func (h *grpcConnHandler) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) conte
 	return ctx
 }
 
-func (h *grpcConnHandler) HandleRPC(_ context.Context, _ stats.RPCStats) {}
+func (h *grpcConnHandler) HandleRPC(_ context.Context, _ stats.RPCStats) {
+	h.ct.touch()
+}
 
 func (h *grpcConnHandler) TagConn(ctx context.Context, info *stats.ConnTagInfo) context.Context {
 	connID := fmt.Sprintf("grpc-%s", info.RemoteAddr.String())
@@ -501,6 +506,14 @@ func (ct *ConnTracker) startHTTPHandler(listenAddr string) error {
 
 	go ct.httpServer.Serve(ln)
 	return nil
+}
+
+// touch tells the host that an OTLP request arrived. It is safe on a nil
+// receiver and when no activity callback was configured.
+func (ct *ConnTracker) touch() {
+	if ct != nil && ct.activity != nil {
+		ct.activity()
+	}
 }
 
 func (ct *ConnTracker) httpConnContext(ctx context.Context, conn net.Conn) context.Context {

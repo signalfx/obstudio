@@ -54,8 +54,11 @@ Endpoint checks are limited to the Splunk Observability Studio loopback endpoint
    rules below.
 7. If it is `shared` or `external`, do not restart it unless the current plugin
    explicitly owns it.
-8. Clear `"status": "stopped"` from the plugin `bootstrap-state.json` before
-   starting a managed Splunk Observability Studio again.
+8. To start a managed Splunk Observability Studio again, use `observer-setup`.
+   It asks the user first, then clears `"status": "stopped"` from the plugin
+   `bootstrap-state.json` and starts the runtime. Do not edit the state file by
+   hand, and do not run the bootstrap script without the user's yes, because it
+   refuses to start anything without `--consent`.
 9. If it is `managed`, restart only the process that the current plugin
    started, even when the health endpoint is currently good.
 10. If startup fails because one of the expected ports is already in use,

@@ -56,7 +56,9 @@ Endpoint checks are limited to the Splunk Observability Studio loopback endpoint
 7. If it is `shared` or `external`, do not stop it unless the current plugin
    explicitly owns it.
 8. If it is `managed`, stop only the process that the current plugin started.
-9. Record `"status": "stopped"` in the plugin `bootstrap-state.json` so the
-   next `SessionStart` hook does not restart the managed Splunk Observability Studio.
+9. Record `"status": "stopped"` in the plugin `bootstrap-state.json` so the stop is
+   remembered. The runtime also stops itself when idle, which does not need this
+   record. `observer-setup` clears the record, and starts the runtime, only when the
+   user agrees to set it up again.
 10. Confirm `http://127.0.0.1:17900/api/health` is no longer reachable if the
    goal was to fully shut down the local runtime.

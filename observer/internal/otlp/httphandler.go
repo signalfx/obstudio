@@ -39,6 +39,7 @@ func (h *otlpHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	h.ct.touch()
 
 	var route AgentTraceRoute
 	if r.URL.Path == "/v1/traces" || r.URL.Path == "/v2/trace/otlp" || r.URL.Path == "/otel/v1/traces" {

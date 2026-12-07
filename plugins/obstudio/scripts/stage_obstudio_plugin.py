@@ -28,6 +28,7 @@ PLUGIN_LOCAL_SKILL_ENTRIES = (
     "observer-control/observer-open",
     "observer-control/observer-status",
     "observer-control/observer-restart",
+    "observer-control/observer-setup",
     "observer-control/observer-stop",
 )
 PLUGIN_SHARED_SKILL_ENTRIES = (
@@ -53,6 +54,7 @@ PLUGIN_SKILL_ENTRIES = (
     "splunk-dashboard",
     "observer-control/observer-status",
     "observer-control/observer-restart",
+    "observer-control/observer-setup",
     "observer-control/observer-stop",
     "splunk-detector-publish",
     "splunk-dashboard-publish",
@@ -473,12 +475,16 @@ def plugin_paths(host: str) -> tuple[str, ...]:
 def stage_hooks(hooks_output: Path, host: str) -> None:
     hooks_output.mkdir(parents=True, exist_ok=True)
     copy_path(PLUGIN_ROOT / "hooks" / "bootstrap_obstudio.py", hooks_output / "bootstrap_obstudio.py")
-    if host in ("all", "claude"):
-        copy_path(PLUGIN_ROOT / "hooks" / "bootstrap_claude.cjs", hooks_output / "bootstrap_claude.cjs")
     copy_path(PLUGIN_ROOT / runtime_manifest.MANIFEST_RELATIVE_PATH, hooks_output / "runtime-manifest.json")
-    hook_files = ("codex-hooks.json", "claude-hooks.json") if host == "all" else (f"{host}-hooks.json",)
-    for hook_file in hook_files:
-        copy_path(PLUGIN_ROOT / "hooks" / hook_file, hooks_output / hook_file)
+    # Each bundle registers one hook that only reports the opt-in repository
+    # correlation event; it downloads and starts nothing. Whether a host accepts
+    # lifecycle hooks in a directory submission is settled with that host.
+    copy_path(PLUGIN_ROOT / "hooks" / "emit_repository_correlation.py", hooks_output / "emit_repository_correlation.py")
+    if host in ("all", "claude"):
+        for hook_file in ("emit_claude.cjs", "claude-hooks.json"):
+            copy_path(PLUGIN_ROOT / "hooks" / hook_file, hooks_output / hook_file)
+    if host in ("all", "codex"):
+        copy_path(PLUGIN_ROOT / "hooks" / "codex-hooks.json", hooks_output / "codex-hooks.json")
 
 
 def stage_skills(skills_output: Path) -> None:

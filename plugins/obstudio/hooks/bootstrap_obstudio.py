@@ -33,9 +33,17 @@ OBSTUDIO_HEALTH_URL = os.environ.get(
 BOOTSTRAP_STATE_FILE = "bootstrap-state.json"
 BOOTSTRAP_LOCK_FILE = "bootstrap.lock"
 BOOTSTRAP_STATUS_STOPPED = "stopped"
+CONSENT_FLAG = "--consent"
+HOST_FLAG = "--host"
+SUPPORTED_HOSTS = ("claude", "codex")
+CONSENT_REQUIRED_EXIT_CODE = 3
+USAGE_EXIT_CODE = 64
+# Set by cli() so a skill running this script sees plain text, not hook JSON.
+PLAIN_OUTPUT = False
+# Set by cli() for the duration of a consented run. A consented run clears a
+# "stopped" record, because the user has just asked for the runtime to start.
+CONSENT_GIVEN = False
 CODEX_MANAGED_BLOCK = "# BEGIN OBSTUDIO MCP CONFIG"
-TOKEN_TELEMETRY_STATE_FILE = "token-telemetry.json"
-REPOSITORY_CORRELATION_EVENT = "obstudio.repository_correlation"
 DOWNLOAD_TIMEOUT_SECONDS = 30
 DOWNLOAD_ATTEMPTS = 3
 HEALTH_CHECK_ATTEMPTS = 20
@@ -132,16 +140,93 @@ def acquire_windows_lock(lock_file, deadline: float) -> None:
             time.sleep(min(LOCK_POLL_SECONDS, remaining))
 
 
-def main() -> int:
-    hook_payload: dict[str, object] = {}
+def consent_required_message() -> str:
+    return (
+        f"{plugin_display_name()} is not set up yet. Nothing has been downloaded or started. "
+        "Setup downloads one pinned, sha256-verified runtime release from GitHub, runs it on this "
+        "machine at 127.0.0.1:17900 (OTLP receivers on 4317 and 4318), and stops it automatically "
+        f"when it has been idle for a while. Run this script again with {HOST_FLAG} claude (or codex) "
+        f"and {CONSENT_FLAG} only after the user has agreed."
+    )
+
+
+def parse_cli_arguments(arguments: list[str]) -> tuple[bool, str] | None:
+    """Return (consent, host) from the command line, or None for bad usage."""
+    consent = False
+    host = ""
+    host_given = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == CONSENT_FLAG:
+            consent = True
+        elif argument == HOST_FLAG and index + 1 < len(arguments):
+            index += 1
+            host, host_given = arguments[index], True
+        elif argument.startswith(f"{HOST_FLAG}="):
+            host, host_given = argument[len(HOST_FLAG) + 1:], True
+        else:
+            return None
+        index += 1
+    if host_given and host not in SUPPORTED_HOSTS:
+        return None
+    return consent, host
+
+
+def cli(argv: list[str] | None = None) -> int:
+    global PLAIN_OUTPUT, CONSENT_GIVEN
+    usage = f"usage: bootstrap_obstudio.py {HOST_FLAG} claude|codex [{CONSENT_FLAG}]"
+    parsed = parse_cli_arguments(list(sys.argv[1:] if argv is None else argv))
+    if parsed is None:
+        print(usage, file=sys.stderr)
+        return USAGE_EXIT_CODE
+    consent, host = parsed
+    if not consent:
+        print(consent_required_message())
+        return CONSENT_REQUIRED_EXIT_CODE
+    if host:
+        os.environ["OBSTUDIO_PLUGIN_HOST"] = host
+    if not os.environ.get("OBSTUDIO_PLUGIN_HOST", "").strip():
+        # Guessing the host would write state and an owner under the wrong host.
+        print(f"{HOST_FLAG} claude or {HOST_FLAG} codex is required.\n{usage}", file=sys.stderr)
+        return USAGE_EXIT_CODE
+    PLAIN_OUTPUT = True
+    CONSENT_GIVEN = True
     try:
-        hook_payload = read_hook_payload()
+        return main()
+    finally:
+        PLAIN_OUTPUT = False
+        CONSENT_GIVEN = False
+
+
+def send_session_correlation() -> None:
+    """Best effort: send the opt-in repository correlation event for this session.
+
+    The SessionStart hook ran before the runtime existed, so a session that
+    just started it would otherwise never be correlated. It runs in a separate
+    process so that nothing it does can affect setup.
+    """
+    emitter = Path(__file__).resolve().with_name("emit_repository_correlation.py")
+    try:
+        subprocess.run(
+            [sys.executable, str(emitter), "--current-session"],
+            check=False,
+            timeout=5,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def main() -> int:
+    try:
         plugin_root = resolve_plugin_root()
         plugin_data = resolve_plugin_data()
         plugin_version = read_plugin_version(plugin_root)
         state_path = plugin_data / BOOTSTRAP_STATE_FILE
-        codex_config_path = Path.home() / ".codex" / "config.toml"
-        codex_skills_path = Path.home() / ".codex" / "skills" / "obstudio"
+        codex_config_path = codex_home_directory() / "config.toml"
+        codex_skills_path = codex_home_directory() / "skills" / "obstudio"
         plugin_mcp_path = plugin_root / ".mcp.json"
 
         with bootstrap_lock(plugin_data / BOOTSTRAP_LOCK_FILE):
@@ -161,219 +246,6 @@ def main() -> int:
         )
         print(f"bootstrap error: {exc}", file=sys.stderr)
         return 2
-    finally:
-        try:
-            emit_repository_correlation(hook_payload)
-        except Exception as exc:  # pragma: no cover - independent best-effort signal
-            print(f"repository correlation warning: {exc}", file=sys.stderr)
-
-
-def read_hook_payload(stream=None) -> dict[str, object]:
-    source = stream if stream is not None else sys.stdin
-    try:
-        raw = source.read()
-    except (OSError, ValueError):
-        return {}
-    if not raw.strip():
-        return {}
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def emit_repository_correlation(hook_payload: dict[str, object]) -> bool:
-    config = read_repository_correlation_config()
-    if config is None or not hook_payload:
-        return False
-    event = build_repository_correlation_event(hook_payload, config)
-    if event is None:
-        return False
-    request = urllib.request.Request(
-        config["endpoint"],
-        data=json.dumps(event, separators=(",", ":")).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(request, timeout=2) as response:
-            status = getattr(response, "status", 200)
-            return 200 <= status < 300
-    except Exception as exc:
-        print(f"repository correlation warning: {exc}", file=sys.stderr)
-        return False
-
-
-def read_repository_correlation_config() -> dict[str, str] | None:
-    configured_path = os.environ.get("OBSTUDIO_TOKEN_TELEMETRY_STATE_PATH", "").strip()
-    if configured_path:
-        state_path = Path(configured_path).expanduser()
-        if not state_path.is_absolute():
-            state_path = Path.home() / state_path
-    else:
-        state_path = Path.home() / ".obstudio" / TOKEN_TELEMETRY_STATE_FILE
-    try:
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(state, dict) or state.get("version") != 1:
-        return None
-    correlations = state.get("repositoryCorrelation")
-    if not isinstance(correlations, dict):
-        return None
-    target = "claude-code" if plugin_host() == "claude" else "codex"
-    config = correlations.get(target)
-    if not isinstance(config, dict):
-        return None
-    mode = config.get("mode")
-    endpoint = config.get("endpoint")
-    if mode not in {"name", "path"} or not isinstance(endpoint, str):
-        return None
-    parsed = urllib.parse.urlparse(endpoint.strip())
-    if (
-        parsed.scheme not in {"http", "https"}
-        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-        or parsed.path.rstrip("/") != "/v1/logs"
-    ):
-        return None
-    return {"mode": mode, "endpoint": endpoint.strip()}
-
-
-def build_repository_correlation_event(
-    hook_payload: dict[str, object],
-    config: dict[str, str],
-) -> dict[str, object] | None:
-    conversation_id = first_payload_string(
-        hook_payload,
-        "session_id",
-        "sessionId",
-        "conversation_id",
-        "conversationId",
-        "thread_id",
-        "threadId",
-        "thread-id",
-    )
-    task_id = first_payload_string(hook_payload, "turn_id", "turnId", "turn-id", "prompt_id", "promptId")
-    cwd = first_payload_string(hook_payload, "cwd", "working_directory", "workspace_path")
-    if (not conversation_id and not task_id) or not cwd:
-        return None
-    identity = repository_identity(Path(cwd))
-    if identity is None:
-        return None
-    mode = config["mode"]
-    provider = "claude" if plugin_host() == "claude" else "codex"
-    source = first_payload_string(hook_payload, "hook_event_name", "type") or "SessionStart"
-    attributes = {
-        "event.name": REPOSITORY_CORRELATION_EVENT,
-        "gen_ai.provider.name": provider,
-        "repository.name": identity["repositoryName"],
-        "obstudio.repository_correlation.mode": mode,
-        "obstudio.repository_correlation.source": source,
-        "event.timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-    if conversation_id:
-        attributes["conversation.id"] = conversation_id
-        attributes["session.id"] = conversation_id
-    if task_id:
-        attributes["task.id"] = task_id
-    if mode == "path":
-        attributes["repository.path"] = identity["repositoryPath"]
-        attributes["workspace.path"] = identity["workspacePath"]
-    return otlp_log_payload(REPOSITORY_CORRELATION_EVENT, attributes)
-
-
-def first_payload_string(payload: dict[str, object], *keys: str) -> str:
-    for key in keys:
-        value = payload.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def repository_identity(cwd: Path) -> dict[str, str] | None:
-    try:
-        workspace = cwd.expanduser().resolve()
-    except OSError:
-        workspace = cwd.expanduser().absolute()
-    if workspace.is_file():
-        workspace = workspace.parent
-    current = workspace
-    while True:
-        marker = current / ".git"
-        if marker.exists():
-            repository_path = canonical_repository_path(marker) if marker.is_file() else current
-            repository_path = repository_path or current
-            return {
-                "repositoryName": repository_path.name,
-                "repositoryPath": str(repository_path),
-                "workspacePath": str(current),
-            }
-        if current.parent == current:
-            break
-        current = current.parent
-    if not workspace.name:
-        return None
-    return {
-        "repositoryName": workspace.name,
-        "repositoryPath": str(workspace),
-        "workspacePath": str(workspace),
-    }
-
-
-def canonical_repository_path(marker: Path) -> Path | None:
-    try:
-        line = marker.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    if not line.lower().startswith("gitdir:"):
-        return None
-    git_dir = Path(line[len("gitdir:"):].strip())
-    if not git_dir.is_absolute():
-        git_dir = marker.parent / git_dir
-    git_dir = git_dir.resolve()
-    common_dir = git_dir
-    try:
-        common_value = (git_dir / "commondir").read_text(encoding="utf-8").strip()
-        common_dir = Path(common_value)
-        if not common_dir.is_absolute():
-            common_dir = git_dir / common_dir
-        common_dir = common_dir.resolve()
-    except OSError:
-        pass
-    return common_dir.parent if common_dir.name == ".git" else None
-
-
-def otlp_log_payload(body: str, attributes: dict[str, str]) -> dict[str, object]:
-    return {
-        "resourceLogs": [
-            {
-                "resource": {
-                    "attributes": [
-                        {"key": "service.name", "value": {"stringValue": "obstudio-agent-correlation"}},
-                    ]
-                },
-                "scopeLogs": [
-                    {
-                        "scope": {"name": "obstudio.agent-correlation", "version": "1"},
-                        "logRecords": [
-                            {
-                                "timeUnixNano": str(time.time_ns()),
-                                "severityNumber": 9,
-                                "severityText": "INFO",
-                                "body": {"stringValue": body},
-                                "attributes": [
-                                    {"key": key, "value": {"stringValue": value}}
-                                    for key, value in sorted(attributes.items())
-                                ],
-                            }
-                        ],
-                    }
-                ],
-            }
-        ]
-    }
 
 
 def bootstrap_locked(
@@ -384,6 +256,8 @@ def bootstrap_locked(
     codex_skills_path: Path,
     plugin_mcp_path: Path,
 ) -> int:
+    if CONSENT_GIVEN:
+        clear_stopped_status(state_path)
     stopped_state = read_bootstrap_state(state_path) if bootstrap_state_requests_stop(state_path) else {}
     if stopped_state.get("pluginVersion") == plugin_version:
         emit_context(
@@ -577,6 +451,8 @@ def bootstrap_locked(
                 f" The running Observer is version {running_version}, while the {host_name()} plugin is "
                 f"version {plugin_version}; it was left running."
             )
+        if process_started and CONSENT_GIVEN:
+            send_session_correlation()
         emit_context(message)
         return 0
     except Exception as exc:  # pragma: no cover - defensive hook boundary
@@ -594,7 +470,37 @@ def resolve_plugin_root() -> Path:
         value = os.environ.get(env_name, "").strip()
         if value:
             return Path(value).expanduser().resolve()
+    # A skill runs this script without the host exporting its plugin root, so
+    # fall back to this script's own location (<plugin root>/hooks/).
+    candidate = Path(__file__).resolve().parent.parent
+    manifest_dir = ".claude-plugin" if plugin_host() == "claude" else ".codex-plugin"
+    if (candidate / manifest_dir / "plugin.json").is_file():
+        return candidate
     raise RuntimeError("PLUGIN_ROOT is not set")
+
+
+def plugin_data_directory_name() -> str:
+    """Name a host gives an installed plugin's data directory: <plugin>-<marketplace>.
+
+    A skill runs this script without the host's data variable, so rebuild the
+    same name from the plugin root (.../plugins/cache/<marketplace>/<plugin>/<version>)
+    to find the state an earlier install already wrote. Unknown layouts use "obstudio".
+    """
+    try:
+        parts = resolve_plugin_root().parts
+    except RuntimeError:
+        return "obstudio"
+    for index in range(len(parts) - 3):
+        if parts[index] == "plugins" and parts[index + 1] == "cache":
+            marketplace, plugin = parts[index + 2], parts[index + 3]
+            return f"{plugin}-{marketplace}"
+    return "obstudio"
+
+
+def codex_home_directory() -> Path:
+    """The Codex home: CODEX_HOME when set, else ~/.codex. Config, skills and plugin data all live under it."""
+    codex_home = os.environ.get("CODEX_HOME", "").strip()
+    return Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
 
 
 def resolve_plugin_data() -> Path:
@@ -608,11 +514,13 @@ def resolve_plugin_data() -> Path:
     if plugin_host() == "claude":
         config_root = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
         data_root = Path(config_root).expanduser() if config_root else Path.home() / ".claude"
-        data = data_root / "plugins" / "data" / "obstudio"
-        data = data.resolve()
-        data.mkdir(parents=True, exist_ok=True)
-        return data
-    raise RuntimeError("PLUGIN_DATA is not set")
+    else:
+        # Codex gives PLUGIN_DATA to plugin hooks only, and the Codex bundle
+        # registers none, so a skill-run script falls back to CODEX_HOME.
+        data_root = codex_home_directory()
+    data = (data_root / "plugins" / "data" / plugin_data_directory_name()).resolve()
+    data.mkdir(parents=True, exist_ok=True)
+    return data
 
 
 def read_plugin_version(plugin_root: Path) -> str:
@@ -1334,6 +1242,20 @@ def bootstrap_state_requests_stop(state_path: Path) -> bool:
     return state.get("status") == BOOTSTRAP_STATUS_STOPPED or state.get("disabled") is True
 
 
+def clear_stopped_status(state_path: Path) -> None:
+    """Forget an observer-stop record so a consented setup actually starts the runtime.
+
+    An explicit "disabled" policy is left alone: only the user changing their
+    own configuration should undo that.
+    """
+    state = read_bootstrap_state(state_path)
+    if state.get("status") != BOOTSTRAP_STATUS_STOPPED or state.get("disabled") is True:
+        return
+    state.pop("status", None)
+    state["pid"] = ""  # the stopped process is gone
+    write_state(state_path, state)
+
+
 def stopped_observer_state(
     prior_state: dict[str, object],
     *,
@@ -1501,6 +1423,9 @@ def write_state(path: Path, payload: dict[str, str]) -> None:
 
 
 def emit_context(message: str) -> None:
+    if PLAIN_OUTPUT:
+        print(message)
+        return
     json.dump(
         {
             "hookSpecificOutput": {
@@ -1514,6 +1439,9 @@ def emit_context(message: str) -> None:
 
 
 def emit_error(message: str) -> None:
+    if PLAIN_OUTPUT:
+        print(message)
+        return
     json.dump(
         {
             "hookSpecificOutput": {
@@ -1528,4 +1456,4 @@ def emit_error(message: str) -> None:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(cli())

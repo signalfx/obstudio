@@ -5,14 +5,17 @@ Claude Code.
 
 It packages the canonical skill sources from `../../skills/`, points both hosts
 at the local Splunk Observability Studio MCP endpoint via [`.mcp.json`](./.mcp.json), and includes
-host-specific SessionStart hook manifests for first-run bootstrap.
+the `observer-setup` skill, which downloads and starts the local runtime only
+after you agree. Each bundle also registers one SessionStart hook that only
+reports repository correlation for users who opted in, and it downloads and
+starts nothing.
 
 ## Prerequisites
 
-Python 3 is required for the SessionStart bootstrap. It must be available on
+Python 3 is required for `observer-setup`. It must be available on
 `PATH` as `python3`, `python`, or Windows `py -3`. If none of these interpreters
-is available, the hook exits with code 2 and the managed Splunk Observability
-Studio runtime cannot be bootstrapped automatically.
+is available, the setup script cannot run and the managed Splunk Observability
+Studio runtime cannot be set up.
 
 Installing from the published Claude marketplace requires Claude Code v2.1.224
 or later because the marketplace uses the `archive` plugin source. This minimum
@@ -21,11 +24,13 @@ does not apply to Codex.
 ## How to get started
 
 1. Install the **Splunk Observability Studio** plugin.
-2. Trust the host's `SessionStart` hook when prompted to review it.
+2. Run the setup skill. It asks for your permission before anything is
+   downloaded or started, and it asks again whenever the runtime is not running.
 3. Try a workflow or Splunk Observability Studio command.
 
 | Purpose | Codex | Claude Code |
 | --- | --- | --- |
+| Set up Splunk Observability Studio | `$observer-setup` | `/obstudio:observer-setup` |
 | Open Splunk Observability Studio | `$observer-open` | `/obstudio:observer-open` |
 | Check Splunk Observability Studio status | `$observer-status` | `/obstudio:observer-status` |
 | Restart Splunk Observability Studio | `$observer-restart` | `/obstudio:observer-restart` |
@@ -43,33 +48,45 @@ does not apply to Codex.
 ## Plugin contents
 
 The bundle includes the audit, instrumentation, verification, Cloud, and
-Splunk publish skills, plus `observer-open`, `observer-status`,
+Splunk publish skills, plus `observer-setup`, `observer-open`, `observer-status`,
 `observer-restart`, and `observer-stop`. It also contains:
 
 - host marketplace entries under [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json)
   and [`.claude-plugin/marketplace.json`](../../.claude-plugin/marketplace.json);
-- the Splunk Observability Studio MCP configuration in [`.mcp.json`](./.mcp.json); and
-- SessionStart manifests in [`hooks/codex-hooks.json`](./hooks/codex-hooks.json)
-  and [`hooks/claude-hooks.json`](./hooks/claude-hooks.json).
+- the Splunk Observability Studio MCP configuration in [`.mcp.json`](./.mcp.json);
+- the bootstrap script [`hooks/bootstrap_obstudio.py`](./hooks/bootstrap_obstudio.py)
+  and its pinned runtime manifest, run only by `observer-setup`; and
+- a SessionStart hook in [`hooks/claude-hooks.json`](./hooks/claude-hooks.json)
+  (Claude Code) and [`hooks/codex-hooks.json`](./hooks/codex-hooks.json) (Codex)
+  that runs
+  [`hooks/emit_repository_correlation.py`](./hooks/emit_repository_correlation.py)
+  to send one content-free loopback event when you have opted in with
+  `obstudio token-telemetry enable`. It downloads and starts nothing.
 
-The shared [`hooks/bootstrap_obstudio.py`](./hooks/bootstrap_obstudio.py)
-downloads the release when needed, verifies it against the SHA-256 pinned in
-[`hooks/runtime-manifest.json`](./hooks/runtime-manifest.json), and starts or
-reuses Splunk Observability Studio when the host permits managed startup.
+The script downloads the release when needed, verifies it against the SHA-256
+pinned in [`hooks/runtime-manifest.json`](./hooks/runtime-manifest.json), and
+starts or reuses Splunk Observability Studio when the host permits managed
+startup. It refuses to do anything unless it is run with `--consent`, which the
+setup skill passes only after you agree. That is a prompt-level control: the
+agent is instructed to ask first, and the flag records nothing, so it is not
+enforcement. The managed runtime stops itself after 4 hours with no agent
+activity (`OBSTUDIO_IDLE_TIMEOUT` changes this, and `off` disables it). OTLP
+from a running instrumented app counts as activity, so it stays up while the app
+keeps exporting.
 Claude and Codex download only the Observer release matching their plugin
-version. If it is unavailable or does not match the pinned hash, the hook fails
+version. If it is unavailable or does not match the pinned hash, the script fails
 closed instead of using another version. When a healthy shared Observer is
 already running at another version, the host reports the mismatch and reuses it
 rather than interrupting another host.
 
 ## Security
 
-Nothing is downloaded or started until you review and trust the SessionStart
-hook. If you trust it, the hook downloads a Splunk Observability Studio release
+Nothing is downloaded or started until you agree when `observer-setup` asks.
+If you agree, the setup script downloads a Splunk Observability Studio release
 binary from the `signalfx/obstudio` GitHub releases, verifies it against the
 SHA-256 shipped inside the plugin (`hooks/runtime-manifest.json`), and starts a
 local process bound to loopback
-addresses (`127.0.0.1` ports 17900, 4317, and 4318). Do not trust the hook if
+addresses (`127.0.0.1` ports 17900, 4317, and 4318). Say no if
 you do not want managed binary download or local process startup. Skills that
 edit files or run project commands remain subject to your host's approval
 policy. See [`SECURITY.md`](./SECURITY.md) for the full trust model, and its
@@ -184,6 +201,7 @@ Each staged plugin is intentionally self-contained for its host:
 - Published staged bundles omit skill test suites and local tool caches; those
   files remain in the repository for development and CI.
 - The plugin’s bootstrap script can bootstrap the release archive and managed
-  local Splunk Observability Studio runtime on first session start.
-- Each host asks you to review and trust the hook before it runs for the first
-  time.
+  local Splunk Observability Studio runtime, but only when `observer-setup`
+  runs it after you agree.
+- The only hook in each bundle sends the opt-in repository correlation event and
+  never downloads or starts anything.

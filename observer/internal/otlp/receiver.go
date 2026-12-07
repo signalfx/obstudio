@@ -42,10 +42,20 @@ type receiverConfig struct {
 	metricsExporter MetricsExporter
 	tracesExporter  TracesExporter
 	logsExporter    LogsExporter
+	activity        func()
 }
 
 // ReceiverOption configures optional receiver behavior.
 type ReceiverOption func(*receiverConfig)
+
+// WithActivityCallback calls callback whenever the OTLP gRPC or HTTP listeners
+// handle a request, so the host can tell the receiver is in use. The callback
+// must be cheap and safe for concurrent use.
+func WithActivityCallback(callback func()) ReceiverOption {
+	return func(config *receiverConfig) {
+		config.activity = callback
+	}
+}
 
 // WithMetricsExporter forwards ingested OTLP metrics to an external metrics
 // backend in addition to storing them locally.
@@ -201,7 +211,7 @@ func StartReceiver(ctx context.Context, s *store.Store, grpcAddr, httpAddr strin
 	}
 	started = append(started, rcvLogs)
 
-	ct, err := StartConnTracker(s, grpcAddr, httpAddr, internalGRPC, config.metricsExporter, config.tracesExporter, config.logsExporter)
+	ct, err := StartConnTracker(s, grpcAddr, httpAddr, internalGRPC, config.metricsExporter, config.tracesExporter, config.logsExporter, config.activity)
 	if err != nil {
 		shutdownAll(ctx, started)
 		return nil, fmt.Errorf("start connection tracker: %w", err)
