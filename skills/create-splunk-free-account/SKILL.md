@@ -283,6 +283,10 @@ one user instruction into repeated calls.
 
 ## Interpret and report the result
 
+When a reply below is a fixed template, the reply is the template alone. Do
+not add a label, heading, or preface such as "Final response:" before it, or
+any note after it.
+
 - Check `accountSetupPending` before selecting the response. On
   `accountSetupPending: true`, the HTTP 200 response is an acknowledged request
   whose account setup needs more time. Reply with exactly the following

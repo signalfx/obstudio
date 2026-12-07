@@ -347,6 +347,8 @@ def test_free_account_skill_uses_official_confirmation_without_extra_claims() ->
         COURSE_URL,
         "Learn how to Get Data In to Splunk Observability with a free Splunk Education Course.",
         "with no text before or after it",
+        "the reply is the template alone",
+        'label, heading, or preface such as "Final response:"',
         "user-requested confirmation copy from Splunk's public form",
         "Do not report the tool's `region` or `realm`",
         "echo status or acknowledgment wording from its `message`",
