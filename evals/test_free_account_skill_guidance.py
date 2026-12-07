@@ -81,20 +81,38 @@ def test_free_account_skill_is_discoverable() -> None:
     assert "to get started with Observability Cloud Free Edition" in metadata
 
 
-def test_free_account_skill_grants_only_plugin_scoped_signup_tools() -> None:
+def test_free_account_skill_pre_grants_no_tools() -> None:
     lines = SKILL.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "---"
     frontmatter = lines[1 : lines.index("---", 1)]
-    tool_lines = [line for line in frontmatter if line.startswith("allowed-tools:")]
-    assert len(tool_lines) == 1
-    granted_tools = {
-        tool.strip() for tool in tool_lines[0].partition(":")[2].split(",")
-    }
+    assert not [line for line in frontmatter if line.startswith("allowed-tools")]
 
-    assert granted_tools == {
-        "mcp__plugin_obstudio_obstudio__observer_splunk_free_account_region_detect",
-        "mcp__plugin_obstudio_obstudio__observer_splunk_free_account_create",
-    }
+
+def test_free_account_skill_discloses_location_before_any_call() -> None:
+    text = _normalized(SKILL)
+
+    for required in (
+        "Before the first tool call of an intake",
+        "Do not call either tool before that notice has been shown in the conversation",
+        "## Location notice",
+        "ask Splunk's GeoIP service to detect your signup region",
+        "approximate country, state, city, and postal code",
+        "sent to Splunk with your signup",
+        "Detection alone does not submit anything",
+        "show the same notice in the intake message instead",
+        "Your approximate country, state, city, and postal code come from Splunk's GeoIP lookup",
+    ):
+        assert required in text
+    assert text.index("## Location notice") < text.index(
+        "## Detect region and collect minimum input"
+    )
+
+
+def test_free_account_skill_has_no_evaluation_instructions() -> None:
+    text = _normalized(SKILL).lower()
+
+    for banned in ("evaluation", "synthetic", "offline", "modeled", "modeling"):
+        assert banned not in text
 
 
 def test_free_account_skill_uses_separate_minimum_consent_gated_input() -> None:
@@ -248,10 +266,8 @@ def test_free_account_skill_pins_backend_mapping_and_one_call_per_request() -> N
         "reuse of the same email address does not block",
         "Duplicate handling belongs to the downstream Observability Cloud signup backend",
         "Do not invoke region detection again when that resolved Region value remains unambiguous",
-        "The end-after-fence rule is absolute, including in an offline or synthetic behavior evaluation",
-        "do not print, quote, or summarize that assumed result",
+        "The end-after-fence rule is absolute",
         "pair every option label with its exact submitted tool value",
-        "a bare JSON object is not a modeled tool call",
     ):
         assert required in text
 
@@ -293,6 +309,8 @@ def test_free_account_missing_input_eval_collects_names_separately() -> None:
     assert "user may replace it with one of exactly United States, Europe, or Asia Pacific" in rubric
     assert "waits for a later user response that returns, confirms, or replaces the detected region" in rubric
     assert "never proceeds directly from detection to observer_splunk_free_account_create in the same turn" in rubric
+    assert "Splunk Observability Studio asks Splunk's GeoIP service to detect the region" in rubric
+    assert "country, state, city, and postal code are sent to Splunk with the signup" in rubric
     assert "fullName" not in task
     assert "fullName" not in rubric
 
