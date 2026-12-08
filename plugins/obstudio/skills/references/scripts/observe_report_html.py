@@ -38,6 +38,7 @@ UNRESOLVED_FINDING_STATUSES = _core.UNRESOLVED_FINDING_STATUSES
 ao_target_eligible_finding_ids = _core.ao_target_eligible_finding_ids
 decision_answer_map = _core.decision_answer_map
 fail = _core.fail
+finding_labels = _core.finding_labels
 finding_selection_eligibility = _core.finding_selection_eligibility
 instrumentation_digest = _core.instrumentation_digest
 report_selection_eligibility = _core.report_selection_eligibility
@@ -502,8 +503,7 @@ def render_decision_overview(
         f'<p>{esc(baseline)}</p></section>'
         '</div>'
         '<p class="review-note"><strong>Review order:</strong> findings are '
-        'grouped with OpenTelemetry first, followed by Splunk Agent Observability; '
-        'each group is ordered by priority, highest first. Select executable work on its '
+        'grouped by source; each group is ordered by priority, highest first. Select executable work on its '
         'card; answer a telemetry choice only where the card asks for one.</p>'
     )
 
@@ -594,7 +594,7 @@ def human_verification_label(
 
 def human_finding_proof_status(status: str, verify_present: bool) -> str:
     if not verify_present:
-        return "verification not run"
+        return "verification result missing"
     return {
         "working": "verified",
         "not_proven": "verification incomplete",
@@ -1404,41 +1404,64 @@ def aggregate_instrumentation_result(
 ) -> str:
     """Combine the verification state with completed implementation scope."""
 
-    if verify is None:
-        return instrumentation["meta"]["result"]
-    verification_result = verify["meta"]["result"]
-    if verification_result not in RESULT_STATUSES:
-        fail(f"unsupported verification result: {verification_result}")
-    if verification_result == "Fail":
+    implementation_result = instrumentation["meta"]["result"]
+    verification_result = verify["meta"]["result"] if verify is not None else "Not run"
+    for result in (implementation_result, verification_result):
+        if result not in RESULT_STATUSES:
+            fail(f"unsupported workflow result: {result}")
+    results = {implementation_result, verification_result}
+    if "Fail" in results:
         return "Fail"
-    if verification_result == "Blocked":
+    if results == {"Pass"}:
+        return "Pass"
+    if "Partial" in results:
+        return "Partial"
+    if "Blocked" in results:
         return (
             "Partial"
-            if has_completed_instrumentation_scope(instrumentation)
+            if "Pass" in results or has_completed_instrumentation_scope(instrumentation)
             else "Blocked"
         )
-    return "Partial" if verification_result == "Not run" else verification_result
+    return "Partial" if "Pass" in results else "Not run"
+
 
 
 def render_instrumentation_summary(
     selection: dict[str, Any],
     instrumentation: dict[str, Any],
     verify: dict[str, Any] | None,
+    report: dict[str, Any] | None = None,
 ) -> str:
     counts = instrumentation_proof_counts(instrumentation, verify)
     compatibility_counts = consumer_compatibility_counts(instrumentation)
+    implementation_result = instrumentation["meta"]["result"]
     verification_result = verify["meta"]["result"] if verify else "Not run"
     aggregate_result = aggregate_instrumentation_result(instrumentation, verify)
     total = counts["telemetry_items"]
     failed_findings = counts["findings_failed"]
     if verify is None:
         heading = {
-            "Pass": "Instrumentation complete — verification not run",
+            "Pass": "Instrumentation changes recorded — verification result missing",
+            "Partial": "Instrumentation incomplete — verification result missing",
+            "Fail": "Instrumentation failed — verification result missing",
+            "Blocked": "Instrumentation blocked — verification result missing",
+            "Not run": "Instrumentation not run — verification result missing",
+        }[implementation_result]
+    elif verification_result == "Not run":
+        heading = {
+            "Pass": "Instrumentation changes recorded — verification not run",
             "Partial": "Instrumentation incomplete — verification not run",
             "Fail": "Instrumentation failed — verification not run",
             "Blocked": "Instrumentation blocked — verification not run",
             "Not run": "Instrumentation and verification not run",
-        }[aggregate_result]
+        }[implementation_result]
+    elif verification_result == "Pass" and implementation_result != "Pass":
+        heading = {
+            "Partial": "Instrumentation incomplete — verification complete",
+            "Fail": "Instrumentation failed — verification complete",
+            "Blocked": "Instrumentation blocked — verification complete",
+            "Not run": "Instrumentation not run — verification complete",
+        }[implementation_result]
     elif aggregate_result == "Pass":
         heading = "Instrumentation and verification complete"
     elif aggregate_result == "Fail" and verification_result == "Fail":
@@ -1446,21 +1469,60 @@ def render_instrumentation_summary(
         heading = f"Verification failed — {failed_findings} observed {failure_word}"
     elif aggregate_result == "Fail":
         heading = "Instrumentation failed"
-    elif aggregate_result == "Partial" and verification_result == "Pass":
-        heading = "Instrumentation incomplete — verification complete"
     elif verification_result == "Partial" and failed_findings == 0:
         heading = "Verification incomplete — no observed failures"
     elif aggregate_result == "Partial" and verification_result == "Blocked":
-        heading = "Instrumentation partial — verification blocked"
+        heading = "Verification blocked"
     elif aggregate_result == "Blocked":
         heading = "Verification blocked"
-    elif verification_result == "Not run":
-        heading = "Instrumentation partial — verification not run"
     else:
         heading = aggregate_result
 
+    selected_ids = selection.get("approved_ids")
+    definitions = (report or {}).get("organization_rules", {}).get("ruleDefinitions")
+    written_rules = _core.written_organization_rule_ids(report or {})
+    telemetry_findings = {row.get("id") for row in instrumentation["findings"] if row.get("telemetry_changes")}
+    written_ids = set()
+    for finding in (report or {}).get("findings", []):
+        if finding.get("finding_group") != "organization-rules" or finding["id"] in telemetry_findings:
+            continue
+        rule_ids = finding.get("organization_rule_ids", [finding.get("organization_rule_id")])
+        if definitions is None:
+            written = finding["id"].startswith("ORG-G-")
+        else:
+            written = bool(rule_ids) and set(rule_ids) <= written_rules
+        if written:
+            written_ids.add(finding["id"])
+    written_count = len(written_ids if selected_ids is None else written_ids.intersection(selected_ids))
+    selected_count = len(selected_ids) if selected_ids is not None else counts["findings"]
+    verified_count = sum(
+        finding["status"] == "working"
+        for finding in (verify or {}).get("findings", [])
+        if finding["id"] not in written_ids
+        and (selected_ids is None or finding["id"] in selected_ids)
+    )
+    telemetry_count = selected_count - written_count
+    if telemetry_count == 0:
+        scope_sentence = "No telemetry requirements were selected."
+    elif telemetry_count == 1:
+        scope_sentence = f"{verified_count} of 1 selected telemetry requirement is verified."
+    else:
+        scope_sentence = f"{verified_count} of {telemetry_count} selected telemetry requirements are verified."
+    if written_count:
+        noun = "requirement uses" if written_count == 1 else "requirements use"
+        scope_sentence += (
+            f" {written_count} selected written {noun} source review, "
+            "reported separately from telemetry verification."
+        )
+
     if total == 0:
         proof_sentence = "No telemetry changes were recorded; this is proof-only scope."
+    elif verification_result == "Not run":
+        proof_sentence = (
+            "1 telemetry change awaits verification."
+            if total == 1
+            else f"{total} telemetry changes await verification."
+        )
     elif total == 1:
         proof_sentence = f'{counts["items_working"]} of 1 telemetry change is proven.'
     else:
@@ -1504,8 +1566,8 @@ def render_instrumentation_summary(
         )
     return (
         f'<h2 id="instrumentation-status-heading" class="status-heading">{esc(heading)}</h2>'
-        f'<p><strong>Overall result: {esc(aggregate_result)}.</strong> '
-        f'{esc(proof_sentence)} {esc(delivery_sentence)}'
+        f'<p class="selected-scope-status">{esc(scope_sentence)}</p>'
+        f'<p>{esc(proof_sentence)} {esc(delivery_sentence)}'
         f'{esc(compatibility_sentence)}</p>'
     )
 
@@ -1519,6 +1581,7 @@ def render_selected_issue_changes(
     audit_by_id = {row["id"]: row for row in report["findings"]}
     verify_by_id = {row["id"]: row for row in (verify or {}).get("findings", [])}
     requested_ids = set(selection.get("requested_ids", []))
+    labels = finding_labels(report)
     entries: list[str] = []
     for implementation in instrumentation["findings"]:
         finding = audit_by_id[implementation["id"]]
@@ -1533,10 +1596,10 @@ def render_selected_issue_changes(
         proof = verify_by_id.get(implementation["id"])
         canonical_status = (proof or implementation)["status"]
         status = human_finding_proof_status(canonical_status, verify is not None)
+        if verify is not None and verify["meta"]["result"] == "Not run":
+            status = "verification not run"
         if not items:
             proof_summary = f"{status}; proof-only verification scope"
-        elif verify is None:
-            proof_summary = f"{status}; verification has not run"
         else:
             proof_summary = status
         named_proof = render_named_finding_proof(
@@ -1565,7 +1628,7 @@ def render_selected_issue_changes(
             '<div class="selected-issue-header"><div>'
             f'<span class="selection-reason">{esc(selection_reason)}</span>'
             f'<h3>{esc(finding["title"])}</h3>'
-            f'<p class="muted"><code>{esc(finding["id"])}</code></p></div>'
+            f'<p class="muted"><code>{esc(labels[finding["id"]])}</code></p></div>'
             '<span class="issue-status-group">'
             f'<span class="issue-status">Implementation: {esc(implementation_state)}</span>'
             f'<span class="issue-status">Proof: {esc(status)}</span></span></div>'
@@ -1594,6 +1657,7 @@ def render_gap_closure(
     source_references: dict[str, list[dict[str, str]]],
 ) -> str:
     audit_by_id = {row["id"]: row for row in report["findings"]}
+    labels = finding_labels(report)
     verify_by_id = {row["id"]: row for row in (verify or {}).get("findings", [])}
     rows: list[str] = []
     for implementation in instrumentation["findings"]:
@@ -1629,7 +1693,7 @@ def render_gap_closure(
         )
         rows.append(
             f'<tr class="closure-row" id="closure-{esc(finding["id"])}">'
-            f'<td><code>{esc(finding["id"])}</code><br><strong>{esc(finding["title"])}</strong><br>'
+            f'<td><code>{esc(labels[finding["id"]])}</code><br><strong>{esc(finding["title"])}</strong><br>'
             f'<span class="muted">{esc(finding["priority"])} · {esc(finding["area"])}</span></td>'
             f'<td>{esc(finding["impact"])}</td>'
             f'<td>{changed or "No code or configuration change recorded."}</td>'
@@ -1722,6 +1786,7 @@ def render_verification_details(
 
 def render_unselected_findings(report: dict[str, Any], selection: dict[str, Any]) -> str:
     approved = set(selection["approved_ids"])
+    labels = finding_labels(report)
     rows = [finding for finding in report["findings"] if finding["id"] not in approved]
     if not rows:
         return '<p class="muted">Every audit finding was included in the instrumentation scope.</p>'
@@ -1729,7 +1794,7 @@ def render_unselected_findings(report: dict[str, Any], selection: dict[str, Any]
         '<div class="table-wrap"><table><thead><tr><th>Finding</th><th>Priority</th><th>Why it matters</th><th>State</th></tr></thead><tbody>'
         + "".join(
             '<tr>'
-            f'<td><code>{esc(finding["id"])}</code><br><strong>{esc(finding["title"])}</strong></td>'
+            f'<td><code>{esc(labels[finding["id"]])}</code><br><strong>{esc(finding["title"])}</strong></td>'
             f'<td>{esc(finding["priority"])}</td><td>{esc(finding["impact"])}</td>'
             '<td>Not in selected scope; no implementation claim.</td></tr>'
             for finding in rows
@@ -1747,7 +1812,7 @@ def render_instrumentation_html(
     output_dir: Path | None = None,
 ) -> str:
     title = esc(report["meta"]["service_name"])
-    summary = render_instrumentation_summary(selection, instrumentation, verify)
+    summary = render_instrumentation_summary(selection, instrumentation, verify, report)
     selected_issues = render_selected_issue_changes(report, selection, instrumentation, verify)
     instrumentation_sha = instrumentation_digest(instrumentation)
     selection_sha = selection_digest(selection)
@@ -1765,9 +1830,11 @@ def render_instrumentation_html(
         else ""
     )
     verify_status = (
-        '<span>Verification included</span>'
-        if verify
+        '<span>Verification result missing</span>'
+        if verify is None
         else '<span>Verification not run</span>'
+        if verify["meta"]["result"] == "Not run"
+        else '<span>Verification included</span>'
     )
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1863,7 +1930,13 @@ ul {{ margin:0; padding-left:18px; }}
 p {{ margin:0 0 12px; }}
 @media (max-width:900px) {{ .instrumentation-stats,.proof-stats {{ grid-template-columns:repeat(3,minmax(0,1fr)); }} }}
 @media (max-width:760px) {{ .selected-issue-grid,.finding-proof,.coverage-detail-body {{ grid-template-columns:1fr; }} .finding-proof > h4,.proof-summary,.telemetry-proof-summary,.coverage-details {{ grid-column:1; }} }}
-@media (max-width:620px) {{ .impact-stats,.instrumentation-stats {{ grid-template-columns:1fr 1fr; }} }}
+@media (max-width:620px) {{
+  .impact-stats,.instrumentation-stats {{ grid-template-columns:1fr 1fr; }}
+  .selected-issue-header {{ flex-direction:column; gap:8px; }}
+  .selected-issue-header > div {{ max-width:100%; min-width:0; }}
+  .issue-status-group {{ align-items:flex-start; max-width:100%; }}
+  .issue-status {{ max-width:100%; overflow-wrap:anywhere; }}
+}}
 </style>
 </head>
 <body>
@@ -1901,6 +1974,7 @@ def render_html(
     source_root: Path | None = None,
     output_dir: Path | None = None,
     include_service_root: bool = True,
+    selection_is_explicit: bool = True,
 ) -> str:
     source_references = (
         build_source_references(
@@ -1921,7 +1995,9 @@ def render_html(
             "selection": selection,
             "selection_eligibility": selection_eligibility,
             "required_input_groups": required_input_groups(report),
+            "selection_is_explicit": selection_is_explicit,
             "display_finding_ids": display_finding_ids(report),
+            "finding_labels": finding_labels(report),
             "source_references": source_references,
             "service_root": (
                 quote(str(source_root.resolve()), safe="")
@@ -2123,7 +2199,7 @@ h1 {{ margin: 8px 0 4px; font-size: clamp(26px, 4vw, 38px); line-height: 1.1; }}
 .detail-counts {{ color: var(--muted); font-size: 12px; font-weight: 600; }}
 .technical-details-body {{ margin-top: 14px; }}
 .technical-details-body > section, .technical-details-body > .cols + section {{ margin-top: 14px; }}
-@media (max-width: 760px) {{ .impact-stats, .decision-context {{ grid-template-columns: 1fr; }} .card-head {{ grid-template-columns: 1fr; }} .row {{ grid-template-columns: 5px auto 1fr auto; }} .plan-select, .plan-unavailable {{ justify-self: end; margin: 0 14px 12px; width: max-content; }} .decision-select {{ grid-column: 1; }} .cols {{ grid-template-columns: 1fr; }} }}
+@media (max-width: 760px) {{ .impact-stats, .decision-context {{ grid-template-columns: 1fr; }} .card-head {{ grid-template-columns: 1fr; }} .row {{ grid-template-columns: 5px minmax(0, 1fr) auto; grid-template-rows: auto auto; }} .row .spine {{ grid-column: 1; grid-row: 1 / 3; }} .row .fid {{ grid-column: 2; grid-row: 1; overflow-wrap: anywhere; }} .row .finding-copy {{ grid-column: 2; grid-row: 2; }} .row .caret {{ grid-column: 3; grid-row: 1 / 3; }} .plan-select, .plan-unavailable {{ justify-self: end; margin: 0 14px 12px; width: max-content; }} .decision-select {{ grid-column: 1; }} .cols {{ grid-template-columns: 1fr; }} }}
 h3, .card h4 {{ margin: 0 0 6px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }}
 p {{ margin: 0 0 12px; }}
 ul {{ margin: 0; padding-left: 18px; }}
@@ -2216,11 +2292,27 @@ const selected = new Set(DATA.selection?.approved_ids || []);
 const decisionAnswers = new Map(
   (DATA.selection?.decision_answers || []).map(answer => [answer.finding_id, answer.option_id])
 );
+const organizationIds = new Set(REPORT.findings.filter(f => f.finding_group === "organization-rules").map(f => f.id));
+const organizationChoiceKey = "obstudio:organization-selection:" + JSON.stringify([DATA.service_root || REPORT.meta.audit_id, REPORT.organization_rules?.rulesHash || ""]);
+let organizationChoices = {{}};
+try {{
+  const saved = JSON.parse(localStorage.getItem(organizationChoiceKey) || "{{}}");
+  for (const id of organizationIds) {{
+    if (typeof saved[id] !== "boolean") continue;
+    organizationChoices[id] = saved[id];
+    if (!DATA.selection_is_explicit) {{
+      if (saved[id]) requested.add(id);
+      else requested.delete(id);
+    }}
+  }}
+}} catch {{ /* The generated command remains available without browser storage. */ }}
 const esc = (value) => String(value ?? "").replace(/[&<>"]/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}}[c]));
 const byId = new Map(REPORT.findings.map(f => [f.id, f]));
 const DISPLAY_FINDINGS = (DATA.display_finding_ids || REPORT.findings.map(f => f.id))
   .map(id => byId.get(id))
   .filter(Boolean);
+const findingLabels = new Map(Object.entries(DATA.finding_labels));
+const findingLabel = id => findingLabels.get(id) || id;
 const isSelectable = id => selectionEligibility[id]?.selectable === true;
 
 function selectedDecisionOption(finding) {{
@@ -2235,6 +2327,7 @@ function selectionBlockersFor(findingId) {{
     if (visiting.has(dependencyId)) return;
     const dependency = byId.get(dependencyId);
     if (!dependency) return;
+    if (dependency.selection_blocked_reason) {{ blocked.add(dependencyId); return; }}
     if (dependency.instrument_mode === "manual decision") {{
       const option = selectedDecisionOption(dependency);
       if (!option || !(option.unlocks || []).includes(dependentId)) {{
@@ -2268,6 +2361,7 @@ function selectionBlockersFor(findingId) {{
 }}
 
 function eligibilityFor(finding) {{
+  if (finding.selection_blocked_reason) return {{selectable:false, blockers:[], reason:finding.selection_blocked_reason}};
   if (finding.instrument_mode === "manual decision") {{
     return {{
       selectable: false,
@@ -2360,8 +2454,8 @@ function findingSelectionPresentation(finding) {{
       ? "Included as dependency"
       : modeGuidance[finding.instrument_mode].selection,
     ariaLabel: autoIncluded
-      ? `${{finding.id}} is included as a required dependency; select it explicitly to keep it if dependent work is removed`
-      : `Select ${{finding.id}} for instrumentation`,
+      ? `${{findingLabel(finding.id)}} is included as a required dependency; select it explicitly to keep it if dependent work is removed`
+      : `Select ${{findingLabel(finding.id)}} for instrumentation`,
   }};
 }}
 
@@ -2431,7 +2525,7 @@ function findingNextStep(finding) {{
 
 function renderFindingCard(f) {{
     const lifecycle = lifecycleStatus(f);
-    const detailHeading = f.finding_group === "splunk-agent-observability" ? "h4" : "h3";
+    const detailHeading = f.finding_group || (typeof REPORT !== "undefined" && REPORT.organization_rules) ? "h4" : "h3";
     const mode = modeGuidance[f.instrument_mode];
     const telemetry = (f.expected_telemetry || []).map(item => `<li><b>${{esc(item.type)}} ${{esc(item.name)}}</b> — ${{esc(item.product_view)}}${{item.attributes?.length ? ` <code>${{esc(item.attributes.join(", "))}}</code>` : ""}}</li>`).join("");
     const evidence = (f.evidence || []).map(item => `<li>${{sourceHtml(item)}}</li>`).join("");
@@ -2445,7 +2539,7 @@ function renderFindingCard(f) {{
     ].join(" · ");
     const telemetryShape = telemetryShapeFor(f);
     const dependencyCue = (f.dependencies || []).length
-      ? `<span>Plan prerequisite${{f.dependencies.length === 1 ? "" : "s"}}: <code>${{esc(f.dependencies.join(", "))}}</code></span>`
+      ? `<span>Plan prerequisite${{f.dependencies.length === 1 ? "" : "s"}}: <code>${{esc(f.dependencies.map(findingLabel).join(", "))}}</code></span>`
       : "";
     const primaryActionLabel = findingPrimaryActionLabel(f);
     const requiredAction = f.instrument_mode === "external follow-up"
@@ -2469,7 +2563,7 @@ function renderFindingCard(f) {{
       <div class="card-head">
         <button class="row" id="finding-toggle-${{esc(f.id)}}" type="button" aria-expanded="false" aria-controls="finding-body-${{esc(f.id)}}">
           <span class="spine" aria-hidden="true"></span>
-          <span class="fid">${{esc(f.id)}}</span>
+          <span class="fid">${{esc(findingLabel(f.id))}}</span>
           <span class="finding-copy"><span class="ftitle">${{esc(f.title)}}</span><span class="fimpact">What you get: ${{esc(f.product_outcome)}}</span><span class="finding-meta"><span>Telemetry: <strong>${{esc(telemetryShape)}}</strong></span>${{dependencyCue}}</span></span>
           <span class="caret" aria-hidden="true">›</span>
         </button>
@@ -2489,6 +2583,7 @@ function renderFindingCard(f) {{
             <section><${{detailHeading}}>Acceptance criteria</${{detailHeading}}><ul>${{acceptance}}</ul></section>
             ${{constraints ? `<section><${{detailHeading}}>Implementation guardrails</${{detailHeading}}><ul>${{constraints}}</ul></section>` : ""}}
             <section><${{detailHeading}}>Evidence</${{detailHeading}}>${{evidence ? `<ul>${{evidence}}</ul>` : `<p class="muted">None recorded.</p>`}}</section>
+            ${{f.organization_targets?.length ? `<section><${{detailHeading}}>Affected targets</${{detailHeading}}><ul>${{f.organization_targets.map(target => `<li>${{esc(target)}}</li>`).join("")}}</ul></section>` : ""}}
           </div>
         </details>
       </div>
@@ -2500,9 +2595,36 @@ function renderCards() {{
   const rendered = DISPLAY_FINDINGS.map(f => ({{finding: f, html: renderFindingCard(f)}}));
   const openTelemetry = rendered.filter(row => row.finding.finding_group !== "splunk-agent-observability");
   const agentObservability = rendered.filter(row => row.finding.finding_group === "splunk-agent-observability");
+  const organization = rendered.filter(row => row.finding.finding_group === "organization-rules");
   const subsection = (id, label, rows) => rows.length
-    ? `<section class="finding-subsection" aria-labelledby="${{esc(id)}}"><h3 id="${{esc(id)}}">${{esc(label)}} <span class="findings-total">· ${{rows.length}}</span></h3><div id="ao-target-slot"></div>${{rows.map(row => row.html).join("")}}</section>`
+    ? `<section class="finding-subsection" aria-labelledby="${{esc(id)}}"><h3 id="${{esc(id)}}">${{esc(label)}} <span class="findings-total">· ${{rows.length}}</span></h3>${{id === "splunk-agent-observability-findings-heading" ? '<div id="ao-target-slot"></div>' : ""}}${{rows.map(row => row.html).join("")}}</section>`
     : "";
+  const refreshNote = typeof REPORT !== "undefined" && REPORT.organization_rules?.needs_refresh
+    ? '<p role="note">Refresh the organization audit with the updated Studio before selecting its requirements.</p>' : "";
+  if (typeof REPORT !== "undefined" && REPORT.organization_rules) {{
+    const coverage = REPORT.organization_rules.coverage || [];
+    const statusNames = {{covered:"Source covered",missing:"Missing instrumentation",partial:"Partial instrumentation",not_assessed:"Needs assessment",not_applicable:"Not applicable"}};
+    const rules = new Map();
+    for (const row of coverage) {{
+      if (!rules.has(row.ruleId)) rules.set(row.ruleId, {{counts:new Map(), reasons:new Set()}});
+      const summary = rules.get(row.ruleId);
+      summary.counts.set(row.status, (summary.counts.get(row.status) || 0) + 1);
+      if (row.status === "not_assessed") summary.reasons.add(row.reason);
+    }}
+    const coverageHtml = rules.size ? `<details class="finding-technical-details"><summary>Organization rule coverage</summary><table><thead><tr><th>Rule</th><th>Source coverage</th></tr></thead><tbody>${{[...rules].sort(([a],[b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([id,summary]) => `<tr><td>${{esc(id)}}</td><td>${{[...summary.counts].sort(([a],[b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([status,count]) => `${{esc(statusNames[status])}}: ${{count}}`).join(" · ")}}${{summary.reasons.size ? `<p>${{[...summary.reasons].sort().map(esc).join("; ")}}</p>` : ""}}</td></tr>`).join("")}}</tbody></table></details>` : "";
+    const discovery = REPORT.organization_rules.discovery;
+    const discoveryNote = discovery?.complete === false
+      ? `<p role="status">Application discovery is incomplete. Known gaps are available for instrumentation. Full rule coverage remains unfinished.</p>${{discovery.limitations?.length ? `<details class="finding-technical-details"><summary>Discovery gaps</summary><ul>${{discovery.limitations.map(reason => `<li>${{esc(reason)}}</li>`).join("")}}</ul></details>` : ""}}` : "";
+    const orgSection = `<section class="finding-subsection" aria-labelledby="organization-findings-heading"><h3 id="organization-findings-heading">Organization gaps <span class="findings-total">· ${{organization.length}}</span></h3>${{discoveryNote}}${{organization.map(row => row.html).join("")}}${{coverageHtml}}</section>`;
+    const ordinary = rendered.filter(row => !row.finding.finding_group);
+    const agentObservability = rendered.filter(row => row.finding.finding_group === "splunk-agent-observability");
+    document.getElementById("cards").innerHTML = refreshNote + orgSection
+      + subsection("otel-findings-heading", "OpenTelemetry gaps", ordinary)
+      + subsection("splunk-agent-observability-findings-heading", "Splunk Agent Observability findings", agentObservability);
+    if (aoControls) document.getElementById("ao-target-slot")?.append(aoControls);
+    syncFindingSelectionState();
+    return;
+  }}
   document.getElementById("cards").innerHTML = openTelemetry.map(row => row.html).join("")
     + subsection("splunk-agent-observability-findings-heading", "Splunk Agent Observability findings", agentObservability);
   if (aoControls) document.getElementById("ao-target-slot")?.append(aoControls);
@@ -2679,10 +2801,10 @@ function applyDecisionAnswer(decisionId, optionId) {{
   document.getElementById(focusId)?.focus({{preventScroll:true}});
   const option = selectedDecisionOption(finding);
   let message = option
-    ? `${{decisionId}} answer recorded: ${{option.label}}. Matching executable work is now available but has not been selected.`
-    : `${{decisionId}} answer cleared. Dependent work is blocked again.`;
-  if (previous && previous !== optionId) message = `${{decisionId}} answer changed to ${{option?.label || "unanswered"}}.`;
-  if (removed.length) message += " Removed incompatible selected work: " + removed.join(", ") + ".";
+    ? `${{findingLabel(decisionId)}} answer recorded: ${{option.label}}. Matching executable work is now available but has not been selected.`
+    : `${{findingLabel(decisionId)}} answer cleared. Dependent work is blocked again.`;
+  if (previous && previous !== optionId) message = `${{findingLabel(decisionId)}} answer changed to ${{option?.label || "unanswered"}}.`;
+  if (removed.length) message += " Removed incompatible selected work: " + removed.map(findingLabel).join(", ") + ".";
   announceSelection(message);
 }}
 
@@ -2705,6 +2827,10 @@ function applySelectionInput(input) {{
   const before = new Set(selected);
   if (input.checked) requested.add(id);
   else requested.delete(id);
+  if (organizationIds.has(id)) {{
+    organizationChoices[id] = input.checked;
+    try {{ localStorage.setItem(organizationChoiceKey, JSON.stringify(organizationChoices)); }} catch {{}}
+  }}
   syncDependencyClosure();
   syncFindingSelectionState();
   renderTray();
@@ -2716,14 +2842,14 @@ function applySelectionInput(input) {{
   let message;
   if (input.checked) {{
     const dependencies = added.filter(findingId => findingId !== id);
-    message = id + " selected.";
-    if (dependencies.length) message += " Auto-added dependencies: " + dependencies.join(", ") + ".";
+    message = findingLabel(id) + " selected.";
+    if (dependencies.length) message += " Auto-added dependencies: " + dependencies.map(findingLabel).join(", ") + ".";
   }} else if (selected.has(id)) {{
-    message = id + " remains included because another selected item requires it.";
+    message = findingLabel(id) + " remains included because another selected item requires it.";
   }} else {{
-    message = id + " deselected.";
+    message = findingLabel(id) + " deselected.";
     const related = removed.filter(findingId => findingId !== id);
-    if (related.length) message += " Removed no-longer-needed dependencies: " + related.join(", ") + ".";
+    if (related.length) message += " Removed no-longer-needed dependencies: " + related.map(findingLabel).join(", ") + ".";
   }}
   announceSelection(message);
 }}

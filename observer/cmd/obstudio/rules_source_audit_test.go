@@ -611,3 +611,24 @@ func TestForbiddenAttributeRepairIsSelectableAndRetainsRequirements(t *testing.T
 		}
 	}
 }
+
+func TestSourceAuditIncludesCompleteRuleDefinitions(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	file.Guidance = []organizationrules.Guidance{{ID: "R6", Text: "Use deployment values in production.\nExcept approved health checks.", RelatedRules: []string{"R1"}}}
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(section.RuleDefinitions) != len(file.Rules)+len(file.Guidance) {
+		t.Fatal("coverage lost a typed rule or written instruction", section.RuleDefinitions)
+	}
+	for index, rule := range file.Rules {
+		if !reflect.DeepEqual(section.RuleDefinitions[index], map[string]any{"id": rule.ID, "description": rule.Description, "definition": rule}) {
+			t.Fatal("typed rule details changed", section.RuleDefinitions[index])
+		}
+	}
+	last := section.RuleDefinitions[len(file.Rules)]
+	if !reflect.DeepEqual(last["definition"], file.Guidance[0]) || last["description"] != file.Guidance[0].Text {
+		t.Fatal("written conditions, exceptions or related rules were lost", last)
+	}
+}

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	xhtml "golang.org/x/net/html"
 )
 
 func FindingLabels(auditPath string, roots ...string) (map[string]string, error) {
@@ -95,6 +97,17 @@ func WriteGuidanceReportHTMLAt(root, jsonPath string, report GuidanceReport, sup
 	}
 	const start = "<!-- obstudio-organization-guidance:start -->"
 	const end = "<!-- obstudio-organization-guidance:end -->"
+	if len(report.Guidance) == 0 {
+		text := string(data)
+		if a := strings.Index(text, start); a >= 0 {
+			b := strings.Index(text[a:], end)
+			if b < 0 {
+				return errors.New("incomplete guidance HTML section")
+			}
+			return pinned.write([]byte(text[:a]+text[a+b+len(end):]), true)
+		}
+		return nil
+	}
 	items := append([]GuidanceAssessment{}, report.Guidance...)
 	for index := range items {
 		status := items[index].Status
@@ -277,7 +290,56 @@ func WriteReportHTMLAt(root, jsonPath string, value any, suppliedLabels ...map[s
 	} else {
 		text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Organization-specific rules</title><style>body{font:14px system-ui;margin:24px;line-height:1.5}td,th{padding:8px;text-align:left;border:1px solid #aaa;vertical-align:top;white-space:pre-wrap}table{border-collapse:collapse;width:100%}code{overflow-wrap:anywhere}</style></head><body>` + section.String() + "</body></html>"
 	}
+	if name == "otel-instrumentation.html" {
+		text = organizationInstrumentationHeading(text, report.Status)
+	}
 	return pinned.write([]byte(text), true)
+}
+
+func organizationInstrumentationHeading(text, status string) string {
+	tokenizer := xhtml.NewTokenizer(strings.NewReader(text))
+	offset, contentStart, tagStart := 0, -1, -1
+	original, startTag := "", ""
+	for {
+		kind := tokenizer.Next()
+		raw := string(tokenizer.Raw())
+		start := offset
+		offset += len(raw)
+		if kind == xhtml.ErrorToken {
+			return text
+		}
+		if kind == xhtml.StartTagToken {
+			token := tokenizer.Token()
+			if token.Data != "h2" {
+				continue
+			}
+			selected := false
+			for _, attr := range token.Attr {
+				if attr.Key == "id" && attr.Val == "instrumentation-status-heading" {
+					selected = true
+				}
+				if attr.Key == "data-ordinary-heading" {
+					original = attr.Val
+				}
+			}
+			if selected {
+				tagStart, contentStart, startTag = start, offset, raw
+			}
+		}
+		if contentStart >= 0 && kind == xhtml.EndTagToken && tokenizer.Token().Data == "h2" {
+			if original == "" {
+				original = html.UnescapeString(text[contentStart:start])
+				startTag = strings.TrimSuffix(startTag, ">") + ` data-ordinary-heading="` + html.EscapeString(original) + `">`
+			}
+			heading := original
+			if status == "FAIL" {
+				heading = "Instrumentation and verification incomplete — organization checks failed"
+			} else if status != "PASS" && status != "REVIEWED" {
+				heading = "Instrumentation and verification incomplete — organization checks unfinished"
+			}
+			return text[:tagStart] + startTag + html.EscapeString(heading) + text[start:]
+		}
+	}
 }
 
 func writeHTMLAtomically(path, text string) error {

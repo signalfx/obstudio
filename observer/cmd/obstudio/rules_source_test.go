@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"github.com/signalfx/obstudio/observer/internal/api"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -242,5 +244,73 @@ func TestRepositoryDocumentSourceCommandsKeepURLAgentAndModel(t *testing.T) {
 		if err != nil || loaded["agent"] != "claude-code" || loaded["url"] != link {
 			t.Fatal(loaded, err)
 		}
+	}
+}
+
+func TestCIBothRulesSources(t *testing.T) {
+	candidate, protected, revision := basicCIFixture(t)
+	raw, _ := os.ReadFile(filepath.Join(protected, "rules.yaml"))
+	repo := t.TempDir()
+	sourceCommandGit(t, repo, "init", "-q", "-b", "approved")
+	_ = os.WriteFile(filepath.Join(repo, "rules.yaml"), raw, 0600)
+	sourceCommandGit(t, repo, "add", "rules.yaml")
+	sourceCommandGit(t, repo, "commit", "-qm", "Approved rules")
+	w := organizationrules.NewWorkspace(protected)
+	cfg := organizationrules.SourceConfig{Mode: "remote", Repository: repo, Branch: "approved", Path: "rules.yaml"}
+	if err := w.SetSource(cfg); err != nil {
+		t.Fatal(err)
+	}
+	run := func() error {
+		cmd := newRulesCICmd()
+		cmd.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", revision})
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		return cmd.ExecuteContext(context.Background())
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(protected, "organization-rules-ci.json"))
+	var report organizationrules.CIGateReport
+	if err := json.Unmarshal(data, &report); err != nil || report.RulesSource == nil || report.RulesSource.Mode != "remote" || report.RulesSource.RulesCommit != sourceCommandGit(t, repo, "rev-parse", "HEAD") {
+		t.Fatal("CI omitted resolved remote identity", err)
+	}
+	_ = os.WriteFile(filepath.Join(repo, "rules.yaml"), append(raw, []byte("\n# updated approved rules\n")...), 0600)
+	sourceCommandGit(t, repo, "add", "rules.yaml")
+	sourceCommandGit(t, repo, "commit", "-qm", "New rules")
+	if err := run(); err == nil {
+		t.Fatal("submitted old report passed new remote rules")
+	}
+	if err := w.SetSource(organizationrules.SourceConfig{Mode: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatal("local CI no longer works", err)
+	}
+}
+
+func TestCISourceMetadataPreservesReportsWithoutOrganizationSection(t *testing.T) {
+	for _, section := range []string{"", `,"organization_rules":null`, `,"organization_rules":{"notes":"keep"}`} {
+		t.Run(section, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.json")
+			original := []byte(`{"user_notes":"keep"` + section + `}`)
+			if err := os.WriteFile(path, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := mergeRulesSource(path, &organizationrules.RulesSource{Mode: "remote", URL: "https://standards.example.test/rules.yaml"}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(section, `"notes"`) {
+				if !bytes.Contains(data, []byte(`"rulesSource"`)) || !bytes.Contains(data, []byte(`"notes": "keep"`)) {
+					t.Fatal("source metadata replaced report details", string(data))
+				}
+			} else if !bytes.Equal(original, data) {
+				t.Fatal("report without an organization section changed", string(data))
+			}
+		})
 	}
 }
