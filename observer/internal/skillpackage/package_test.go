@@ -22,6 +22,62 @@ func rules(owner string) []byte {
 	return []byte("apiVersion: obstudio.rules/v1alpha2\nrules:\n  - id: OWNER-RULE\n    description: Service ownership\n    target: service\n    cases: [success]\n    check:\n      type: resource.attributes\n      signals: [traces]\n      attributes:\n        org.owner: {type: string, equals: " + owner + "}\n")
 }
 
+func TestImportLocalRollsBackRulesOriginAndSettings(t *testing.T) {
+	project := t.TempDir()
+	if _, _, err := Import(project, rules("before")); err != nil {
+		t.Fatal(err)
+	}
+	workspace := organizationrules.NewWorkspace(project)
+	remote := organizationrules.SourceConfig{Mode: "remote", Provider: "url", URL: "https://policy.example.test/rules.yaml"}
+	if err := workspace.SetSource(remote); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{organizationrules.ProjectPath, ".obstudio/rules-origin.json", organizationrules.SourceConfigPath}
+	before := map[string][]byte{}
+	for _, name := range paths {
+		data, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = data
+	}
+	writes := 0
+	expected := organizationrules.Digest(rules("before"))
+	_, _, err := importLocal(project, rules("after"), &expected, func(root *os.Root, name string, entry *Entry) error {
+		writes++
+		if writes == 3 {
+			return errors.New("injected write failure")
+		}
+		return atomicWrite(root, name, entry)
+	})
+	if err == nil || writes != 3 {
+		t.Fatal("late failure did not exercise rollback", writes, err)
+	}
+	for _, name := range paths {
+		data, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil || !bytes.Equal(data, before[name]) {
+			t.Fatalf("failed import changed %s: %s, %v", name, data, err)
+		}
+	}
+	if _, _, err := ImportLocalIfHash(project, rules("after"), "stale"); !errors.Is(err, ErrRulesChanged) {
+		t.Fatal("stale import was not rejected", err)
+	}
+	for _, name := range paths {
+		data, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil || !bytes.Equal(data, before[name]) {
+			t.Fatalf("stale import changed %s: %s, %v", name, data, err)
+		}
+	}
+	if _, _, err := ImportLocalIfHash(project, rules("after"), expected); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := workspace.SourceConfig()
+	data, readErr := os.ReadFile(filepath.Join(project, organizationrules.ProjectPath))
+	if err != nil || cfg.Mode != "local" || readErr != nil || !bytes.Equal(data, rules("after")) {
+		t.Fatal("successful import did not select new local rules", cfg, err, readErr)
+	}
+}
+
 func source() fstest.MapFS {
 	return fstest.MapFS{
 		"demo/SKILL.md":          {Data: []byte("---\nname: demo\ndescription: Example skill\n---\nRead .obstudio/rules.yaml.\n")},

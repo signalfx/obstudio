@@ -176,6 +176,15 @@ func TestIdleMiddlewareCountsOnlyAgentDrivenRequests(t *testing.T) {
 }
 
 func TestIdleMiddlewareHoldsRuntimeAliveDuringALongMCPCall(t *testing.T) {
+	testIdleMiddlewareHoldsRequest(t, "/mcp")
+}
+
+func TestIdleMiddlewareHoldsRuntimeAliveDuringOrganizationRuleRequest(t *testing.T) {
+	testIdleMiddlewareHoldsRequest(t, "/api/organization/rules/source")
+}
+
+func testIdleMiddlewareHoldsRequest(t *testing.T, path string) {
+	t.Helper()
 	tracker, clock := newTestTracker()
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -185,17 +194,16 @@ func TestIdleMiddlewareHoldsRuntimeAliveDuringALongMCPCall(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	done := make(chan struct{})
+	t.Cleanup(func() { close(release); <-done })
 	go func() {
 		defer close(done)
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/mcp", nil))
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
 	}()
 	<-started
 	clock.Advance(5 * time.Hour)
 	if tracker.Idle(time.Hour) {
-		t.Fatal("idle while an MCP call was still running")
+		t.Fatal("idle while a request was still running", path)
 	}
-	close(release)
-	<-done
 }
 
 func TestWatchIdleRequestsOneStopWhenIdle(t *testing.T) {

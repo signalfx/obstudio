@@ -28,8 +28,10 @@ import {
 	normalizeSharedObserverHealthUrl,
 	normalizeSharedObserverMCPUrl,
 	observerPortFromUrl,
+	observerBackendEnvironment,
 	readSharedObserverDiscovery,
 	resolveBackend,
+	resolveEditorAgentExecutables,
 } from '../backend';
 import {
 	auditReportPath,
@@ -59,6 +61,9 @@ import {
 	maxLocalObserverHostResponseBytes,
 	maxRemoteObserverHostResponseBytes,
 	observerHostResponseByteLimit,
+	observerHostHTTPTimeoutMs,
+	observerHostHTTPBodyLimit,
+	saveObserverHostFile,
 } from '../observer-webview-host';
 import { ObserverWebviewTelemetry, webSocketURL } from '../observer-webview-telemetry';
 import {
@@ -135,6 +140,47 @@ function writePrivateSharedObserverState(statePath: string, state: Record<string
 	fs.writeFileSync(statePath, JSON.stringify(state), { mode: 0o600 });
 	fs.chmodSync(statePath, 0o600);
 }
+
+test('file downloads validate names and UTF-8 size before reaching the native dialog', () => {
+	const envelope = (fileName: unknown, content: unknown) => ({ request: { kind: 'save-file', fileName, content }, requestId: 'request-123', type: 'obstudio.host.request' });
+	assert.equal(isObserverHostRequestEnvelope(envelope('rules.yaml', '# μ\napiVersion: obstudio.rules/v1alpha4')), true);
+	for (const name of ['../rules.yaml', '/tmp/rules.yaml', 'nested/rules.yaml', '.env', 'a'.repeat(121), 'rules\nyaml']) {
+		assert.equal(isObserverHostRequestEnvelope(envelope(name, 'draft')), false, name);
+	}
+	assert.equal(isObserverHostRequestEnvelope(envelope('rules.yaml', 42)), false);
+	assert.equal(isObserverHostRequestEnvelope(envelope('rules.yaml', 'μ'.repeat(600_000))), false);
+	assert.equal(isObserverHostRequestEnvelope(envelope('rules.yaml', 'x'.repeat(1 << 20))), true);
+});
+
+test('document conversion accepts JSON overhead without increasing other request limits', () => {
+	const envelope = (pathname: string, body: string) => ({ request: { kind: 'http', method: 'POST', path: pathname, body }, requestId: 'request-123', type: 'obstudio.host.request' });
+	const document = JSON.stringify({ action: 'convert', input: { source: { format: 'text', content: 'x'.repeat(1 << 20) } } });
+	assert.equal(isObserverHostRequestEnvelope(envelope('/api/organization/rules/jobs', document)), true);
+	assert.equal(isObserverHostRequestEnvelope(envelope('/api/organization/rules/save', document)), false);
+	assert.equal(isObserverHostRequestEnvelope(envelope('/api/organization/rules/jobs', 'x'.repeat((2 << 20) + 1))), false);
+	assert.equal(observerHostHTTPBodyLimit('/api/organization/rules/jobs'), 2 << 20);
+	assert.equal(observerHostHTTPBodyLimit('/api/organization/rules/save'), 1 << 20);
+});
+
+test('native file download writes only after a chosen destination and reports cancellation or failure', async () => {
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-export-'));
+	try {
+		const destination = path.join(directory, 'chosen.yaml');
+		const request = { kind: 'save-file' as const, fileName: 'rules.yaml', content: '# μ\nrules: [unfinished' };
+		const controller = new AbortController();
+		const files = { choose: async (name: string) => { assert.equal(name, 'rules.yaml'); return destination; }, write: async (name: string, bytes: Uint8Array) => { await fs.promises.writeFile(name, bytes); } };
+		assert.deepEqual(await saveObserverHostFile(request, files, controller.signal), { saved: true });
+		assert.equal(fs.readFileSync(destination, 'utf8'), request.content);
+		fs.unlinkSync(destination);
+		assert.deepEqual(await saveObserverHostFile(request, { ...files, choose: async () => undefined }, controller.signal), { saved: false });
+		assert.equal(fs.existsSync(destination), false);
+		await assert.rejects(() => saveObserverHostFile(request, { ...files, write: async () => { throw new Error('disk unavailable'); } }, controller.signal), /disk unavailable/);
+		assert.deepEqual(await saveObserverHostFile(request, { ...files, choose: async () => { controller.abort(); return destination; } }, controller.signal), { saved: false });
+		assert.equal(fs.existsSync(destination), false);
+	} finally {
+		fs.rmSync(directory, { recursive: true, force: true });
+	}
+});
 
 test('IDE host transport accepts only bounded known cloud requests', () => {
 	const expectedVersion = 'V'.repeat(43);
@@ -689,6 +735,34 @@ test('IDE host transport restricts HTTP paths, cancellation, and telemetry comma
 	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/splunk/logs/disconnect'), true);
 	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/splunk/logs/disconnect'), false);
 	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/splunk/logs/unknown'), false);
+	for (const path of ['/api/organization/rules', '/api/organization/rules/conversion', '/api/organization/rules/connections']) {
+		assert.equal(isAllowedObserverHostHTTPPath('GET', path), true);
+	}
+	for (const action of ['validate', 'save', 'connections/save', 'connections/oauth/discover', 'connections/oauth/start', 'connections/oauth/poll', 'connections/oauth/cancel']) {
+		assert.equal(isAllowedObserverHostHTTPPath('POST', `/api/organization/rules/${action}`), true);
+	}
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/organization/rules/documents/connections'), true);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/documents/connect'), true);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/documents/unknown'), false);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/documents/connect'), 60_000);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/edit'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/jobs'), true);
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/organization/rules/jobs?id=run'), true);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/jobs/cancel?id=run'), true);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/jobs/unknown'), false);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/jobs'), 15_000);
+	assert.equal(observerHostHTTPBodyLimit('/api/organization/rules/jobs'), 2 << 20);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/source'), 600_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/save'), 15_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/connections/save'), 60_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/connections/disconnect'), 60_000);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/connections/unknown'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/connections/oauth/unknown'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/organization/rules/connections/oauth/start'), false);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/connections/oauth/discover'), 25_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/connections/oauth/start'), 40_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/connections/oauth/poll'), 60_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/health'), 15_000);
 	for (const path of [
 		'https://evil.example/api/health',
 		'//evil.example/api/health',
@@ -810,6 +884,32 @@ test('IDE host transport restricts HTTP paths, cancellation, and telemetry comma
 			type: 'obstudio.host.request',
 		}), false, `${o11yOAuthAction} must not accept a realm payload`);
 	}
+});
+
+test('IDE host accepts saved connection status and disconnect without widening other routes', () => {
+	for (const request of [
+		{ kind: 'http', method: 'GET', path: `/api/organization/rules/connections/status?id=${'a'.repeat(32)}` },
+		{ kind: 'http', method: 'POST', path: '/api/organization/rules/connections/disconnect', body: JSON.stringify({ id: 'a'.repeat(32) }) },
+	]) {
+		assert.equal(isObserverHostRequestEnvelope({ type: 'obstudio.host.request', requestId: 'connection-123', request }), true);
+	}
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/organization/rules/connections/disconnect'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/connections/status'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/organization/rules/connections/unknown'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/connections/unknown'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('GET', 'https://other.example/api/organization/rules/connections/status'), false);
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/health'), true);
+});
+
+test('IDE host allows conversion model discovery with its own bounded timeout', () => {
+	assert.equal(isAllowedObserverHostHTTPPath('POST', '/api/organization/rules/models'), true);
+	assert.equal(isAllowedObserverHostHTTPPath('GET', '/api/organization/rules/models'), false);
+	assert.equal(isObserverHostRequestEnvelope({
+		type: 'obstudio.host.request', requestId: 'request-123',
+		request: { kind: 'http', method: 'POST', path: '/api/organization/rules/models', body: JSON.stringify({ agent: 'codex' }) },
+	}), true);
+	assert.equal(observerHostHTTPTimeoutMs('/api/organization/rules/models'), 30_000);
+	assert.equal(observerHostHTTPTimeoutMs('/api/health'), 15_000);
 });
 
 test('IDE host response collection rejects truncated and aborted responses', async () => {
@@ -1047,6 +1147,94 @@ test('stored cloud connections require a valid realm and opaque token', () => {
 		realm: 'us0',
 	})), undefined);
 	assert.equal(parseStoredSplunkCloudConnection('not-json'), undefined);
+});
+
+test('Studio rules use the open workspace before an inherited application workspace', () => {
+	const folder = path.join(os.tmpdir(), 'studio-workspace');
+	const configured = path.join(os.tmpdir(), 'studio-shared-rules');
+	const environment = observerBackendEnvironment({ OBSTUDIO_WORKSPACE_ROOT: configured }, folder);
+	assert.equal(environment.OBSTUDIO_WORKSPACE_ROOT, folder);
+	assert.equal(environment.OBSTUDIO_RULES_WORKSPACE_ROOT, undefined);
+	assert.equal(environment.OBSTUDIO_EDITOR_DEFAULT_RULES_WORKSPACE_ROOT, folder);
+});
+
+test('Studio without an open folder preserves an explicitly configured rules directory', () => {
+	const configured = path.join(os.tmpdir(), 'studio-shared-rules');
+	const environment = observerBackendEnvironment({ OBSTUDIO_WORKSPACE_ROOT: configured }, undefined);
+	assert.equal(environment.OBSTUDIO_WORKSPACE_ROOT, configured);
+	assert.equal(environment.OBSTUDIO_RULES_WORKSPACE_ROOT, undefined);
+	assert.equal(environment.OBSTUDIO_EDITOR_DEFAULT_RULES_WORKSPACE_ROOT, configured);
+	assert.equal(
+		observerBackendEnvironment({ OBSTUDIO_RULES_WORKSPACE_ROOT: 'shared-studio' }, undefined).OBSTUDIO_RULES_WORKSPACE_ROOT,
+		path.resolve('shared-studio'),
+	);
+});
+
+test('Studio without an open folder saves rules in the user directory instead of the extension installation', () => {
+	const environment = observerBackendEnvironment({}, undefined);
+	assert.equal(environment.OBSTUDIO_RULES_WORKSPACE_ROOT, undefined);
+	assert.equal(environment.OBSTUDIO_EDITOR_DEFAULT_RULES_WORKSPACE_ROOT, os.homedir());
+	assert.equal(environment.OBSTUDIO_WORKSPACE_ROOT, undefined, 'audit and dashboard roots must not change');
+	assert.equal(observerBackendEnvironment({ OBSTUDIO_WORKSPACE_ROOT: '' }, undefined).OBSTUDIO_EDITOR_DEFAULT_RULES_WORKSPACE_ROOT, os.homedir());
+});
+
+test('an explicit Studio rules directory stays separate from the application workspace', () => {
+	const folder = path.join(os.tmpdir(), 'studio-workspace');
+	const configured = path.join(os.tmpdir(), 'studio-shared-rules');
+	const environment = observerBackendEnvironment({ OBSTUDIO_RULES_WORKSPACE_ROOT: configured }, folder);
+	assert.equal(environment.OBSTUDIO_WORKSPACE_ROOT, folder);
+	assert.equal(environment.OBSTUDIO_RULES_WORKSPACE_ROOT, configured);
+});
+
+test('editor agents use their installed runtimes without changing standalone PATH or explicit overrides', () => {
+	for (const [platform, arch, target] of [
+		['darwin', 'arm64', 'macos-aarch64'],
+		['darwin', 'x64', 'macos-x86_64'],
+		['linux', 'x64', 'linux-x86_64'],
+		['linux', 'arm64', 'linux-aarch64'],
+		['win32', 'x64', 'windows-x86_64'],
+	] as const) {
+		withTempExtensionRoot((root) => {
+			const extensions = { codex: path.join(root, 'codex agent'), claude: path.join(root, 'claude agent') };
+			const codex = path.join(extensions.codex, 'bin', target, platform === 'win32' ? 'codex.exe' : 'codex');
+			const claude = path.join(extensions.claude, 'resources', 'native-binary', platform === 'win32' ? 'claude.exe' : 'claude');
+			for (const file of [codex, claude]) {
+				fs.mkdirSync(path.dirname(file), { recursive: true });
+				fs.writeFileSync(file, 'agent fixture', { mode: 0o700 });
+			}
+			const agents = resolveEditorAgentExecutables(extensions, {}, platform, arch);
+			assert.deepEqual(agents, { codex, claude });
+			assert.deepEqual(resolveEditorAgentExecutables(extensions, { codex: '/custom/codex' }, platform, arch), { codex: '/custom/codex', claude });
+			const inherited = { PATH: 'user-owned-path', OBSTUDIO_CODEX_PATH: '/configured/codex', UNRELATED: 'preserved' };
+			const environment = observerBackendEnvironment(inherited, undefined, agents);
+			assert.equal(environment.OBSTUDIO_CODEX_PATH, '/configured/codex');
+			assert.equal(environment.OBSTUDIO_CLAUDE_PATH, undefined);
+			assert.equal(environment.OBSTUDIO_EDITOR_DEFAULT_CLAUDE_PATH, claude);
+			assert.equal(environment.PATH, inherited.PATH);
+			assert.equal(environment.UNRELATED, 'preserved');
+			assert.equal('OBSTUDIO_CLAUDE_PATH' in inherited, false);
+			assert.equal(observerBackendEnvironment({ OBSTUDIO_CLAUDE_PATH: '/custom/claude' }, undefined, agents).OBSTUDIO_CLAUDE_PATH, '/custom/claude');
+			const blankOverride = observerBackendEnvironment({ OBSTUDIO_CODEX_PATH: '  ' }, undefined, agents);
+			assert.equal(blankOverride.OBSTUDIO_CODEX_PATH, '  ');
+			assert.equal(blankOverride.OBSTUDIO_EDITOR_DEFAULT_CODEX_PATH, codex);
+			fs.rmSync(codex);
+			assert.deepEqual(resolveEditorAgentExecutables(extensions, {}, platform, arch), { claude });
+			assert.deepEqual(resolveEditorAgentExecutables({}, {}, platform, arch), {});
+		});
+	}
+});
+
+test('agent runtime discovery preserves custom Codex configuration and Claude process wrappers', () => {
+	withTempExtensionRoot((root) => {
+		const claude = path.join(root, 'resources', 'native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude');
+		fs.mkdirSync(path.dirname(claude), { recursive: true });
+		fs.writeFileSync(claude, 'agent fixture', { mode: 0o700 });
+		assert.deepEqual(resolveEditorAgentExecutables({ claude: root }, { codex: '/custom/codex', claudeWrapper: '/organization/launcher' }), { codex: '/custom/codex' });
+		if (process.platform !== 'win32') {
+			fs.chmodSync(claude, 0o600);
+			assert.deepEqual(resolveEditorAgentExecutables({ claude: root }), {});
+		}
+	});
 });
 
 test('resolveBackend returns observer binary when it exists', () => {
@@ -2012,10 +2200,24 @@ test('managed startup strips obsolete control credentials and public endpoints',
 	const source = fs.readFileSync(path.join(extensionRoot, 'src', 'extension.ts'), 'utf8');
 	assert.match(source, /OBSTUDIO_OWNER: extensionManagedObserverOwner/);
 	assert.match(source, /OBSTUDIO_MODE: extensionManagedObserverMode/);
-	assert.match(
-		source,
-		/delete managedObserverEnvironment\.OBSTUDIO_CONTROL_TOKEN;[\s\S]*?delete managedObserverEnvironment\.OBSTUDIO_HEALTH_PROOF_SECRET;[\s\S]*?delete managedObserverEnvironment\.OBSTUDIO_PUBLIC_MCP_URL;[\s\S]*?cp\.spawn/,
-	);
+	assert.match(source, /const managedObserverEnvironment = observerBackendEnvironment\(/);
+	assert.match(source, /cp\.spawn\(backend\.command, backend\.args,[\s\S]*?env: managedObserverEnvironment/);
+	const inherited = {
+		OBSTUDIO_CONTROL_TOKEN: 'obsolete-control',
+		OBSTUDIO_HEALTH_PROOF_SECRET: 'obsolete-proof',
+		OBSTUDIO_PUBLIC_MCP_URL: 'https://example.test/mcp',
+		WEAVER_PATH: '/approved/weaver',
+		PORT: '3001',
+		UNRELATED_SETTING: 'keep',
+	};
+	const environment = observerBackendEnvironment(inherited, undefined);
+	for (const key of ['OBSTUDIO_CONTROL_TOKEN', 'OBSTUDIO_HEALTH_PROOF_SECRET', 'OBSTUDIO_PUBLIC_MCP_URL']) {
+		assert.equal(environment[key], undefined, key);
+	}
+	assert.equal(environment.WEAVER_PATH, inherited.WEAVER_PATH);
+	assert.equal(environment.PORT, inherited.PORT);
+	assert.equal(environment.UNRELATED_SETTING, inherited.UNRELATED_SETTING);
+	assert.equal(inherited.OBSTUDIO_CONTROL_TOKEN, 'obsolete-control', 'the caller environment must not be mutated');
 });
 
 test('agent integration install writes a credential-free local MCP endpoint', () => {
@@ -2914,4 +3116,17 @@ test('createTrailingDebounce runs once after the last schedule and not after can
 	debounce.schedule();
 	await sleep(80);
 	assert.equal(runs, 2, 'it can be used again after a cancel');
+});
+
+test('view-state storage accepts only the Studio rules draft and bounded object state', () => {
+	const envelope = (request: unknown) => ({ type: 'obstudio.host.request', requestId: 'state-123', request });
+	assert.equal(isObserverHostRequestEnvelope(envelope({kind: 'view-state', key: 'organization-rules-draft'})), true);
+	assert.equal(isObserverHostRequestEnvelope(envelope({kind: 'view-state', key: 'organization-rules-draft', state: null})), true);
+	assert.equal(isObserverHostRequestEnvelope(envelope({kind: 'view-state', key: 'organization-rules-draft', state: {version: 1, yaml: 'draft'}})), true);
+	for (const request of [
+		{kind: 'view-state', key: 'other-plugin', state: {}},
+		{kind: 'view-state', key: 'organization-rules-draft', state: 'draft'},
+		{kind: 'view-state', key: 'organization-rules-draft', state: []},
+		{kind: 'view-state', key: 'organization-rules-draft', state: {yaml: 'μ'.repeat(2 << 20)}},
+	]) { assert.equal(isObserverHostRequestEnvelope(envelope(request)), false); }
 });
