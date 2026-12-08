@@ -592,13 +592,19 @@ coverage. Before finalizing the audit, compare
 each confirmed retrieval call site against its tool span and check the JSON for
 two distinct items: a retrieval-specific readiness row and a selectable
 retrieval finding with its own ID. A combined "tool and retrieval" row or
-finding does not satisfy this check. Preserve the `execute_tool` operation,
-then require the nested retrieval span with
+finding does not satisfy this check. Preserve any existing `execute_tool`
+producer. For joint selection of missing tool and retrieval work, plan exactly
+one `execute_tool` span with exactly one direct retrieval child, sharing a trace
+ID and matching the child's parent ID to the tool span ID. For retrieval-only
+selection, plan exactly one retrieval span under the current parent context
+(or as a root when none exists), with zero added tool spans. When both gaps
+exist, plan both selection conditions. Do not invent a tool finding or remove
+an existing producer to test its hypothetical absence. Require
 `gen_ai.operation.name=retrieval` and a stable low-cardinality data-source
-identifier. Add an explicit retrieval verification scenario that proves its
-parentage under the tool span, proves any selected source-backed content fields
-only after redaction and truncation, and never records raw documents, query
-text, embeddings, or other sensitive/high-cardinality values.
+identifier. Audit plans this future proof; it does not execute it. Include
+proof of selected source-backed content fields only after redaction and
+truncation, and never record raw documents, query text, embeddings, or other
+sensitive/high-cardinality values.
 Apply the `Single-Source GenAI Span Contract` from the GenAI readiness
 reference before deciding trace coverage. Inventory framework/vendor bridges,
 provider SDK hooks, callbacks, middleware, and auto-instrumentors that can emit
@@ -1638,6 +1644,12 @@ JSON requirements:
   alone is selected. Group coupled bootstrap/activation/producer work when it
   cannot form independently deliverable contracts, without cycles or dropping
   required context transfer, final-record joins or other selected invariants.
+  Span parentage alone is not a prerequisite. Depend only on code or setup the
+  finding actually needs; preserve genuinely coupled bootstrap, activation,
+  shared helper and control requirements. Do not add an optional operation's
+  finding merely to create a parent span. Whole-tree checks apply when every
+  required producer is selected or already instrumented; keep each finding's
+  own checks valid within its dependency closure.
   Preserve established audit/selection IDs and obligations. Every verification
   scenario reference must exist in `verification.scenarios`.
 - Put bulky command output under `.observe/evidence/` and cite it from JSON.

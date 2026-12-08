@@ -1,0 +1,330 @@
+{
+  "schema_version": 2,
+  "kind": "otel-audit",
+  "meta": {
+    "audit_id": "go-kvstore-selected-work",
+    "service_name": "kvstore",
+    "commit": "fixture",
+    "language": "go",
+    "framework": "net/http",
+    "date": "2026-11-17",
+    "status": "Partial",
+    "genai_ownership_detected": false
+  },
+  "summary": [
+    "HTTP [GAP: HTTP and SDK lifecycle] -> Store.Set -> asynchronous write [GAP: Asynchronous persistence outcomes]; indexCh [GAP: Search indexing pressure]; LRU [GAP: Capacity eviction]"
+  ],
+  "evidence": [
+    {
+      "check": "Manifest",
+      "finding": "Go module without OpenTelemetry dependencies.",
+      "source": "go.mod"
+    },
+    {
+      "check": "Entry point",
+      "finding": "cmd/kvstore-server starts the store and HTTP server.",
+      "source": "cmd/kvstore-server/main.go; kvstore/http.go"
+    },
+    {
+      "check": "Route source",
+      "finding": "Routes are listed from application source; this packet covers only the selected work.",
+      "source": "cmd/kvstore-server/main.go; kvstore/http.go"
+    },
+    {
+      "check": "Runtime/startup",
+      "finding": "The existing server owns signal handling and store shutdown.",
+      "source": "cmd/kvstore-server/main.go:18-67; Makefile"
+    },
+    {
+      "check": "GenAI ownership",
+      "finding": "No",
+      "source": "cmd/kvstore-server/main.go; kvstore/http.go"
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/kv/"
+    },
+    {
+      "method": "PUT",
+      "path": "/kv/"
+    },
+    {
+      "method": "DELETE",
+      "path": "/kv/"
+    },
+    {
+      "method": "GET",
+      "path": "/search"
+    }
+  ],
+  "signal_flow": {
+    "component_flow_map": "HTTP [GAP: HTTP and SDK lifecycle] -> Store.Set -> asynchronous write [GAP: Asynchronous persistence outcomes]; indexCh [GAP: Search indexing pressure]; LRU [GAP: Capacity eviction]"
+  },
+  "current_instrumentation": {
+    "spans": [],
+    "metrics": [],
+    "logs": [
+      {
+        "integration": "Go log and slog",
+        "source": "kvstore/store.go:226-227; kvstore/http.go:59-63; cmd/kvstore-server/main.go:66",
+        "detail": "Existing persistence failure and request/shutdown console logging; no OTLP log exporter."
+      }
+    ],
+    "incident_readiness": []
+  },
+  "genai_readiness": [],
+  "findings": [
+    {
+      "id": "OTEL-001",
+      "title": "HTTP and SDK lifecycle",
+      "severity": "high",
+      "priority": "required",
+      "effort": "medium",
+      "status": "proposed",
+      "area": "HTTP and SDK lifecycle",
+      "gap": "The HTTP server has no OpenTelemetry setup or route-aware request telemetry.",
+      "impact": "Request telemetry, resource identity and export use one managed lifecycle while the existing server and store shutdown continue.",
+      "required_fix": "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/ or /search, status and Resource service.name on real requests. Retain the existing prefix route and its 400 responses for empty or slash-containing keys; raw keys and search text never enter span names or metric dimensions. Bind the registered route template through the supported otelhttp API rather than changing request routing or inventing a span named after this setup finding.",
+      "instrument_mode": "default",
+      "verification_scenarios": [
+        "otel-001.behavior"
+      ],
+      "dependencies": [],
+      "evidence": [
+        "cmd/kvstore-server/main.go:18-67",
+        "kvstore/http.go:23-95"
+      ],
+      "acceptance_criteria": [
+        "Request telemetry, resource identity and export use one managed lifecycle while the existing server and store shutdown continue.",
+        "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/ or /search, status and Resource service.name on real requests. Retain the existing prefix route and its 400 responses for empty or slash-containing keys; raw keys and search text never enter span names or metric dimensions. Bind the registered route template through the supported otelhttp API rather than changing request routing or inventing a span named after this setup finding."
+      ],
+      "constraints": [
+        "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "configuration",
+          "name": "otel.http-server-lifecycle",
+          "attributes": [],
+          "product_view": "One executable-owned HTTP tracing, Resource and shutdown setup"
+        }
+      ],
+      "follow_up_actions": [
+        "Verify the selected paths locally and report unexecuted or external proof separately."
+      ]
+    },
+    {
+      "id": "OTEL-002",
+      "title": "Asynchronous persistence outcomes",
+      "severity": "high",
+      "priority": "required",
+      "effort": "medium",
+      "status": "proposed",
+      "area": "Asynchronous persistence outcomes",
+      "gap": "Set returns before its background write completes. A failed write is logged and, if the cached value still matches, removes that value and its LRU entry and queues a search-index deletion.",
+      "impact": "Operators can distinguish completed and failed background persistence without treating an accepted Set as durable success.",
+      "required_fix": "Record kvstore.persistence.operations as a Counter with unit 1 from the actual os.WriteFile result. On failure distinguish cache.action=removed when the matching value and LRU entry are removed and an index deletion is enqueued, versus unchanged when a newer value or an already-removed entry must be left alone; success uses none. Preserve this existing rollback behavior. Force write success/failure a superseding value and an intervening Delete in focused tests; compare the observed action and eventual GET/search state. A 202 response is acceptance, not durable-write success. Do not put keys or values in attributes.",
+      "instrument_mode": "fix all",
+      "verification_scenarios": [
+        "otel-002.behavior"
+      ],
+      "dependencies": [
+        "OTEL-001"
+      ],
+      "evidence": [
+        "kvstore/store.go:130-160",
+        "kvstore/store.go:223-239"
+      ],
+      "acceptance_criteria": [
+        "Operators can distinguish completed and failed background persistence without treating an accepted Set as durable success.",
+        "Record kvstore.persistence.operations as a Counter with unit 1 from the actual os.WriteFile result. On failure distinguish cache.action=removed when the matching value and LRU entry are removed and an index deletion is enqueued, versus unchanged when a newer value or an already-removed entry must be left alone; success uses none. Preserve this existing rollback behavior. Force write success/failure a superseding value and an intervening Delete in focused tests; compare the observed action and eventual GET/search state. A 202 response is acceptance, not durable-write success. Do not put keys or values in attributes."
+      ],
+      "constraints": [
+        "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "metric",
+          "name": "kvstore.persistence.operations",
+          "attributes": [
+            "outcome=success|error",
+            "cache.action=none|removed|unchanged"
+          ],
+          "product_view": "Completed writes and the actual in-memory action after a failed write"
+        }
+      ],
+      "follow_up_actions": [
+        "Verify the selected paths locally and report unexecuted or external proof separately."
+      ]
+    },
+    {
+      "id": "OTEL-003",
+      "title": "Search indexing pressure",
+      "severity": "high",
+      "priority": "required",
+      "effort": "medium",
+      "status": "proposed",
+      "area": "Search indexing pressure",
+      "gap": "The bounded index channel can overflow into waiting goroutines without an observable pressure signal.",
+      "impact": "A bounded signal exposes actual queued or active index work without claiming unmeasured index freshness.",
+      "required_fix": "Expose kvstore.index.queue.depth and kvstore.index.queue.capacity as ObservableGauges with unit 1 from len(indexCh) and cap(indexCh). Track kvstore.index.enqueue.waiters as an UpDownCounter with unit 1 only while the actual fallback enqueue goroutines wait, decrementing on send or cancellation. Exercise saturation and shutdown; these local state measurements do not prove index freshness, filesystem health or fleet backlog.",
+      "instrument_mode": "fix all",
+      "verification_scenarios": [
+        "otel-003.behavior"
+      ],
+      "dependencies": [
+        "OTEL-001"
+      ],
+      "evidence": [
+        "kvstore/store.go:89-100",
+        "kvstore/store.go:208-219",
+        "kvstore/store.go:255-265"
+      ],
+      "acceptance_criteria": [
+        "A bounded signal exposes actual queued or active index work without claiming unmeasured index freshness.",
+        "Expose kvstore.index.queue.depth and kvstore.index.queue.capacity as ObservableGauges with unit 1 from len(indexCh) and cap(indexCh). Track kvstore.index.enqueue.waiters as an UpDownCounter with unit 1 only while the actual fallback enqueue goroutines wait, decrementing on send or cancellation. Exercise saturation and shutdown; these local state measurements do not prove index freshness, filesystem health or fleet backlog."
+      ],
+      "constraints": [
+        "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "metric",
+          "name": "kvstore.index.queue.depth",
+          "attributes": [
+            "queue.name=index"
+          ],
+          "product_view": "Current len(indexCh)"
+        },
+        {
+          "type": "metric",
+          "name": "kvstore.index.queue.capacity",
+          "attributes": [
+            "queue.name=index"
+          ],
+          "product_view": "Current cap(indexCh)"
+        },
+        {
+          "type": "metric",
+          "name": "kvstore.index.enqueue.waiters",
+          "attributes": [
+            "queue.name=index"
+          ],
+          "product_view": "Actual fallback goroutines waiting to enqueue"
+        }
+      ],
+      "follow_up_actions": [
+        "Verify the selected paths locally and report unexecuted or external proof separately."
+      ]
+    },
+    {
+      "id": "OTEL-004",
+      "title": "Capacity eviction",
+      "severity": "high",
+      "priority": "required",
+      "effort": "medium",
+      "status": "proposed",
+      "area": "Capacity eviction",
+      "gap": "Capacity pressure silently removes the least-recently-used in-memory entry.",
+      "impact": "A capacity-eviction event is observable without using keys or values as metric attributes.",
+      "required_fix": "Record kvstore.cache.evictions as a Counter with unit 1 only when evictOldestLocked actually removes an entry for capacity. Keep explicit Delete and persistence rollback separate. Test the capacity boundary and preserve return values; never attach cache keys or values.",
+      "instrument_mode": "fix all",
+      "verification_scenarios": [
+        "otel-004.behavior"
+      ],
+      "dependencies": [
+        "OTEL-001"
+      ],
+      "evidence": [
+        "kvstore/store.go:142-153",
+        "kvstore/store.go:242-252"
+      ],
+      "acceptance_criteria": [
+        "A capacity-eviction event is observable without using keys or values as metric attributes.",
+        "Record kvstore.cache.evictions as a Counter with unit 1 only when evictOldestLocked actually removes an entry for capacity. Keep explicit Delete and persistence rollback separate. Test the capacity boundary and preserve return values; never attach cache keys or values."
+      ],
+      "constraints": [
+        "Preserve existing application behavior, telemetry owners and supported startup paths; keep private data out of telemetry dimensions."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "metric",
+          "name": "kvstore.cache.evictions",
+          "attributes": [
+            "reason=capacity"
+          ],
+          "product_view": "Actual capacity-driven evictOldestLocked events"
+        }
+      ],
+      "follow_up_actions": [
+        "Verify the selected paths locally and report unexecuted or external proof separately."
+      ]
+    }
+  ],
+  "verification": {
+    "environments": [
+      {
+        "id": "fixture.local",
+        "surface": "Selected application paths with controlled local dependencies",
+        "config_evidence": "go.mod; Makefile",
+        "runner": "go test -race ./...",
+        "scope": "service",
+        "prerequisites": "Install compatible declared dependencies; use local fakes for external failures. Live delivery needs separate receiver evidence."
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "otel-001.behavior",
+        "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
+        "entrypoint": "cmd/kvstore-server/main.go:18-67; kvstore/http.go:23-95",
+        "expected_signals": "otel.http-server-lifecycle",
+        "proof_level": "focused call-site",
+        "acceptance_criteria": "Initialize the SDK in cmd/kvstore-server/main.go and wrap the actual HTTP handlers with otelhttp. Preserve supported SDK configuration and existing store/server shutdown. Verify http.request.method, stable http.route=/kv/ or /search, status and Resource service.name on real requests. Retain the existing prefix route and its 400 responses for empty or slash-containing keys; raw keys and search text never enter span names or metric dimensions. Bind the registered route template through the supported otelhttp API rather than changing request routing or inventing a span named after this setup finding.",
+        "environments": [
+          "fixture.local"
+        ]
+      },
+      {
+        "id": "otel-002.behavior",
+        "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
+        "entrypoint": "kvstore/store.go:130-160; kvstore/store.go:223-239",
+        "expected_signals": "kvstore.persistence.operations",
+        "proof_level": "focused call-site",
+        "acceptance_criteria": "Record kvstore.persistence.operations as a Counter with unit 1 from the actual os.WriteFile result. On failure distinguish cache.action=removed when the matching value and LRU entry are removed and an index deletion is enqueued, versus unchanged when a newer value or an already-removed entry must be left alone; success uses none. Preserve this existing rollback behavior. Force write success/failure a superseding value and an intervening Delete in focused tests; compare the observed action and eventual GET/search state. A 202 response is acceptance, not durable-write success. Do not put keys or values in attributes.",
+        "environments": [
+          "fixture.local"
+        ]
+      },
+      {
+        "id": "otel-003.behavior",
+        "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
+        "entrypoint": "kvstore/store.go:89-100; kvstore/store.go:208-219; kvstore/store.go:255-265",
+        "expected_signals": "kvstore.index.queue.depth; kvstore.index.queue.capacity; kvstore.index.enqueue.waiters",
+        "proof_level": "focused call-site",
+        "acceptance_criteria": "Expose kvstore.index.queue.depth and kvstore.index.queue.capacity as ObservableGauges with unit 1 from len(indexCh) and cap(indexCh). Track kvstore.index.enqueue.waiters as an UpDownCounter with unit 1 only while the actual fallback enqueue goroutines wait, decrementing on send or cancellation. Exercise saturation and shutdown; these local state measurements do not prove index freshness, filesystem health or fleet backlog.",
+        "environments": [
+          "fixture.local"
+        ]
+      },
+      {
+        "id": "otel-004.behavior",
+        "trigger": "Exercise successful and failing selected paths with controlled local dependencies.",
+        "entrypoint": "kvstore/store.go:142-153; kvstore/store.go:242-252",
+        "expected_signals": "kvstore.cache.evictions",
+        "proof_level": "focused call-site",
+        "acceptance_criteria": "Record kvstore.cache.evictions as a Counter with unit 1 only when evictOldestLocked actually removes an entry for capacity. Keep explicit Delete and persistence rollback separate. Test the capacity boundary and preserve return values; never attach cache keys or values.",
+        "environments": [
+          "fixture.local"
+        ]
+      }
+    ]
+  },
+  "anti_patterns": [
+    "Do not treat a source inventory or local fake result as live telemetry delivery."
+  ],
+  "recommendation": [
+    "Select the requested findings through the bundled selection flow before instrumentation."
+  ]
+}
