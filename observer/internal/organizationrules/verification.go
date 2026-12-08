@@ -58,18 +58,33 @@ type RequiredCheck struct {
 	Attempts  []Attempt `json:"attempts"`
 }
 
+func (check RequiredCheck) result(current Bindings) (string, string) {
+	if check.Blocked != "" {
+		return "BLOCKED", check.Blocked
+	}
+	if len(check.Attempts) == 0 {
+		return "BLOCKED", "Verification has not run for this check"
+	}
+	last := check.Attempts[len(check.Attempts)-1]
+	if last.Bindings != current {
+		return "BLOCKED", "Verification inputs changed; rerun this check"
+	}
+	return last.Status, last.Reason
+}
+
 type Verification struct {
-	routeInventory *Inventory
-	AuditVersion   int                  `json:"auditVersion,omitempty"`
-	RulesSource    *RulesSource         `json:"rulesSource,omitempty"`
-	Status         string               `json:"status"`
-	Reason         string               `json:"reason,omitempty"`
-	Bindings       Bindings             `json:"bindings"`
-	Checks         []RequiredCheck      `json:"checks"`
-	Guidance       []GuidanceAssessment `json:"guidance,omitempty"`
-	ChecksStatus   string               `json:"checksStatus,omitempty"`
-	ChecksReason   string               `json:"checksReason,omitempty"`
-	GuidanceStatus string               `json:"guidanceStatus,omitempty"`
+	routeInventory  *Inventory
+	AuditVersion    int                  `json:"auditVersion,omitempty"`
+	RulesSource     *RulesSource         `json:"rulesSource,omitempty"`
+	Status          string               `json:"status"`
+	Reason          string               `json:"reason,omitempty"`
+	Bindings        Bindings             `json:"bindings"`
+	CurrentBindings *Bindings            `json:"currentBindings,omitempty"`
+	Checks          []RequiredCheck      `json:"checks"`
+	Guidance        []GuidanceAssessment `json:"guidance,omitempty"`
+	ChecksStatus    string               `json:"checksStatus,omitempty"`
+	ChecksReason    string               `json:"checksReason,omitempty"`
+	GuidanceStatus  string               `json:"guidanceStatus,omitempty"`
 }
 
 // Plan expands every rule x target x case without consulting observations.
@@ -433,6 +448,7 @@ func matchesInteger(assertion map[string]any, value int64) bool {
 // Finish requires a current PASS for every unblocked planned check. Resumed
 // history cannot complete a stale or currently blocked plan.
 func (report *Verification) Finish(current Bindings) {
+	report.CurrentBindings = &current
 	defer func() {
 		if len(report.Guidance) == 0 {
 			return
@@ -444,13 +460,7 @@ func (report *Verification) Finish(current Bindings) {
 		}
 		report.GuidanceStatus = "agent_reviewed"
 		for _, g := range report.Guidance {
-			validEvidence := len(g.Evidence) > 0
-			for _, evidence := range g.Evidence {
-				if strings.TrimSpace(evidence.Path) == "" || evidence.Line < 1 || strings.TrimSpace(evidence.Quote) == "" {
-					validEvidence = false
-				}
-			}
-			if report.Bindings != current || g.Bindings != current || guidanceReview(g.Review) == "human" || !validEvidence {
+			if report.Bindings != current || !guidanceHasCurrentEvidence(g, current) {
 				report.GuidanceStatus = "not_assessed"
 				continue
 			}
@@ -485,14 +495,10 @@ func (report *Verification) Finish(current Bindings) {
 		return
 	}
 	for _, check := range report.Checks {
-		if check.Blocked != "" || len(check.Attempts) == 0 {
+		status, _ := check.result(current)
+		if status == "BLOCKED" {
 			report.Status = "BLOCKED"
-			continue
-		}
-		last := check.Attempts[len(check.Attempts)-1]
-		if last.Bindings != current || last.Status == "BLOCKED" {
-			report.Status = "BLOCKED"
-		} else if last.Status != "PASS" && report.Status != "BLOCKED" {
+		} else if status != "PASS" && report.Status != "BLOCKED" {
 			report.Status = "FAIL"
 		}
 	}

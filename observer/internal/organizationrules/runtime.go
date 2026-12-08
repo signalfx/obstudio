@@ -106,8 +106,13 @@ func excludedSourcePath(name string) bool {
 	return false
 }
 
-func MergeSection(path, section string, value any) error {
-	data, err := ReadReport(path)
+func MergeSection(path, section string, value any, roots ...string) error {
+	report, err := openReportPath(path, true, roots...)
+	if err != nil {
+		return err
+	}
+	defer report.directory.Close()
+	data, err := report.read()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -126,38 +131,198 @@ func MergeSection(path, section string, value any) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	return report.write(append(encoded, '\n'), false)
+}
+
+// ReportRoot keeps application report paths inside the configured project.
+// Explicit report locations outside that project use their selected directory.
+func ReportRoot(project, path string) string {
+	projectRoot, err := filepath.Abs(project)
+	if err != nil {
+		return project
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return projectRoot
+	}
+	relative, err := filepath.Rel(projectRoot, absolute)
+	if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return projectRoot
+	}
+	return filepath.Dir(absolute)
+}
+
+// ReadReport accepts a configured root for application-owned paths. The
+// single-path compatibility form treats its parent as an explicit report directory.
+func ReadReport(path string, roots ...string) ([]byte, error) {
+	report, err := openReportPath(path, false, roots...)
+	if err != nil {
+		return nil, err
+	}
+	defer report.directory.Close()
+	return report.read()
+}
+
+func ReadReportBounded(path, root string, limit int64) ([]byte, error) {
+	report, err := openReportPath(path, false, root)
+	if err != nil {
+		return nil, err
+	}
+	defer report.directory.Close()
+	return report.read(limit)
+}
+
+type reportPath struct {
+	directory        *os.Root
+	root, path, name string
+}
+
+func openReportPath(path string, create bool, roots ...string) (*reportPath, error) {
+	root := filepath.Dir(path)
+	if len(roots) > 0 {
+		root = roots[0]
+	} else if err := checkReportDirectory(path); err != nil {
+		return nil, err
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	relative, err := filepath.Rel(root, filepath.Dir(path))
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return nil, errors.New("report path must stay inside its configured root")
+	}
+	if create {
+		if err := os.MkdirAll(root, 0755); err != nil {
+			return nil, err
+		}
+	}
+	directory, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, component := range strings.Split(relative, string(filepath.Separator)) {
+		if component == "." || component == "" {
+			continue
+		}
+		info, err := directory.Lstat(component)
+		if create && errors.Is(err, os.ErrNotExist) {
+			if err = directory.Mkdir(component, 0755); err != nil && !errors.Is(err, os.ErrExist) {
+				directory.Close()
+				return nil, err
+			}
+			info, err = directory.Lstat(component)
+		}
+		if err != nil {
+			directory.Close()
+			return nil, err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			directory.Close()
+			return nil, errors.New("report directories must be real directories inside the configured root")
+		}
+		next, err := directory.OpenRoot(component)
+		if err != nil {
+			directory.Close()
+			return nil, err
+		}
+		opened, err := next.Stat(".")
+		directory.Close()
+		if err != nil || !os.SameFile(info, opened) {
+			next.Close()
+			return nil, errors.New("report directory changed while opening it")
+		}
+		directory = next
+	}
+	return &reportPath{directory: directory, root: root, path: path, name: filepath.Base(path)}, nil
+}
+
+func (report *reportPath) read(limits ...int64) ([]byte, error) {
+	info, err := report.directory.Lstat(report.name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("report must be a regular file")
+	}
+	file, err := openReadOnlyFile(report.directory, report.name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, errors.New("report changed while opening it")
+	}
+	var reader io.Reader = file
+	if len(limits) > 0 {
+		reader = io.LimitReader(file, limits[0]+1)
+	}
+	data, err := io.ReadAll(reader)
+	if err == nil && len(limits) > 0 && int64(len(data)) > limits[0] {
+		return nil, errors.New("report exceeds the supported size")
+	}
+	return data, err
+}
+
+func (report *reportPath) write(data []byte, preserveMode bool) error {
+	mode := os.FileMode(0600)
+	info, err := report.directory.Lstat(report.name)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".organization-report-*")
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("report must be a regular file")
+		}
+		if preserveMode {
+			mode = info.Mode().Perm()
+		}
+	}
+	temporary := ".organization-report-" + rand.Text()
+	file, err := report.directory.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.Write(append(encoded, '\n')); err != nil {
-		temp.Close()
+	defer report.directory.Remove(temporary)
+	if err := file.Chmod(mode); err != nil {
+		file.Close()
 		return err
 	}
-	if err := temp.Close(); err != nil {
+	if _, err := file.Write(data); err != nil {
+		file.Close()
 		return err
 	}
-	return os.Rename(temp.Name(), path)
+	if err := file.Close(); err != nil {
+		return err
+	}
+	current, err := openReportPath(report.path, false, report.root)
+	if err != nil {
+		return err
+	}
+	defer current.directory.Close()
+	expected, err := report.directory.Stat(".")
+	if err != nil {
+		return err
+	}
+	actual, err := current.directory.Stat(".")
+	if err != nil || !os.SameFile(expected, actual) {
+		return errors.New("report directory changed before saving")
+	}
+	return report.directory.Rename(temporary, report.name)
 }
 
-// Reports may contain earlier evidence, but application-owned links must not
-// make a report update read private files or write outside its report directory.
-func ReadReport(path string) ([]byte, error) {
+func checkReportDirectory(path string) error {
 	if info, err := os.Lstat(filepath.Dir(path)); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("report directory must not be a symlink")
+		return errors.New("report directory must not be a symlink")
 	} else if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return err
 	}
-	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-		return nil, errors.New("report must be a regular file")
-	} else if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	return os.ReadFile(path)
+	return nil
 }
 
 type ApplicationInput struct {
@@ -189,6 +354,23 @@ type RuntimeConfig struct {
 	GoBinary       string `json:"goBinary,omitempty"`
 	Sampling       string `json:"sampling"`
 	TimeoutSeconds int    `json:"timeoutSeconds"`
+	ReviewAgent    string `json:"reviewAgent,omitempty"`
+}
+
+// Run reviews written requirements through the selected agent before typed checks.
+func Run(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error) error {
+	if config.TimeoutSeconds <= 0 || config.TimeoutSeconds > 120 {
+		return errors.New("timeoutSeconds must be between 1 and 120")
+	}
+	if len(report.Guidance) > 0 {
+		report.Guidance = ReviewGuidance(ctx, directory, report.Guidance, report.Bindings, config.ReviewAgent, nil)
+		if persist != nil {
+			if err := persist(*report); err != nil {
+				return err
+			}
+		}
+	}
+	return RunChecks(ctx, directory, report, inputs, config, persist)
 }
 
 func RunChecks(ctx context.Context, directory string, report *Verification, inputs TestInputs, config RuntimeConfig, persist func(Verification) error) error {
