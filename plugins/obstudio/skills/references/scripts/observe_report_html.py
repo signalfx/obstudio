@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -43,6 +44,8 @@ finding_selection_eligibility = _core.finding_selection_eligibility
 instrumentation_digest = _core.instrumentation_digest
 report_selection_eligibility = _core.report_selection_eligibility
 required_input_groups = _core.required_input_groups
+organization_input_definitions = _core.organization_input_definitions
+organization_rule_coverage = _core.organization_rule_coverage
 script_json = _core.script_json
 selected_decision_option = _core.selected_decision_option
 selection_blockers = _core.selection_blockers
@@ -1870,8 +1873,9 @@ main {{ padding-top:18px !important; padding-bottom:34px !important; }}
 .impact-stats strong {{ display:block; font-size:18px; margin-top:2px; }}
 .review-note {{ border-left:3px solid var(--accent); background:#f4f7ff; margin:13px 0; padding:8px 10px; }}
 .current-next {{ border-left:3px solid var(--accent); margin:12px 0 0; padding:6px 10px; }}
-.selected-issues {{ display:grid; gap:12px; list-style:none; margin:12px 0 0; padding:0; }}
-.selected-issue {{ background:#fbfcfe; border:1px solid var(--line); border-radius:8px; padding:14px; }}
+.selected-issues {{ display:grid; grid-template-columns:minmax(0,1fr); gap:12px; list-style:none; margin:12px 0 0; padding:0; }}
+.selected-issue {{ background:#fbfcfe; border:1px solid var(--line); border-radius:8px; padding:14px; overflow-wrap:anywhere; }}
+.selected-issue-grid > *,.finding-proof > *,.coverage-detail-body > * {{ min-width:0; }}
 .selected-issue-header {{ align-items:flex-start; display:flex; gap:16px; justify-content:space-between; }}
 .selected-issue h3 {{ font-size:18px; line-height:1.25; margin:3px 0 4px; }}
 .selection-reason {{ color:var(--accent); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }}
@@ -1883,6 +1887,7 @@ main {{ padding-top:18px !important; padding-bottom:34px !important; }}
 .issue-proof {{ background:#f4f7ff; border-radius:6px; margin:12px 0 0; padding:7px 9px; }}
 .consumer-compatibility {{ background:#fff9ec; border:1px solid #f0d8a8; border-radius:7px; margin-top:10px; padding:10px; }}
 .consumer-compatibility h4 {{ color:#7c4a03; font-size:12px; letter-spacing:.06em; margin:0 0 6px; text-transform:uppercase; }}
+.consumer-compatibility table {{ min-width:640px; }}
 .consumer-compat {{ font-weight:700; white-space:nowrap; }}
 .consumer-compat-breaking {{ color:var(--critical); }}
 .consumer-compat-requires_review {{ color:#7c4a03; }}
@@ -1968,6 +1973,128 @@ p {{ margin:0 0 12px; }}
 """
 
 
+def rule_yaml(value: Any) -> str:
+    """Render JSON rule data as YAML without adding a runtime dependency."""
+    reserved = {"null", "true", "false", "yes", "no", "on", "off", "y", "n"}
+
+    def scalar(item: Any) -> str:
+        if isinstance(item, str):
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_./-]*", item) and item.lower() not in reserved:
+                return item
+            return json.dumps(item, ensure_ascii=not item.isprintable())
+        result = json.dumps(item, allow_nan=False)
+        if isinstance(item, float) and "e" in result and "." not in result.split("e")[0]:
+            result = result.replace("e", ".0e", 1)
+        return result
+
+    def lines(item: Any, indent: int) -> list[str]:
+        result = []
+        entries = item.items() if isinstance(item, dict) else enumerate(item)
+        for key, child in entries:
+            prefix = " " * indent + (scalar(str(key)) + ":" if isinstance(item, dict) else "-")
+            if isinstance(child, (dict, list)) and child:
+                result.append(prefix)
+                result.extend(lines(child, indent + 2))
+            elif isinstance(child, str) and "\n" in child and child.strip("\n") and all(c.isprintable() or c in "\n\t" for c in child):
+                chomp = "+" if child.endswith("\n\n") else "" if child.endswith("\n") else "-"
+                result.append(prefix + " |2" + chomp)
+                content = child.split("\n")
+                if child.endswith("\n"):
+                    content.pop()
+                result.extend(" " * (indent + 2) + line for line in content)
+            else:
+                result.append(prefix + " " + scalar(child))
+        return result
+
+    return "\n".join(lines(value, 0)) + "\n" if isinstance(value, (dict, list)) and value else scalar(value) + "\n"
+
+
+def render_organization_coverage(
+    report: dict[str, Any],
+    source_root: Path | None = None,
+    output_dir: Path | None = None,
+) -> str:
+    coverage = organization_rule_coverage(report)
+    if not coverage["rules"]:
+        return ""
+    status_names = {"covered": "Covered", "missing": "Missing instrumentation", "partial": "Partly covered", "not_assessed": "Needs assessment", "not_applicable": "Not applicable"}
+    status_order = ["missing", "partial", "not_assessed", "covered", "not_applicable"]
+    counts = {status: sum(rule["status"] == status for rule in coverage["rules"]) for status in status_order}
+    labels = finding_labels(report)
+    rule_findings: dict[str, list[str]] = {}
+    for finding in report["findings"]:
+        if finding.get("finding_group") == "organization-rules":
+            for rule_id in finding.get("organization_rule_ids") or [finding.get("organization_rule_id")]:
+                if rule_id:
+                    rule_findings.setdefault(rule_id, []).append(finding["id"])
+
+    def evidence_html(items: list[dict[str, Any]]) -> str:
+        rendered = []
+        for item in items:
+            path = item.get("path")
+            reference = path if isinstance(path, str) else ""
+            line = item.get("line")
+            if reference and isinstance(line, int) and not isinstance(line, bool) and line > 0:
+                reference += f":{line}"
+            parts = source_reference_parts(reference, source_root, output_dir) if reference and source_root is not None and output_dir is not None else None
+            citation = source_reference_html(reference, {reference: parts} if parts else {}) if reference else ""
+            quote_text = item.get("quote")
+            quotation = f'<span class="coverage-evidence-quote">{esc(quote_text)}</span>' if isinstance(quote_text, str) and quote_text else ""
+            content = citation + quotation or esc(json.dumps(item, ensure_ascii=False))
+            rendered.append(f"<li>{content}</li>")
+        return '<ul class="coverage-evidence" aria-label="Source evidence">' + "".join(rendered) + "</ul>" if rendered else ""
+
+    rows = []
+    for rule in sorted(coverage["rules"], key=lambda row: status_order.index(row["status"])):
+        checks = "".join(
+            f'<li><span class="coverage-target">{esc(row.get("target", {}).get("id") or "Organization requirement")}'
+            f'{" · " + esc(row["case"]) if row.get("case") else ""}</span> — '
+            f'{esc(status_names[row["status"]])}. {esc(row["reason"])}{evidence_html(row.get("evidence", []))}</li>'
+            for row in rule["checks"]
+        )
+        details = (
+            f'<details><summary aria-label="Rule details for {esc(rule["id"])}">Rule details</summary><pre class="rule-yaml"><code class="language-yaml">'
+            + esc(rule_yaml(rule["definition"])) + '</code></pre></details>'
+            if "definition" in rule else ""
+        )
+        target_counts = " · ".join(
+            f'{sum(row["status"] == status for row in rule["checks"])} {status_names[status].lower()}'
+            for status in status_order if any(row["status"] == status for row in rule["checks"])
+        )
+        target_coverage = (
+            f'<details><summary aria-label="Target results for {esc(rule["id"])}: {esc(target_counts)}">Target results '
+            f'<span class="coverage-target-counts">{esc(target_counts)}</span></summary><ul class="coverage-targets">{checks}</ul></details>'
+            if checks else '<p class="muted">No target results recorded.</p>'
+        )
+        gap_links = " ".join(
+            f'<a class="finding-jump" data-finding-jump href="#{esc(quote(finding_id, safe=""))}">{esc(labels[finding_id])}</a>'
+            for finding_id in rule_findings.get(rule["id"], [])
+        ) if rule["status"] not in {"covered", "not_applicable"} else ""
+        gap_reference = f'<div class="coverage-gap-link">Gap: {gap_links}</div>' if gap_links else ""
+        rule_header = "coverage-rule-" + rule["id"]
+        rows.append(
+            '<tbody class="coverage-rule" role="rowgroup"><tr class="coverage-rule-summary" role="row">'
+            f'<th id="{esc(rule_header)}" scope="row" role="rowheader">{esc(rule["id"])}</th>'
+            f'<td class="coverage-requirement" role="cell" headers="{esc(rule_header)} coverage-requirement"><p class="rule-description">{esc(rule["description"])}</p></td>'
+            f'<td class="coverage-status" role="cell" headers="{esc(rule_header)} coverage-status">{esc(status_names[rule["status"]])}{gap_reference}</td></tr>'
+            f'<tr class="coverage-rule-details" role="row"><td colspan="3" role="cell" headers="{esc(rule_header)}">{target_coverage}{details}</td></tr></tbody>'
+        )
+    score = f'{coverage["covered"]} of {coverage["applicable"]} applicable rules covered in source ({coverage["percent"]}%)' if coverage["applicable"] else "No applicable rules"
+    if not coverage["scope_complete"]:
+        score = f'{coverage["covered"]} of {coverage["applicable"]} rules covered in source on known targets · Discovery incomplete'
+    count_summary = " · ".join(f"{status_names[status]}: {counts[status]}" for status in status_order if counts[status])
+    return (
+        '<details id="organization-rule-coverage" class="finding-technical-details organization-coverage">'
+        f'<summary>Organization rule coverage <span class="coverage-score">{esc(score)}</span>'
+        f'<span class="coverage-counts">{esc(count_summary)}</span></summary>'
+        '<p>Source coverage counts a rule as covered when every applicable target is covered. Emitted telemetry still needs verification.</p>'
+        '<div class="coverage-table"><table role="table" aria-label="Organization rule source coverage"><thead role="rowgroup"><tr role="row">'
+        '<th id="coverage-rule" scope="col" role="columnheader">Rule</th><th id="coverage-requirement" scope="col" role="columnheader">Requirement</th>'
+        '<th id="coverage-status" scope="col" role="columnheader">Source coverage</th></tr></thead>'
+        f'{"".join(rows)}</table></div></details>'
+    )
+
+
 def render_html(
     report: dict[str, Any],
     selection: dict[str, Any],
@@ -1993,8 +2120,10 @@ def render_html(
         {
             "report": report,
             "selection": selection,
+            "selection_digest": selection_digest(selection),
             "selection_eligibility": selection_eligibility,
             "required_input_groups": required_input_groups(report),
+            "organization_coverage_html": render_organization_coverage(report, source_root, output_dir),
             "selection_is_explicit": selection_is_explicit,
             "display_finding_ids": display_finding_ids(report),
             "finding_labels": finding_labels(report),
@@ -2011,7 +2140,7 @@ def render_html(
     findings = report["findings"]
     ao_target = selection.get("ao_target", {})
     ao_controls = ""
-    if required_input_groups(report):
+    if any(group["key"] == "ao_target" for group in required_input_groups(report)):
         resource_controls = []
         for resource, label in (("project", "Project"), ("agent_stream", "Agent Stream")):
             value = ao_target.get(f"{resource}_name", "")
@@ -2035,6 +2164,24 @@ def render_html(
             '<p id="ao-target-error" class="ao-target-error" aria-live="polite"></p></fieldset>'
         )
     decision_view = render_decision_overview(report, selection)
+    organization_controls = ""
+    organization_inputs = organization_input_definitions(report)
+    if organization_inputs:
+        controls = []
+        for key, field in organization_inputs.items():
+            value = selection.get("organization_values", {}).get(key, "")
+            controls.append(
+                f'<div class="organization-input"><label for="org-value-{esc(key)}">{esc(field["label"])}</label>'
+                f'<input id="org-value-{esc(key)}" data-org-value="{esc(key)}" type="text" maxlength="1024" '
+                f'aria-describedby="org-help-{esc(key)} organization-input-error" value="{esc(value)}">'
+                f'<p id="org-help-{esc(key)}" class="muted">{esc(field["description"])}</p></div>'
+            )
+        organization_controls = (
+            '<fieldset id="organization-input-controls" class="organization-input-controls"><legend>Configuration values</legend>'
+            + "".join(controls) + '<p id="organization-input-error" role="status" aria-live="polite"></p>'
+            '<button type="button" id="save-organization-values">Save values</button>'
+            '<p id="organization-save-status" role="status" aria-live="polite"></p></fieldset>'
+        )
     technical_summary = render_list(report["summary"])
     evidence_table = html_table(
         ["Check", "Finding", "Source"],
@@ -2188,12 +2335,57 @@ h1 {{ margin: 8px 0 4px; font-size: clamp(26px, 4vw, 38px); line-height: 1.1; }}
 .ao-target-resource {{ display: grid; gap: 5px; min-width: 0; }}
 .ao-target-resource input {{ box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); font: inherit; padding: 7px 8px; }}
 .ao-target-controls .ao-target-error {{ color: #b42318; margin: 8px 0 0; }}
-@media (max-width: 620px) {{ .ao-target-grid {{ grid-template-columns: 1fr; }} }}
+.organization-input-controls {{ margin: 14px 0; padding: 14px; border: 1px solid var(--line); border-radius: 7px; min-width: 0; }}
+.organization-input-controls legend {{ font-weight: 700; }}
+.organization-input {{ max-width: 640px; margin: 8px 0 14px; }}
+.organization-input label {{ display: block; font-weight: 600; margin-bottom: 6px; }}
+.organization-input input {{ box-sizing: border-box; width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 5px; font: inherit; color: var(--ink); background: var(--surface); }}
+.organization-input p {{ margin: 5px 0; font-size: 12px; overflow-wrap: anywhere; }}
+.organization-input input:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+#save-organization-values {{ border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: white; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }}
+#save-organization-values:disabled {{ opacity: .6; cursor: default; }}
+#save-organization-values:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 3px; }}
+#organization-input-error {{ color: #b42318; }}
+.organization-coverage summary {{ line-height: 1.7; }}
+.coverage-score {{ margin-left: 10px; font-weight: 600; }}
+.coverage-counts {{ display: block; color: var(--muted); font-size: 12px; }}
+.coverage-table {{ max-width: 100%; }}
+.coverage-table table {{ table-layout: fixed; width: 100%; }}
+.coverage-table thead th:first-child {{ width: 56px; }}
+.coverage-table thead th:last-child {{ width: 200px; }}
+.coverage-table td {{ vertical-align: top; overflow-wrap: anywhere; }}
+.coverage-rule-summary > th, .coverage-rule-summary > td {{ border-bottom: 0; padding-top: 12px; padding-bottom: 4px; }}
+.coverage-rule-summary > th {{ color: var(--ink); font-size: inherit; }}
+.coverage-rule-details > td {{ padding-top: 0; padding-bottom: 12px; }}
+.coverage-status {{ font-weight: 600; }}
+.coverage-gap-link {{ color: var(--muted); font-weight: 400; font-size: 12px; margin-top: 3px; }}
+.coverage-rule details + details {{ margin-top: 4px; }}
+.coverage-rule summary {{ cursor: pointer; }}
+.organization-coverage summary:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }}
+.coverage-target-counts {{ color: var(--muted); font-size: 12px; margin-left: 6px; }}
+.coverage-targets {{ margin: 8px 0 12px; }}
+.coverage-targets > li + li {{ margin-top: 10px; }}
+.coverage-target {{ font-weight: 600; }}
+.coverage-evidence {{ margin-top: 5px; overflow-wrap: anywhere; }}
+.coverage-evidence-quote {{ display: block; color: var(--muted); white-space: pre-wrap; }}
+.rule-description {{ white-space: pre-wrap; margin-bottom: 0; }}
+.rule-yaml {{ box-sizing: border-box; max-width: 100%; overflow: auto; white-space: pre; padding: 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); }}
+@media (max-width: 620px) {{
+  .ao-target-grid {{ grid-template-columns: 1fr; }}
+  .coverage-table table, .coverage-table tbody {{ display: block; }}
+  .coverage-table thead {{ position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }}
+  .coverage-rule-summary {{ display: grid; grid-template-columns: 4.5ch minmax(0, 1fr); gap: 4px 10px; padding-top: 12px; }}
+  .coverage-rule-summary > th, .coverage-rule-summary > td {{ padding: 0; min-width: 0; }}
+  .coverage-status {{ grid-column: 2; grid-row: 1; text-align: right; }}
+  .coverage-requirement {{ grid-column: 1 / -1; grid-row: 2; }}
+  .coverage-rule-details, .coverage-rule-details > td {{ display: block; }}
+  .coverage-rule-details > td {{ box-sizing: border-box; width: 100%; padding: 6px 0 12px; }}
+}}
 .caret {{ color: var(--muted); font-size: 20px; }}
 .card.open .caret {{ transform: rotate(90deg); }}
 .body {{ display: none; border-top: 1px solid var(--line); background: #fbfcfe; padding: 16px 18px; }}
 .card.open .body {{ display: block; }}
-.cols {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }}
+.cols {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; overflow-wrap: anywhere; }}
 .finding-technical-details {{ border-top: 1px solid var(--line); margin-top: 4px; padding-top: 12px; }}
 .finding-technical-details > summary {{ align-items: baseline; color: var(--accent); cursor: pointer; display: flex; flex-wrap: wrap; font-weight: 700; gap: 5px 10px; }}
 .detail-counts {{ color: var(--muted); font-size: 12px; font-weight: 600; }}
@@ -2262,6 +2454,7 @@ th {{ color: var(--muted); font-size: 12px; }}
     <h2 id="findings-heading" tabindex="-1">Findings <span class="findings-total">· {len(findings)}</span></h2>
     <div id="cards"></div>
     {ao_controls}
+    {organization_controls}
   </section>
   <section class="panel technical-appendix"><details><summary>Technical appendix</summary>
     <h2>Source-visible instrumentation evidence</h2>{existing_evidence}
@@ -2294,6 +2487,22 @@ const decisionAnswers = new Map(
 );
 const organizationIds = new Set(REPORT.findings.filter(f => f.finding_group === "organization-rules").map(f => f.id));
 const organizationChoiceKey = "obstudio:organization-selection:" + JSON.stringify([DATA.service_root || REPORT.meta.audit_id, REPORT.organization_rules?.rulesHash || ""]);
+const organizationValuesKey = organizationChoiceKey + ":values:" + REPORT.meta.audit_id;
+const organizationValues = Object.assign(Object.create(null), DATA.selection?.organization_values || {{}});
+let savedSelectionDigest = DATA.selection_digest;
+let organizationEditVersion = 0;
+let organizationSavedVersion = -1;
+let organizationSaveInProgress = false;
+let organizationSaveReady = false;
+let aoInputsEdited = false;
+try {{
+  const savedValues = JSON.parse(localStorage.getItem(organizationValuesKey) || "{{}}");
+  for (const input of document.querySelectorAll("input[data-org-value]")) {{
+    const key = input.dataset.orgValue;
+    if (!Object.hasOwn(organizationValues, key) && Object.hasOwn(savedValues, key) && typeof savedValues[key] === "string") organizationValues[key] = savedValues[key];
+    input.value = organizationValues[key] || "";
+  }}
+}} catch {{ /* Values remain editable when browser storage is unavailable. */ }}
 let organizationChoices = {{}};
 try {{
   const saved = JSON.parse(localStorage.getItem(organizationChoiceKey) || "{{}}");
@@ -2592,6 +2801,7 @@ function renderFindingCard(f) {{
 
 function renderCards() {{
   const aoControls = document.getElementById("ao-target-controls");
+  const organizationControls = document.getElementById("organization-input-controls");
   const rendered = DISPLAY_FINDINGS.map(f => ({{finding: f, html: renderFindingCard(f)}}));
   const openTelemetry = rendered.filter(row => row.finding.finding_group !== "splunk-agent-observability");
   const agentObservability = rendered.filter(row => row.finding.finding_group === "splunk-agent-observability");
@@ -2602,32 +2812,26 @@ function renderCards() {{
   const refreshNote = typeof REPORT !== "undefined" && REPORT.organization_rules?.needs_refresh
     ? '<p role="note">Refresh the organization audit with the updated Studio before selecting its requirements.</p>' : "";
   if (typeof REPORT !== "undefined" && REPORT.organization_rules) {{
-    const coverage = REPORT.organization_rules.coverage || [];
-    const statusNames = {{covered:"Source covered",missing:"Missing instrumentation",partial:"Partial instrumentation",not_assessed:"Needs assessment",not_applicable:"Not applicable"}};
-    const rules = new Map();
-    for (const row of coverage) {{
-      if (!rules.has(row.ruleId)) rules.set(row.ruleId, {{counts:new Map(), reasons:new Set()}});
-      const summary = rules.get(row.ruleId);
-      summary.counts.set(row.status, (summary.counts.get(row.status) || 0) + 1);
-      if (row.status === "not_assessed") summary.reasons.add(row.reason);
-    }}
-    const coverageHtml = rules.size ? `<details class="finding-technical-details"><summary>Organization rule coverage</summary><table><thead><tr><th>Rule</th><th>Source coverage</th></tr></thead><tbody>${{[...rules].sort(([a],[b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([id,summary]) => `<tr><td>${{esc(id)}}</td><td>${{[...summary.counts].sort(([a],[b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([status,count]) => `${{esc(statusNames[status])}}: ${{count}}`).join(" · ")}}${{summary.reasons.size ? `<p>${{[...summary.reasons].sort().map(esc).join("; ")}}</p>` : ""}}</td></tr>`).join("")}}</tbody></table></details>` : "";
+    const coverageHtml = DATA.organization_coverage_html || "";
     const discovery = REPORT.organization_rules.discovery;
     const discoveryNote = discovery?.complete === false
       ? `<p role="status">Application discovery is incomplete. Known gaps are available for instrumentation. Full rule coverage remains unfinished.</p>${{discovery.limitations?.length ? `<details class="finding-technical-details"><summary>Discovery gaps</summary><ul>${{discovery.limitations.map(reason => `<li>${{esc(reason)}}</li>`).join("")}}</ul></details>` : ""}}` : "";
-    const orgSection = `<section class="finding-subsection" aria-labelledby="organization-findings-heading"><h3 id="organization-findings-heading">Organization gaps <span class="findings-total">· ${{organization.length}}</span></h3>${{discoveryNote}}${{organization.map(row => row.html).join("")}}${{coverageHtml}}</section>`;
+    const orgSection = `<section class="finding-subsection" aria-labelledby="organization-findings-heading"><h3 id="organization-findings-heading">Organization gaps <span class="findings-total">· ${{organization.length}}</span></h3>${{coverageHtml}}${{discoveryNote}}<div id="organization-input-slot"></div>${{organization.map(row => row.html).join("")}}</section>`;
     const ordinary = rendered.filter(row => !row.finding.finding_group);
     const agentObservability = rendered.filter(row => row.finding.finding_group === "splunk-agent-observability");
     document.getElementById("cards").innerHTML = refreshNote + orgSection
       + subsection("otel-findings-heading", "OpenTelemetry gaps", ordinary)
       + subsection("splunk-agent-observability-findings-heading", "Splunk Agent Observability findings", agentObservability);
     if (aoControls) document.getElementById("ao-target-slot")?.append(aoControls);
+    if (organizationControls) document.getElementById("organization-input-slot")?.append(organizationControls);
+    neutralizeHttpSourceLinks();
     syncFindingSelectionState();
     return;
   }}
   document.getElementById("cards").innerHTML = openTelemetry.map(row => row.html).join("")
     + subsection("splunk-agent-observability-findings-heading", "Splunk Agent Observability findings", agentObservability);
   if (aoControls) document.getElementById("ao-target-slot")?.append(aoControls);
+  neutralizeHttpSourceLinks();
   syncFindingSelectionState();
 }}
 
@@ -2677,6 +2881,7 @@ function serviceRootFromLocation() {{
 }}
 
 function terminalInstrumentCommand() {{
+  const organization = organizationValueArguments();
   const ids = orderedRequested();
   if (!ids.length) {{
     return "Select at least one executable finding to generate an instrumentation command.";
@@ -2692,6 +2897,8 @@ function terminalInstrumentCommand() {{
   const target = aoTargetArguments();
   if (target.error) return target.error;
   parts.push(...target.parts);
+  if (organization.error) return organization.error;
+  parts.push(...organization.parts);
   parts.push(serviceRoot);
   return parts.map((part, index) => index === 0 ? part : commandPart(part)).join(" ");
 }}
@@ -2704,6 +2911,11 @@ function renderInstrumentCommand() {{
 function renderTray() {{
   const requestedIds = orderedRequested();
   const hasSelection = requestedIds.length > 0 || decisionAnswers.size > 0;
+  const saveValues = document.getElementById("save-organization-values");
+  if (saveValues && !hasSelection && canSaveOrganizationValues()) {{
+    saveValues.disabled = true;
+    document.getElementById("organization-save-status").textContent = "Select a gap before saving values.";
+  }}
   const tray = document.getElementById("tray");
   tray.hidden = !hasSelection;
   tray.toggleAttribute("inert", !hasSelection);
@@ -2716,6 +2928,122 @@ function renderTray() {{
     for (const field of aoControls.querySelectorAll("input[data-ao-value]")) field.required = hasAo;
   }}
   renderInstrumentCommand();
+}}
+
+function canSaveOrganizationValues() {{
+  return ["http:", "https:"].includes(location.protocol) && globalThis.origin !== "null";
+}}
+
+function hasOrganizationSaveScope() {{
+  return orderedRequested().length > 0 || decisionAnswers.size > 0;
+}}
+
+function markOrganizationInputEdited() {{
+  organizationEditVersion++;
+  const button = document.getElementById("save-organization-values");
+  if (!button) return;
+  if (!organizationSaveInProgress) button.disabled = !organizationSaveReady || !hasOrganizationSaveScope();
+  const status = document.getElementById("organization-save-status");
+  if (!canSaveOrganizationValues()) status.textContent = "Use the generated prompt to pass these values to instrumentation.";
+  else if (!organizationSaveReady) return;
+  else if (!hasOrganizationSaveScope()) status.textContent = "Select a gap before saving values.";
+  else status.textContent = "Values not saved";
+}}
+
+async function saveOrganizationValues() {{
+  const button = document.getElementById("save-organization-values");
+  const status = document.getElementById("organization-save-status");
+  if (button.disabled || !organizationSaveReady || !canSaveOrganizationValues() || !hasOrganizationSaveScope()) return;
+  const editVersion = organizationEditVersion;
+  const values = Object.create(null);
+  for (const input of document.querySelectorAll("input[data-org-value]")) {{
+    if (input.value.trim()) values[input.dataset.orgValue] = input.value.trim();
+  }}
+  const selection = {{schema_version: 4, kind: "otel-selection", audit_id: REPORT.meta.audit_id,
+    audit_sha256: DATA.selection.audit_sha256, requested_ids: orderedRequested(), approved_ids: orderedSelection(),
+    decision_answers: orderedDecisionAnswers(), approved_by: DATA.selection.approved_by ?? null,
+    approved_at: DATA.selection.approved_at ?? null, organization_values: values}};
+  if (hasSelectedAoConfiguration()) {{
+    const project = document.getElementById("ao-project-value")?.value.trim();
+    const stream = document.getElementById("ao-agent_stream-value")?.value.trim();
+    if (!aoInputsEdited && DATA.selection.ao_target) selection.ao_target = DATA.selection.ao_target;
+    else if (project && stream) selection.ao_target = {{project_name: project, agent_stream_name: stream, create_if_missing: DATA.selection.ao_target?.create_if_missing !== false}};
+  }}
+  organizationSaveInProgress = true;
+  button.disabled = true;
+  status.textContent = "Saving values…";
+  try {{
+    const response = await fetch(new URL("selection", location.href), {{method: "POST", headers: {{"Content-Type": "application/json"}},
+      body: JSON.stringify({{selection, previous_selection_sha256: savedSelectionDigest}})}});
+    if (!response.ok) throw new Error(response.status === 409 ? "Selection changed. Regenerate this report before saving." : "Values could not be saved. Check the inputs or use the generated prompt.");
+    savedSelectionDigest = (await response.json()).selection_sha256;
+    organizationSavedVersion = editVersion;
+    status.textContent = editVersion === organizationEditVersion ? "Values saved" : "Values saved. New edits are not saved.";
+  }} catch (error) {{ status.textContent = error.message || "Values could not be saved. Use the generated prompt."; }}
+  finally {{ organizationSaveInProgress = false; button.disabled = !hasOrganizationSaveScope() || organizationSavedVersion === organizationEditVersion; }}
+}}
+
+async function loadSavedOrganizationValues() {{
+  const button = document.getElementById("save-organization-values");
+  const status = document.getElementById("organization-save-status");
+  if (!button || !canSaveOrganizationValues()) return;
+  organizationSaveReady = false;
+  button.disabled = true;
+  status.textContent = "Loading saved values…";
+  try {{
+    const response = await fetch(new URL("selection", location.href));
+    if (!response.ok) throw new Error("Saved values could not be loaded. Use the generated prompt.");
+    const state = await response.json();
+    if (state.audit_sha256 !== DATA.selection.audit_sha256) throw new Error("Audit changed. Regenerate this report before saving.");
+    if (organizationEditVersion > 0 && state.selection_sha256 && state.selection_sha256 !== savedSelectionDigest) {{
+      throw new Error("Saved selection changed while editing. Reload this report before saving.");
+    }}
+    savedSelectionDigest = state.selection_sha256;
+    if (state.selection && organizationEditVersion === 0) {{
+      DATA.selection = state.selection;
+      for (const resource of ["project", "agent_stream"]) {{
+        const input = document.getElementById(`ao-${{resource}}-value`);
+        if (input) input.value = state.selection.ao_target?.[resource + "_name"] || "";
+      }}
+      requested.clear();
+      for (const id of state.selection.requested_ids) requested.add(id);
+      decisionAnswers.clear();
+      for (const answer of state.selection.decision_answers || []) decisionAnswers.set(answer.finding_id, answer.option_id);
+      for (const input of document.querySelectorAll("input[data-org-value]")) {{
+        const value = state.selection.organization_values?.[input.dataset.orgValue];
+        input.value = Object.hasOwn(state.selection.organization_values || {{}}, input.dataset.orgValue) && typeof value === "string" ? value : "";
+        organizationValues[input.dataset.orgValue] = input.value;
+      }}
+      refreshSelectionEligibility();
+      syncDependencyClosure();
+      renderCards();
+      renderTray();
+      organizationSavedVersion = organizationEditVersion;
+      status.textContent = "Saved values loaded";
+    }} else status.textContent = organizationEditVersion > 0 ? "Values not saved" : "";
+    organizationSaveReady = true;
+  }} catch (error) {{ status.textContent = error.message; }}
+  finally {{ button.disabled = !organizationSaveReady || !hasOrganizationSaveScope() || organizationSavedVersion === organizationEditVersion; }}
+}}
+
+function organizationValueArguments() {{
+  const required = new Set((DATA.required_input_groups || [])
+    .filter(group => group.key === "organization_values" && group.finding_ids.some(id => selected.has(id)))
+    .flatMap(group => group.fields.map(field => field.key)));
+  const parts = [], missing = [];
+  for (const input of document.querySelectorAll("input[data-org-value]")) {{
+    const needed = required.has(input.dataset.orgValue);
+    const value = input.value.trim();
+    input.required = needed;
+    const invalid = needed && (!value || Array.from(value).length > 512 || /\\p{{C}}/u.test(input.value));
+    input.setAttribute("aria-invalid", String(invalid));
+    if (invalid) missing.push(input.labels?.[0]?.textContent || input.dataset.orgValue);
+    else if (needed) parts.push("--org-value", input.dataset.orgValue + "=" + value);
+  }}
+  const error = missing.length ? "Provide configuration values before instrumentation: " + missing.join(", ") + "." : "";
+  const node = document.getElementById("organization-input-error");
+  if (node) node.textContent = error;
+  return {{parts, error}};
 }}
 
 function hasSelectedAoConfiguration() {{
@@ -2795,6 +3123,7 @@ function applyDecisionAnswer(decisionId, optionId) {{
   refreshSelectionEligibility();
   const removed = pruneIncompatibleSelections();
   syncDependencyClosure();
+  markOrganizationInputEdited();
   renderCards();
   renderTray();
   const focusId = optionId ? `decision-${{decisionId}}-${{optionId}}` : `finding-toggle-${{decisionId}}`;
@@ -2832,6 +3161,7 @@ function applySelectionInput(input) {{
     try {{ localStorage.setItem(organizationChoiceKey, JSON.stringify(organizationChoices)); }} catch {{}}
   }}
   syncDependencyClosure();
+  markOrganizationInputEdited();
   syncFindingSelectionState();
   renderTray();
 
@@ -2881,6 +3211,7 @@ function revealCurrentHash() {{
 }}
 
 document.addEventListener("click", event => {{
+  if (event.target.closest("#save-organization-values")) {{ saveOrganizationValues(); return; }}
   const clearDecision = event.target.closest("[data-clear-decision]");
   if (clearDecision) {{
     applyDecisionAnswer(clearDecision.dataset.clearDecision, null);
@@ -2914,12 +3245,24 @@ document.addEventListener("change", event => {{
 
 document.addEventListener("input", event => {{
   const aoInput = event.target.closest("input[data-ao-value]");
-  if (aoInput) renderInstrumentCommand();
+  if (aoInput) {{ aoInputsEdited = true; markOrganizationInputEdited(); renderInstrumentCommand(); }}
+  const organizationInput = event.target.closest("input[data-org-value]");
+  if (organizationInput) {{
+    markOrganizationInputEdited();
+    organizationValues[organizationInput.dataset.orgValue] = organizationInput.value;
+    try {{ localStorage.setItem(organizationValuesKey, JSON.stringify(organizationValues)); }} catch {{ /* The generated command still carries the values. */ }}
+    renderInstrumentCommand();
+  }}
 }});
 
 syncDependencyClosure();
 renderCards();
-neutralizeHttpSourceLinks();
+const saveValuesButton = document.getElementById("save-organization-values");
+if (saveValuesButton && !canSaveOrganizationValues()) {{
+  saveValuesButton.hidden = true;
+  document.getElementById("organization-save-status").textContent = "Use the generated prompt to pass these values to instrumentation.";
+}}
+loadSavedOrganizationValues();
 renderTray();
 revealCurrentHash();
 window.addEventListener("hashchange", revealCurrentHash);

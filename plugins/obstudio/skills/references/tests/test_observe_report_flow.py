@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -8,11 +9,15 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+import threading
+import http.server
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from observe_report_fixtures import (
     MODULE,
@@ -22,10 +27,403 @@ from observe_report_fixtures import (
     sample_instrumentation,
     sample_report,
     sample_verify,
+    sample_organization_report,
 )
 
 
 class ObserveReportTest(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes are unavailable")
+    def test_json_and_server_state_reads_reject_fifo(self) -> None:
+        child = '''import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("fifo_reader", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+path, reader, kind = Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+if kind == "regular":
+    read = module.load_json if reader == "json" else module.read_report_server_state_file
+    assert read(path) == {"value": 42}
+elif reader == "json":
+    try:
+        module.load_json(path)
+    except (OSError, module.ReportError):
+        pass
+    else:
+        raise AssertionError("JSON reader accepted a FIFO")
+else:
+    assert module.read_report_server_state_file(path) is None
+'''
+        for reader in ("json", "server-state"):
+            for kind in ("fifo", "regular"):
+                with self.subTest(reader=reader, kind=kind), tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "state.json"
+                    if kind == "fifo":
+                        os.mkfifo(path, 0o600)
+                    else:
+                        path.write_text('{"value":42}')
+                        path.chmod(0o600)
+                    completed = subprocess.run([sys.executable, "-c", child, str(SCRIPT), str(path), reader, kind], capture_output=True, text=True, timeout=3)
+                    self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and os.open in os.supports_dir_fd, "POSIX descriptor reads are unavailable")
+    def test_report_save_rejects_fifo_and_releases_selection_locks(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = sample_organization_report()
+            (root / "otel-audit.json").write_text(json.dumps(raw))
+            report = MODULE.normalize_audit_report(raw)
+            selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "schema_version": 4, "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"], "organization_values": {"api.application-id": "configured-value"}}, report)
+            os.mkfifo(root / "otel-selection.json", 0o600)
+            child = '''import http.server, importlib.util, json, os, sys, threading
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+spec = importlib.util.spec_from_file_location("fifo_report", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+selection = json.loads(sys.argv[3])
+descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+handler = module.report_server_handler(root, "test-token", descriptor)
+try:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        origin = "http://127.0.0.1:" + str(server.server_port)
+        url = origin + "/test-token/selection"
+        def save():
+            request = Request(url, data=json.dumps({"selection": selection, "previous_selection_sha256": None}).encode(), headers={"Origin": origin, "Content-Type": "application/json"})
+            return urlopen(request, timeout=2)
+        try:
+            try:
+                with save():
+                    raise AssertionError("FIFO selection was accepted")
+            except HTTPError as error:
+                assert error.code == 400, error.code
+            (root / "otel-selection.json").unlink()
+            with save() as response:
+                assert response.status == 200
+            with urlopen(url, timeout=2) as response:
+                saved = json.load(response)["selection"]
+                assert saved["organization_values"] == selection["organization_values"]
+                assert saved["approved_ids"] == selection["approved_ids"]
+            with module.selection_write_lock(root / "otel-selection.json"):
+                pass
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+finally:
+    os.close(descriptor)
+'''
+            completed = subprocess.run([sys.executable, "-c", child, str(SCRIPT), str(root), json.dumps(selection)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_adoption_reads_repository_state_after_waiting_for_save(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = sample_organization_report()
+            audit = root / "otel-audit.json"
+            audit.write_text(json.dumps(raw))
+            report = MODULE.normalize_audit_report(raw)
+            output = root / "otel-selection.json"
+            def selection(finding: str, value: str) -> dict:
+                return MODULE.normalize_selection({**MODULE.empty_selection(report), "schema_version": 4, "requested_ids": [finding], "approved_ids": MODULE.dependency_closure(report, [finding]), "organization_values": {"api.application-id": value}}, report)
+            MODULE.write_json(output, selection("ORG-api", "old"))
+            newer = selection("OTEL-001", "new")
+            lock = MODULE.selection_write_lock
+            @contextmanager
+            def concurrent_save(path):
+                with lock(path):
+                    MODULE.write_json(output, newer)
+                    yield
+            args = MODULE.build_parser().parse_args(["adopt-selection", str(audit), "--output", str(output)])
+            with mock.patch.object(MODULE, "selection_write_lock", concurrent_save), mock.patch("builtins.print"):
+                self.assertEqual(MODULE.cmd_adopt_selection(args), 0)
+            self.assertEqual(json.loads(output.read_text()), newer)
+
+    def test_answer_only_adoption_preserves_organization_values_and_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = sample_decision_branch_report()
+            raw["organization_rules"] = sample_organization_report()["organization_rules"]
+            report = MODULE.normalize_audit_report(raw)
+            audit, output = root / "otel-audit.json", root / "otel-selection.json"
+            audit.write_text(json.dumps(raw))
+            values = {"api.application-id": "configured-application"}
+            original = MODULE.normalize_selection({**MODULE.empty_selection(report), "schema_version": 4, "decision_answers": [{"finding_id": "OTEL-001", "option_id": "application-owned"}], "organization_values": values, "approved_by": "developer", "approved_at": "2026-12-06"}, report)
+            MODULE.write_json(output, original)
+            completed = subprocess.run([sys.executable, str(SCRIPT), "adopt-selection", str(audit), "--output", str(output), "--all-if-empty"], capture_output=True, text=True)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            adopted = json.loads(output.read_text())
+            for field in ("schema_version", "organization_values", "decision_answers", "approved_by", "approved_at"):
+                self.assertEqual(adopted[field], original[field], field)
+            self.assertIn("ORG-api", adopted["approved_ids"])
+            self.assertIn("OTEL-002", adopted["approved_ids"])
+
+    def test_selection_cli_writers_share_the_report_save_lock(self) -> None:
+        for command in ("select", "adopt-selection"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                raw = sample_report()
+                audit_path = root / "otel-audit.json"
+                audit_path.write_text(json.dumps(raw))
+                report = MODULE.normalize_audit_report(raw)
+                selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]}, report)
+                candidate = root / "candidate.json"
+                candidate.write_text(json.dumps(selection))
+                output, ready = root / "otel-selection.json", root / "waiting"
+                args = [command, str(audit_path), "--output", str(output)]
+                args += ["--ids", "OTEL-001"] if command == "select" else ["--candidate", str(candidate)]
+                child = '''import importlib.util,sys
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('report_lock_worker',sys.argv[1])
+module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+original=module.try_acquire_report_server_lock
+def attempt(fd):
+    Path(sys.argv[2]).touch()
+    return original(fd)
+module.try_acquire_report_server_lock=attempt
+args=module.build_parser().parse_args(sys.argv[3:])
+raise SystemExit(args.func(args))
+'''
+                process = None
+                try:
+                    with MODULE.selection_write_lock(output):
+                        process = subprocess.Popen([sys.executable, "-c", child, str(SCRIPT), str(ready), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                        deadline = time.monotonic() + 5
+                        while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                            time.sleep(0.01)
+                        self.assertTrue(ready.exists(), "CLI never reached the shared write lock")
+                        self.assertIsNone(process.poll(), "CLI replaced selection while the report held its lock")
+                        self.assertFalse(output.exists())
+                    stdout, stderr = process.communicate(timeout=10)
+                    self.assertEqual(process.returncode, 0, stdout + stderr)
+                    self.assertEqual(MODULE.load_selection(output, report)["requested_ids"], ["OTEL-001"])
+                finally:
+                    if process is not None and process.poll() is None:
+                        process.kill()
+                        process.communicate()
+
+    @unittest.skipUnless(hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd, "retained directory descriptors are unavailable")
+    def test_report_save_rejects_a_directory_replaced_before_handler_creation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "reports"
+            root.mkdir()
+            raw = sample_organization_report()
+            (root / "otel-audit.json").write_text(json.dumps(raw))
+            report = MODULE.normalize_audit_report(raw)
+            selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "schema_version": 4, "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"], "organization_values": {"api.application-id": "value"}}, report)
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            original = root.with_name("original")
+            root.rename(original)
+            root.mkdir()
+            (root / "otel-audit.json").write_text(json.dumps(raw))
+            replacement = root / "otel-selection.json"
+            replacement.write_text("replacement-owned bytes")
+            try:
+                handler = MODULE.report_server_handler(root, "test-token", descriptor)
+                with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                    thread = threading.Thread(target=server.serve_forever, daemon=True)
+                    thread.start()
+                    try:
+                        origin = f"http://127.0.0.1:{server.server_port}"
+                        request = Request(origin + "/test-token/selection", data=json.dumps({"selection": selection}).encode(), headers={"Content-Type": "application/json", "Origin": origin})
+                        with self.assertRaises(HTTPError) as raised:
+                            urlopen(request, timeout=5)
+                        self.assertEqual(raised.exception.code, 400)
+                        raised.exception.close()
+                        self.assertEqual(replacement.read_text(), "replacement-owned bytes")
+                        self.assertFalse((original / "otel-selection.json").exists())
+                    finally:
+                        server.shutdown()
+                        thread.join(timeout=5)
+            finally:
+                os.close(descriptor)
+
+    def test_required_input_metadata_matches_native_bounds(self) -> None:
+        for label, description, count, valid in [
+            ("é" * 100, "é" * 500, 1, True),
+            ("é" * 101, "Description", 1, False),
+            ("Label", "é" * 501, 1, False),
+            ("Label\x85", "Description", 1, False),
+            ("Label\u200b", "Description", 1, True),
+            ("Label", "Description", 30, True),
+            ("Label", "Description", 64, True),
+        ]:
+            with self.subTest(label=label, count=count):
+                raw = sample_organization_report()
+                raw["organization_rules"]["auditFindings"][0]["required_inputs"] = [
+                    {"key": f"input-{index}", "label": label, "description": description}
+                    for index in range(count)
+                ]
+                if valid:
+                    MODULE.normalize_audit_report(raw)
+                else:
+                    with self.assertRaises(MODULE.ReportError):
+                        MODULE.normalize_audit_report(raw)
+
+    def test_report_saves_bound_values_for_a_later_command_run_and_clears_them(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "reports"
+            root.mkdir()
+            data = sample_organization_report()
+            (root / "otel-audit.json").write_text(json.dumps(data))
+            audit = MODULE.normalize_audit_report(data)
+            selection = MODULE.normalize_selection({**MODULE.empty_selection(audit), "schema_version": 4, "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"], "organization_values": {"api.application-id": "configured-app"}, "approved_by": "Developer"}, audit)
+            handler = MODULE.report_server_handler(root, "test-token", None)
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                origin = f"http://127.0.0.1:{server.server_port}"
+
+                def save(value, digest, expected=200, request_origin=origin, path="test-token/selection"):
+                    request = Request(origin + "/" + path, data=json.dumps({"selection": value, "previous_selection_sha256": digest}).encode(), headers={"Content-Type": "application/json", "Origin": request_origin})
+                    try:
+                        with urlopen(request, timeout=2) as response:
+                            self.assertEqual(response.status, expected)
+                            return json.loads(response.read())
+                    except HTTPError as error:
+                        self.assertEqual(error.code, expected)
+                        error.close()
+                        return None
+
+                try:
+                    writer_name = "write_text_descriptor" if MODULE.descriptor_atomic_writes_supported() else "write_text_portable"
+                    original_writer = getattr(MODULE, writer_name)
+                    observed_locks = []
+
+                    def observe_save_lock(path, *args, **kwargs):
+                        if path.name == "otel-selection.json":
+                            probe = '''import importlib.util,os,sys
+spec=importlib.util.spec_from_file_location('lock_probe',sys.argv[1])
+module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+fd=os.open(sys.argv[2],os.O_RDWR)
+held=module.try_acquire_report_server_lock(fd)
+print('acquired' if held else 'blocked')
+if held:module.release_report_server_lock(fd)
+else:os.close(fd)
+'''
+                            result = subprocess.run([sys.executable, "-c", probe, str(SCRIPT), str(root / ".otel-selection.lock")], capture_output=True, text=True, check=True, timeout=5)
+                            observed_locks.append(result.stdout.strip())
+                        return original_writer(path, *args, **kwargs)
+
+                    with mock.patch.object(MODULE, writer_name, side_effect=observe_save_lock):
+                        saved = save(selection, None)
+                    self.assertEqual(observed_locks, ["blocked"], "HTTP save released its process lock before replacing the selection")
+                    on_disk = MODULE.load_selection(root / "otel-selection.json", audit)
+                    self.assertEqual(on_disk, selection)
+                    self.assertTrue(MODULE.required_input_status(MODULE.required_input_groups(audit), on_disk)["ready"])
+                    self.assertEqual(on_disk["approved_by"], "Developer")
+                    with urlopen(origin + "/test-token/selection", timeout=2) as response:
+                        reloaded = json.loads(response.read())
+                    self.assertEqual(reloaded["selection"], on_disk)
+                    self.assertEqual(reloaded["selection_sha256"], saved["selection_sha256"])
+                    cleared = {**selection, "organization_values": {}}
+                    save(cleared, saved["selection_sha256"])
+                    on_disk = MODULE.load_selection(root / "otel-selection.json", audit)
+                    self.assertFalse(MODULE.required_input_status(MODULE.required_input_groups(audit), on_disk)["ready"])
+                    self.assertEqual(on_disk["approved_ids"], selection["approved_ids"])
+                    before = (root / "otel-selection.json").read_bytes()
+                    save(selection, saved["selection_sha256"], expected=409)
+                    save(selection, MODULE.selection_digest(on_disk), expected=403, request_origin="https://other.example")
+                    save(selection, MODULE.selection_digest(on_disk), expected=404, path="wrong-token/selection")
+                    save({**selection, "audit_id": "different-audit"}, MODULE.selection_digest(on_disk), expected=400)
+                    save(None, MODULE.selection_digest(on_disk), expected=400)
+                    save([], MODULE.selection_digest(on_disk), expected=400)
+                    save({**selection, "requested_ids": [], "approved_ids": [], "decision_answers": []}, MODULE.selection_digest(on_disk), expected=400)
+                    self.assertEqual((root / "otel-selection.json").read_bytes(), before)
+                    (root / "otel-selection.json").unlink()
+                    save(selection, MODULE.selection_digest(on_disk), expected=409)
+                    self.assertFalse((root / "otel-selection.json").exists(), "stale page recreated a cleared selection")
+                    save(selection, None)
+                    stale = json.dumps({**selection, "audit_id": "earlier-audit"}).encode()
+                    (root / "otel-selection.json").write_bytes(stale)
+                    save(selection, MODULE.selection_digest(on_disk), expected=409)
+                    self.assertEqual((root / "otel-selection.json").read_bytes(), stale)
+                    save(selection, None)
+                    archived = list((root / "history").glob("selection-*/otel-selection.json"))
+                    self.assertEqual(len(archived), 1)
+                    self.assertEqual(archived[0].read_bytes(), stale)
+                    self.assertEqual(MODULE.load_selection(root / "otel-selection.json", audit), selection)
+                    original = MODULE.normalize_selection
+                    moved = Path(directory) / "original-reports"
+                    swapped = False
+
+                    def swap_after_validation(*args, **kwargs):
+                        nonlocal swapped
+                        result = original(*args, **kwargs)
+                        if not swapped:
+                            swapped = True
+                            root.rename(moved)
+                            root.mkdir()
+                        return result
+
+                    with mock.patch.object(MODULE, "normalize_selection", side_effect=swap_after_validation):
+                        save(selection, None, expected=400)
+                    self.assertFalse((root / "otel-selection.json").exists())
+                    self.assertEqual(json.loads((moved / "otel-selection.json").read_text()), selection)
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=2)
+
+    def test_organization_values_gate_and_binding(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        raw = {**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}
+        selection = MODULE.normalize_selection(raw, report)
+        status = MODULE.required_input_status(MODULE.required_input_groups(report), selection)
+        self.assertFalse(status["ready"])
+        self.assertEqual([field["label"] for field in status["missing_inputs"]], ["Application identifier"])
+        self.assertNotIn("organization_values", selection)
+        supplied = MODULE.normalize_selection({**raw, "schema_version": 4, "organization_values": {"api.application-id": " approved-app "}}, report)
+        self.assertTrue(MODULE.required_input_status(MODULE.required_input_groups(report), supplied)["ready"])
+        self.assertEqual(supplied["organization_values"], {"api.application-id": "approved-app"})
+        changed = MODULE.normalize_selection({**supplied, "organization_values": {"api.application-id": "other-app"}}, report)
+        self.assertNotEqual(MODULE.selection_digest(supplied), MODULE.selection_digest(changed))
+        unselected = MODULE.normalize_selection({**raw, "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]}, report)
+        self.assertTrue(MODULE.required_input_status(MODULE.required_input_groups(report), unselected)["ready"])
+        for values in ({"unknown": "value"}, {"api.application-id": " "}, {"api.application-id": "bad\nvalue"}):
+            with self.subTest(values=values), self.assertRaises(MODULE.ReportError):
+                MODULE.normalize_selection({**raw, "schema_version": 4, "organization_values": values}, report)
+
+    def test_cli_organization_inputs_are_ready_only_after_values_are_supplied(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "audit.json", root / "selection.json"
+            audit.write_text(json.dumps(sample_organization_report()))
+            for extra, ready in (([], False), (["--org-value", "api.application-id=chosen=application"], True)):
+                result = subprocess.run([sys.executable, str(SCRIPT), "select", str(audit), "--ids", "ORG-api", "-o", str(output), *extra], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                check = subprocess.run([sys.executable, str(SCRIPT), "required-inputs", str(audit), "--selection-json", str(output)], capture_output=True, text=True)
+                self.assertEqual(check.returncode, 0, check.stderr)
+                self.assertEqual(json.loads(check.stdout)["ready"], ready)
+
+    def test_organization_coverage_counts_rules_instead_of_route_instances(self) -> None:
+        raw = sample_organization_report()
+        section = raw["organization_rules"]
+        section["coverage"] = [
+            {"ruleId": rule, "target": {"id": target}, "case": "success", "status": status, "reason": "Evidence"}
+            for rule, target, status in [("R1", "one", "covered"), ("R1", "two", "missing"), ("R2", "one", "covered"), ("R3", "one", "not_assessed"), ("R4", "one", "not_applicable")]
+        ]
+        coverage = MODULE.organization_rule_coverage(MODULE.normalize_audit_report(raw))
+        self.assertEqual((coverage["covered"], coverage["not_covered"], coverage["not_applicable"], coverage["percent"]), (1, 2, 1, 33))
+        self.assertEqual(len(coverage["rules"]), 4)
+        self.assertEqual(coverage["rules"][0]["status"], "missing")
+
+    def test_instrumentation_layout_preserves_long_narrative_and_coverage_controls(self) -> None:
+        audit = MODULE.normalize_audit_report(sample_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(audit), "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]}, audit)
+        raw = sample_instrumentation(audit, MODULE.audit_digest(audit), selection)
+        source = "application/" + "nested-component/" * 12 + "RequestTelemetry.java:93"
+        raw["findings"][0]["changes"] = [f"Update shared instrumentation at {source}"]
+        implementation = MODULE.normalize_instrumentation(raw, audit, selection)
+        proof = MODULE.normalize_verify(sample_verify(audit, MODULE.audit_digest(audit), MODULE.instrumentation_digest(implementation)), audit, selection, implementation)
+        rendered = MODULE.render_instrumentation_html(audit, selection, implementation, proof)
+        self.assertIn(source, rendered)
+        self.assertIn("Coverage details", rendered)
+        self.assertIn('id="selected-OTEL-001"', rendered)
+        self.assertIn(".selected-issues { display:grid; grid-template-columns:minmax(0,1fr);", rendered)
+        self.assertIn(".selected-issue-grid > *,.finding-proof > *,.coverage-detail-body > * { min-width:0; }", rendered)
+
     def test_cli_render_html_reads_review_selection_from_saved_audit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

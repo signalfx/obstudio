@@ -68,6 +68,45 @@ func TestSourceAuditGroupsChangesAndKeepsEndpointChecks(t *testing.T) {
 	}
 }
 
+func TestSourceAuditIncludesCompleteRuleDefinitions(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	file.Guidance = []organizationrules.Guidance{{ID: "R6", Text: "Use deployment values in production.\nExcept approved health checks.", RelatedRules: []string{"R1"}}}
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(section.RuleDefinitions) != len(file.Rules)+len(file.Guidance) {
+		t.Fatal("coverage lost a typed rule or written instruction", section.RuleDefinitions)
+	}
+	for index, rule := range file.Rules {
+		if !reflect.DeepEqual(section.RuleDefinitions[index], map[string]any{"id": rule.ID, "description": rule.Description, "definition": rule}) {
+			t.Fatal("typed rule details changed", section.RuleDefinitions[index])
+		}
+	}
+	last := section.RuleDefinitions[len(file.Rules)]
+	if !reflect.DeepEqual(last["definition"], file.Guidance[0]) || last["description"] != file.Guidance[0].Text {
+		t.Fatal("written conditions, exceptions or related rules were lost", last)
+	}
+}
+
+func TestSourceAuditGroupedInputsCanExceedOneAssessmentLimit(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	for index := range 2 {
+		for field := range 25 {
+			key := fmt.Sprintf("app-%d.input-%d", index, field)
+			previous.SourceReview.Items[index].RequiredInputs = append(previous.SourceReview.Items[index].RequiredInputs, organizationConfigurationInput{Key: key, Label: key, Description: "Deployment-owned value"})
+		}
+	}
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := organizationSelectionFindings(section)
+	if len(rows) != 1 || len(rows[0]["required_inputs"].([]organizationConfigurationInput)) != 50 {
+		t.Fatal("grouped inputs were limited as if they came from one assessment", rows)
+	}
+}
+
 func TestSourceAuditSummarizesSharedRepairWithoutRepeatingRuleProse(t *testing.T) {
 	project, file, plan, previous := sourceAuditFixture(t)
 	for index := range previous.SourceReview.Items {
@@ -612,23 +651,108 @@ func TestForbiddenAttributeRepairIsSelectableAndRetainsRequirements(t *testing.T
 	}
 }
 
-func TestSourceAuditIncludesCompleteRuleDefinitions(t *testing.T) {
+func TestSourceAuditCarriesRequiredConfigurationWithoutInventedValues(t *testing.T) {
 	project, file, plan, previous := sourceAuditFixture(t)
-	file.Guidance = []organizationrules.Guidance{{ID: "R6", Text: "Use deployment values in production.\nExcept approved health checks.", RelatedRules: []string{"R1"}}}
+	input := organizationConfigurationInput{Key: "api.application-id", Label: "Application identifier", Description: "Deployment-owned application identifier"}
+	zone := organizationConfigurationInput{Key: "api.zone", Label: "Deployment zone", Description: "Deployment-owned zone"}
+	previous.SourceReview.Items[0].RequiredInputs = []organizationConfigurationInput{zone, input}
+	previous.SourceReview.Items[1].RequiredInputs = []organizationConfigurationInput{input}
 	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(section.RuleDefinitions) != len(file.Rules)+len(file.Guidance) {
-		t.Fatal("coverage lost a typed rule or written instruction", section.RuleDefinitions)
+	rows := organizationSelectionFindings(section)
+	if len(rows) != 1 || !reflect.DeepEqual(rows[0]["required_inputs"], []organizationConfigurationInput{input, zone}) {
+		t.Fatal("grouping lost or duplicated a required configuration input", rows)
 	}
-	for index, rule := range file.Rules {
-		if !reflect.DeepEqual(section.RuleDefinitions[index], map[string]any{"id": rule.ID, "description": rule.Description, "definition": rule}) {
-			t.Fatal("typed rule details changed", section.RuleDefinitions[index])
+	if !reflect.DeepEqual(section.Findings[0].RequiredInputs, []organizationConfigurationInput{input, zone}) {
+		t.Fatal("persisted group lost or reordered required configuration inputs", section.Findings[0].RequiredInputs)
+	}
+	encoded, _ := json.Marshal(rows[0]["required_inputs"])
+	if strings.Contains(string(encoded), `"value"`) {
+		t.Fatal("audit supplied an invented configuration value")
+	}
+	previous.SourceReview.Items[1].RequiredInputs = []organizationConfigurationInput{{Key: input.Key, Label: "Different application", Description: input.Description}}
+	if _, err := compileOrganizationSourceAudit(project, file, plan, nil, previous); err == nil {
+		t.Fatal("conflicting input definitions were silently merged")
+	}
+}
+
+func TestSourceAuditRejectsInvalidConfigurationInputs(t *testing.T) {
+	project, _, _, previous := sourceAuditFixture(t)
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, key := range []string{"", "../outside", "key\nvalue", "1-key"} {
+		item := previous.SourceReview.Items[0]
+		item.RequiredInputs = []organizationConfigurationInput{{Key: key, Label: "Application identifier", Description: "Deployment value"}}
+		if validateOrganizationSourceItem(root, item) {
+			t.Fatal("accepted invalid configuration input", key)
 		}
 	}
-	last := section.RuleDefinitions[len(file.Rules)]
-	if !reflect.DeepEqual(last["definition"], file.Guidance[0]) || last["description"] != file.Guidance[0].Text {
-		t.Fatal("written conditions, exceptions or related rules were lost", last)
+}
+
+func TestSourceAuditIgnoresUnmatchedInputDefinitions(t *testing.T) {
+	project, file, plan, previous := sourceAuditFixture(t)
+	input := organizationConfigurationInput{Key: "api.application-id", Label: "Application identifier", Description: "Deployment value"}
+	previous.SourceReview.Items[0].RequiredInputs = []organizationConfigurationInput{input}
+	unused := previous.SourceReview.Items[0]
+	unused.RuleID = "REMOVED-RULE"
+	unused.RequiredInputs = []organizationConfigurationInput{{Key: input.Key, Label: "Unrelated value", Description: input.Description}}
+	previous.SourceReview.Items = append(previous.SourceReview.Items, unused)
+	if _, err := compileOrganizationSourceAudit(project, file, plan, nil, previous); err != nil {
+		t.Fatal("unmatched source assessment blocked active findings", err)
+	}
+	unused.RuleID = file.Rules[1].ID
+	unused.Targets = []string{"removed-target"}
+	previous.SourceReview.Items[len(previous.SourceReview.Items)-1] = unused
+	if _, err := compileOrganizationSourceAudit(project, file, plan, nil, previous); err != nil {
+		t.Fatal("unmatched target blocked active findings", err)
+	}
+	unused.Targets = previous.SourceReview.Items[1].Targets
+	unused.Evidence = nil
+	previous.SourceReview.Items[len(previous.SourceReview.Items)-1] = unused
+	section, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err != nil {
+		t.Fatal("invalid assessment definitions blocked unrelated findings", err)
+	}
+	for _, c := range section.Coverage {
+		if c.RuleID == unused.RuleID && c.Status != "not_assessed" {
+			t.Fatal("overlapping assessment became accepted", c)
+		}
+	}
+}
+
+func TestSourceAuditConfigurationInputBounds(t *testing.T) {
+	project, _, _, previous := sourceAuditFixture(t)
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	good := organizationConfigurationInput{Key: "api.application-id", Label: "Application identifier", Description: "Deployment value"}
+	tests := map[string][]organizationConfigurationInput{
+		"valid":               {good},
+		"duplicate":           {good, good},
+		"empty-label":         {{Key: good.Key, Label: "  ", Description: good.Description}},
+		"empty-description":   {{Key: good.Key, Label: good.Label, Description: "  "}},
+		"long-label":          {{Key: good.Key, Label: strings.Repeat("é", 101), Description: good.Description}},
+		"long-description":    {{Key: good.Key, Label: good.Label, Description: strings.Repeat("x", 1001)}},
+		"label-control":       {{Key: good.Key, Label: "Name\nNext", Description: good.Description}},
+		"description-control": {{Key: good.Key, Label: good.Label, Description: "Value\tNext"}},
+	}
+	for i := 0; i < 31; i++ {
+		tests["too-many"] = append(tests["too-many"], organizationConfigurationInput{Key: fmt.Sprintf("input-%d", i), Label: good.Label, Description: good.Description})
+	}
+	for name, inputs := range tests {
+		t.Run(name, func(t *testing.T) {
+			item := previous.SourceReview.Items[0]
+			item.RequiredInputs = inputs
+			if validateOrganizationSourceItem(root, item) != (name == "valid") {
+				t.Fatalf("unexpected validation result for %s", name)
+			}
+		})
 	}
 }

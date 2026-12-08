@@ -32,22 +32,23 @@ type organizationAuditSection struct {
 }
 
 type organizationFinding struct {
-	Impact        string                               `json:"impact,omitempty"`
-	AttributeGaps []string                             `json:"attributeGaps,omitempty"`
-	Checks        []organizationFinding                `json:"checks,omitempty"`
-	ID            string                               `json:"id"`
-	RuleID        string                               `json:"ruleId"`
-	Rule          organizationrules.Rule               `json:"rule"`
-	Target        organizationrules.Target             `json:"target"`
-	Case          string                               `json:"case"`
-	Existing      json.RawMessage                      `json:"existingInstrumentation"`
-	Gap           string                               `json:"gap"`
-	Selected      bool                                 `json:"selected"`
-	Status        string                               `json:"status"`
-	GroupID       string                               `json:"groupId,omitempty"`
-	Fix           string                               `json:"requiredFix,omitempty"`
-	Evidence      []organizationrules.GuidanceEvidence `json:"evidence,omitempty"`
-	Location      organizationrules.GuidanceEvidence   `json:"changeLocation,omitempty"`
+	RequiredInputs []organizationConfigurationInput     `json:"requiredInputs,omitempty"`
+	Impact         string                               `json:"impact,omitempty"`
+	AttributeGaps  []string                             `json:"attributeGaps,omitempty"`
+	Checks         []organizationFinding                `json:"checks,omitempty"`
+	ID             string                               `json:"id"`
+	RuleID         string                               `json:"ruleId"`
+	Rule           organizationrules.Rule               `json:"rule"`
+	Target         organizationrules.Target             `json:"target"`
+	Case           string                               `json:"case"`
+	Existing       json.RawMessage                      `json:"existingInstrumentation"`
+	Gap            string                               `json:"gap"`
+	Selected       bool                                 `json:"selected"`
+	Status         string                               `json:"status"`
+	GroupID        string                               `json:"groupId,omitempty"`
+	Fix            string                               `json:"requiredFix,omitempty"`
+	Evidence       []organizationrules.GuidanceEvidence `json:"evidence,omitempty"`
+	Location       organizationrules.GuidanceEvidence   `json:"changeLocation,omitempty"`
 }
 
 func newRulesExecutionCommands() []*cobra.Command {
