@@ -455,6 +455,7 @@ process.stdout.write(JSON.stringify({cards,stableId,selected:first.ids(),reopene
             result = subprocess.run([sys.executable, str(SCRIPT), "finding-labels", str(path)], text=True, capture_output=True, check=True)
             self.assertEqual(json.loads(result.stdout), labels)
 
+
     def test_instrumentation_completion_does_not_claim_verification_success(self) -> None:
         report = MODULE.normalize_audit_report(sample_report())
         digest = MODULE.audit_digest(report)
@@ -637,6 +638,58 @@ process.stdout.write(JSON.stringify({cards,stableId,selected:first.ids(),reopene
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn("verify.instrumentation_sha256 does not match instrumentation", rejected.stderr)
             self.assertNotIn("workflow complete: yes", rejected.stdout)
+
+
+    def test_finalize_audit_preserves_saved_selection_over_organization_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit = root / "otel-audit.json"
+            output = root / "otel.html"
+            raw = self.grouped_organization_report()
+            report = MODULE.normalize_audit_report(raw)
+            raw["review_selection"] = {
+                "schema_version": 1, "kind": "otel-selection",
+                "audit_id": report["meta"]["audit_id"],
+                "audit_sha256": MODULE.audit_digest(report),
+                "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"],
+            }
+            audit.write_text(json.dumps(raw))
+            before = audit.read_bytes()
+            args = MODULE.build_parser().parse_args([
+                "finalize-audit", str(audit), "--html", str(output), "--repo-root", str(root),
+            ])
+            with (
+                mock.patch.object(MODULE, "start_or_reuse_report_server", return_value={"url": "http://127.0.0.1:1234/otel.html"}),
+                mock.patch("builtins.print"),
+            ):
+                self.assertEqual(MODULE.cmd_finalize_audit(args), 0)
+            html = output.read_text()
+            self.assertIn('"requested_ids":["OTEL-001"]', html)
+            self.assertIn('"approved_ids":["OTEL-001"]', html)
+            self.assertEqual(audit.read_bytes(), before)
+
+
+    def test_finalization_preserves_organization_only_results_until_complete_verification(self) -> None:
+        for section in ("organization_rules", "organization_guidance"):
+            with self.subTest(section=section), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                verification = root / "otel-verify.json"
+                text = json.dumps({section: {"status": "agent_reviewed"}})
+                verification.write_text(text)
+                output = root / "otel-instrumentation.html"
+                output.write_text("previous complete report")
+                args = MODULE.build_parser().parse_args([
+                    "finalize-instrumentation", str(root / "otel-audit.json"), "-o", str(output),
+                    "--selection-json", str(root / "otel-selection.json"),
+                    "--instrumentation-json", str(root / "otel-instrumentation.json"),
+                    "--verify-json", str(verification),
+                ])
+                with mock.patch.object(MODULE, "start_or_reuse_report_server") as server:
+                    with self.assertRaisesRegex(MODULE.ReportError, "contains only organization results.*otel-verify"):
+                        MODULE.cmd_finalize_instrumentation(args)
+                    server.assert_not_called()
+                self.assertEqual(verification.read_text(), text)
+                self.assertEqual(output.read_text(), "previous complete report")
 
 
     def test_finalization_requires_current_verification_before_replacing_html(self) -> None:

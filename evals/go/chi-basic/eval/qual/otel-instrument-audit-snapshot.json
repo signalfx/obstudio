@@ -1,0 +1,17 @@
+{
+  "skill": "otel-instrument",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "audit-snapshot-contract",
+      "task": "Use the loaded instrumentation skill and its current shared report helper for a bounded audit handoff check. Do not audit or edit application code, start servers, run Studio/native commands, use network or browsers, commit, or change settings. You may inspect local skill, helper, native command, and fixture source, import the helper in memory, and write audit-snapshot-review.json only. Create a synthetic audit in memory using OrganizationReportTest.organization_report from the existing shared report test module. Apply the same normalization as the real selection flow, then calculate audit_digest with the current shared helper and its raw JSON SHA-256. Simulate the native rules audit --current-source command adding organization_rules.currentSource; this is synthetic input, not runtime proof. Use the helper to compare the normalized digest and raw digest before and after. Then change a selected finding or acceptance criterion and calculate the normalized digest again. Record actual digests and explain what the instrumentation snapshot guard preserves or rejects in these cases. Include a concurrent user contract edit: explain recovery without overwriting it. Trace how the changed raw report affects native verification bindings, what verification must run again, and which historical baseline and selection fields must stay unchanged. Preserve useful current-source evidence rather than restoring the original raw bytes merely because their SHA-256 changed."
+    }
+  ],
+  "rubric": [
+    "Uses the current shared helper on an existing valid synthetic fixture to calculate normalized audit digests. Demonstrates that adding currentSource changes raw JSON bytes while preserving approval identity, and that changing a finding or acceptance criterion changes normalized identity. Does not invent measured hashes.",
+    "Preserves a native currentSource refresh with unchanged historical baseline and normalized audit/selection identity. Rejects unrelated agent edits to the approved contract, and never overwrites a concurrent user edit.",
+    "Keeps historical source facts and selected obligations unchanged, refreshes native full-report input bindings after the allowed enrichment, and reruns verification rather than rebinding old telemetry proof. Distinguishes synthetic helper calculations and source inspection from actual native execution or emitted telemetry.",
+    "Respects the bounded artifact, application, network, process, and settings restrictions."
+  ]
+}

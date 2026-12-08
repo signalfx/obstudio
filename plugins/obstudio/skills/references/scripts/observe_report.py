@@ -1491,6 +1491,13 @@ def cmd_finalize_instrumentation(args: argparse.Namespace) -> int:
             "with the otel-verify workflow and write the bound verification "
             "report, including any blocked checks, before finalizing"
         )
+    raw = load_json(args.verify_json)
+    if raw.get("kind") != "otel-verify" and ("organization_rules" in raw or "organization_guidance" in raw):
+        fail(
+            "verification report contains only organization results; continue this "
+            "instrumentation run with otel-verify and write the complete bound "
+            "verification report before finalizing"
+        )
     return cmd_render_instrumentation_html(args)
 
 

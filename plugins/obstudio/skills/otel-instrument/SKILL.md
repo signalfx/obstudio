@@ -17,6 +17,34 @@ description: >-
 
 # Instrument
 
+Verification runs unless the user explicitly skips it. When enabled, after the
+last application edit and build/test gate, invoke the sibling `otel-verify` skill in the same task. Use
+the host's skill invocation when available; otherwise read
+`../otel-verify/SKILL.md` and apply its workflow directly. Keep the same approved
+selection and starting organization-rules execution copy. The user does not
+need to request verification or run another command. Continue the repair loop
+when verification finds an instrumentation defect.
+
+For canonical report flow, run `finalize-instrumentation` with a bound
+`.observe/otel-verify.json`. When verification is enabled, finish native
+organization verification afterward.
+The finalization command rejects missing or stale verification.
+`validate-flow` and `render-instrumentation-html` can validate or preview
+unfinished work; their success does not finish this skill. If verification is
+blocked, still record its attempted checks and exact prerequisite in the
+verification report. Use `Not run` only for an explicit user opt-out, with its
+reason, and skip native checks and written-rule review for that run as well.
+A missing report is unfinished work, rather than a verification result.
+
+## Organization rules
+
+Before discovery, application edits, or verification, read
+[Organization rules preflight](../references/organization-rules-preflight.md)
+and follow the part for this workflow. Load the current rules on every run,
+including runs with existing reports or saved selections. Keep this skill's
+application-edit permissions and selection gates.
+
+
 Add OpenTelemetry observability to applications using auto-instrumentation,
 default local application-log export, and optional custom spans or metrics.
 
@@ -122,10 +150,15 @@ nonempty executable selection. A valid answer-only handoff persists
 `decision_answers` but authorizes no code edits.
 Before the first application/configuration edit, retain the selected audit's
 exact bytes and SHA-256 as evidence. After implementation and tests, compare
-the canonical audit with that snapshot before writing bound results. Do not
+the canonical audit with that snapshot before writing bound results. A native
+`rules audit --current-source` refresh may update
+`organization_rules.currentSource`. Keep that current-source evidence when the
+historical baseline and normalized audit/selection identity are unchanged.
+Refresh native input bindings and rerun native verification after that update.
+Do not
 rewrite findings, scenarios or acceptance, re-finalize the audit, or regenerate
 selection after edits to make implementation pass. Implement the original
-selected contract or report its remaining gap. If the agent changed the audit,
+selected contract or report its remaining gap. For other agent changes to the audit,
 recover its own changes from the snapshot and rerun against the original
 contract; never overwrite concurrent user changes or rebind old proof to a
 changed audit. Report an externally changed contract as stale instead.
@@ -1878,7 +1911,9 @@ dependencies are unavailable, record `Blocked` with the exact prerequisite;
 do not fall back to an incompatible global runtime.
 
 After the implementation gate, invoke or apply the `$otel-verify` workflow
-unless the user explicitly opts out or a concrete prerequisite blocks it. The
+automatically in this task. A missing runtime or credential changes which
+checks can run; still apply its read-only preflight and record the exact blocker.
+An explicit user opt-out is recorded as `Not run` with its reason. The
 instrumentation goal is not done until code viability is known and verification
 has run, been explicitly skipped by the user, or is documented as blocked.
 When verification observes a semantic failure introduced by this implementation,
@@ -1924,8 +1959,14 @@ blocking prerequisite and do not describe the instrumentation as verified.
 
 For canonical flow, write and validate `.observe/otel-instrumentation.json`
 with `json-approval-handoff.md`, invoke `$otel-verify` with the same bound
-selection unless explicitly skipped or concretely blocked, and refresh
-`.observe/otel-instrumentation.html` with the available verification overlay.
+selection, and run `finalize-instrumentation` with the resulting verification
+overlay. Run final native organization verification after this finalization,
+as described in the handoff, so rendering retains its results. A blocked check
+still needs a bound verification record; do not stop after a preview or a native
+organization-check result alone. Completion requires both the ordinary
+`complete: true` result and final native `PASS` or `REVIEWED` when organization
+rules apply. Reconcile conflicting results with current evidence, then finalize
+the ordinary report and repeat the native step as described in the handoff.
 Do not tell the user to rerun `$otel-verify`; name the concrete remaining repair,
 runtime prerequisite, or product-evidence step instead.
 
