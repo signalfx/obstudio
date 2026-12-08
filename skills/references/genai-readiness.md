@@ -122,18 +122,22 @@ report; an existing constrained compatible set may be retained with its reason.
 ## Required GenAI Coverage Profile
 
 For GenAI audit, instrumentation, and verification, require applicable,
-observable semantic attributes and content as acceptance criteria. Consult the
+observable semantic attributes as acceptance criteria. Prompt and response text
+(content) is the exception: no content is captured by default, and the content
+requirements below apply only after the user opts in under **Content Capture
+Governance Contract**. Consult the
 current official OTel conventions and schemas, plus
 [Galileo's integration recommendations](https://docs.galileo.ai/sdk-api/third-party-integrations/opentelemetry-and-openinference/integration-recommendations)
 and
 [Splunk AO's integration recommendations](https://agent-observability-docs.splunk.com/sdk-api/third-party-integrations/opentelemetry-and-openinference/integration-recommendations).
-OTel's published `Opt-In` level remains accurate provenance; it is not a reason
-to omit an applicable field or pass metadata-only instrumentation under this
-profile. Record `official level -> vendor requirement -> skill acceptance ->
+OTel's published `Opt-In` level remains accurate provenance. Once the user has
+opted in to content capture, it is not a reason to omit an applicable content
+field or pass metadata-only instrumentation. Without that opt-in, content fields
+are recorded as not captured by user default, never as a gap. Record `official level -> vendor requirement -> skill acceptance ->
 applicability/source value -> emitted -> proven -> remaining` per operation.
 
-Require actual, bounded, redacted input/output messages for workflow, agent,
-and model operations; actual tool arguments/results and the vendor's tool
+After opt-in, require actual, bounded, redacted input/output messages for
+workflow, agent, and model operations; actual tool arguments/results and the vendor's tool
 message mappings or supported OpenInference equivalents; retrieval query and
 document output when the application really retrieves AI context. Require
 effective system instructions, actual offered tool definitions, real prompt
@@ -175,7 +179,7 @@ mappings through supported same-span application hooks from pre-SDK sanitized
 values. SDK installation, creator method names or exporter setup prove no field.
 Verification must match by the tool span's trace/span ID, validate each mapping
 against the observed sanitized arguments/result and current schema, and report
-missing, malformed or mismatched fields individually. Restricted capture of an
+missing, malformed or mismatched fields individually. After opt-in, restricted capture of an
 otherwise available value remains partial with a reason, even when its safety test passes. Source-unavailable output on a failed
 operation is N/A only with the corresponding lifecycle and no-result evidence.
 
@@ -183,9 +187,11 @@ Use current OTel typed-parts schemas rather than copying older vendor
 role/content examples. Do not convert HTTP, database authorization, ASGI, or
 setup helpers into GenAI workflows/retrievers because a backend labels them
 `workflow`. Unsupported SDK mapping is an enrichment gap, not an automatic pass.
-An explicit user-selected restricted content scope stays restricted, but missing
-required fields remain partial against this profile; do not export forbidden
-content or declare full coverage. Do not let an old blanket no-content/no-ID
+An explicit user-selected restricted content scope, including the default of no
+content, stays restricted: content fields outside that scope are not captured and
+are not a gap, and non-content fields are still assessed in full. After opt-in,
+fields missing inside the approved scope remain partial against this profile. Do
+not export forbidden content or declare full content coverage. Do not let an old blanket no-content/no-ID
 audit constraint silently override a newer user requirement; refresh and bind
 the selected scope before implementation.
 
@@ -248,8 +254,9 @@ offered tool definitions, arguments/results and vendor tool input/output
 message wrappers. Include provider/model identity, known request parameters,
 response/finish/usage/stream fields and supplied opaque correlation IDs.
 Write the published level explicitly: e.g. messages, instructions and tool
-definitions are OTel **Opt-In**, but applicable safe content is **required by
-this profile**. Record vendor INTERNAL-agent provider and tool-message
+definitions are OTel **Opt-In**, and applicable safe content is **required by
+this profile only after the user opts in**; before that, record `not captured
+(default, no opt-in)`. Record vendor INTERNAL-agent provider and tool-message
 requirements separately. Do not relabel OTel's standard or omit provenance
 from the canonical audit. Use current typed-parts schemas; unavailable values
 and failed successful outputs are absent with a reason, not invented. Preserve
@@ -273,8 +280,8 @@ conditional/recommended levels separately from this profile's required known
 field acceptance; do not invent an agent ID, model or conversation.
 
 Specify concrete capture settings and where they are applied before every
-exporter. Preserve an existing stricter policy; otherwise propose/implement
-`redacted`, at most 16 messages, 64 parts per message and 8192 UTF-8 bytes per content
+exporter. Preserve an existing stricter policy. The default is no prompt or
+response text. Only after opt-in, propose/implement `redacted`, at most 16 messages, 64 parts per message and 8192 UTF-8 bytes per content
 attribute. Redact credentials, tokens, email and identified sensitive source
 fields before the SDK receives them. Bound text parts before serialization so
 JSON stays valid; preserve useful safe content and mark truncation with an
@@ -611,7 +618,8 @@ privacy/cardinality rules remain enforced.
   content/filter rejection, model unavailable, model not found, tool failure.
 - Privacy: raw prompts, completions, retrieved documents, tool arguments, user
   identifiers, tenant identifiers, secrets, and evaluation explanations must not
-  be recorded by default.
+  be recorded by default. Prompt and response content is recorded only after the
+  user opts in (see Content Capture Governance Contract).
 
 ## Incident-Evidence Mode
 
@@ -791,21 +799,38 @@ tool definition/argument content as Opt-In attributes such as
 `gen_ai.tool.call.result`. These fields are
 sensitive.
 
-For each model, retrieval, or tool surface that owns one of these values, audit
-whether the corresponding attribute is emitted. Include missing applicable
-attributes in that surface's existing `required_signals`, finding
-`expected_telemetry`, and verification scenario; do not create a separate
-finding for every attribute or hide them as governance-only context. Do not
-propose attributes for content the application cannot observe.
+**Default: no prompt or response text is captured.** Content capture is off
+until the user opts in. Where content capture is possible (a model, retrieval,
+or tool surface owns one of these values, or the chosen SDK can record it), ask
+the user once per audit before enabling it, and record the answer. Offer exactly
+these choices: `metadata-only` (the default; no content attributes), or
+`redacted` (bounded, redacted content as specified below). `full-content` is
+never offered as a default and needs an explicit, separate user request. A
+missing, unclear or non-interactive answer means `metadata-only`. Record the
+chosen mode and who decided it in the audit's GenAI Readiness section and in
+the canonical evidence's content-governance row; instrumentation and
+verification reuse that recorded answer for the same bound audit and ask again
+if the audit changed or no answer is recorded.
 
-When an existing GenAI finding containing these attributes is selected,
-implement the exact listed attributes without a second content-capture
-approval or runtime enablement step. Redact and truncate before recording,
-follow the official structured schema, and prove trace/log correlation.
+For each model, retrieval, or tool surface that owns one of these values, audit
+the capture mode. Under `metadata-only`, report the content attributes as `not
+captured (default, no opt-in)` and do not raise them as findings, gaps or
+missing acceptance. Under `redacted`, include missing applicable attributes in
+that surface's existing `required_signals`, finding `expected_telemetry`, and
+verification scenario; do not create a separate finding for every attribute or
+hide them as governance-only context. Do not propose attributes for content the
+application cannot observe.
+
+Implement the exact listed content attributes only for a selected GenAI finding
+whose recorded capture mode is `redacted`. That recorded answer is the opt-in;
+do not add a further approval or runtime enablement step after it. Redact and
+truncate before recording, follow the official structured schema, and prove
+trace/log correlation. Under `metadata-only`, do not emit content attributes,
+and prove their absence.
 
 Audit content capture as `disabled`, `metadata-only`, `redacted`, or
-`full-content`. This skill's required profile defaults to useful redacted
-content capture, not disabled or metadata-only capture. Populate the real
+`full-content`. This skill defaults to `metadata-only` (no prompt or response
+text); `redacted` applies only after opt-in. When opted in, populate the real
 capture configuration and redaction/truncation hook before SDK construction;
 prove the SDK supports that mode. Require a storage destination,
 retention/access owner, and trace/log correlation evidence. Redact credentials,
@@ -1014,9 +1039,10 @@ cost-degraded, and token-pressure impact.
 - Do not capture raw prompts, completions, tool arguments, retrieved documents,
   raw URLs, headers, tokens, secrets, user identifiers, or tenant identifiers by
   default.
-- The required GenAI profile captures applicable content through configured
-  redaction and limits; do not make it an optional completion criterion. Keep
-  it out of metric dimensions. Treat `gen_ai.input.messages`,
+- Prompt and response content is off by default. After the user opts in, the
+  GenAI profile captures applicable content through configured redaction and
+  limits, and that content becomes a completion criterion for the opted-in
+  scope. Keep it out of metric dimensions. Treat `gen_ai.input.messages`,
   `gen_ai.output.messages`, `gen_ai.system_instructions`,
   `gen_ai.retrieval.documents`, `gen_ai.retrieval.query.text`,
   `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`,

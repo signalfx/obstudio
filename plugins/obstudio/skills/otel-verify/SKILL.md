@@ -55,12 +55,15 @@ When the selected scope or application owns GenAI operations, also read
 `../references/genai-readiness.md` and apply its GenAI Instrumentation Selection
 and Required GenAI Coverage Profile. Verify the chosen producer's span creation
 separately from export-only setup; preserve and verify the canonical existing
-OTel/Galileo producer when present. Applicable content/vendor fields are
-required acceptance even when OTel publishes them as Opt-In.
+OTel/Galileo producer when present. Applicable vendor fields are required
+acceptance even when OTel publishes them as Opt-In. Content fields are required
+only when the audit records content capture mode `redacted`; the default is
+`metadata-only`, where absent content fields are reported as not captured by
+default, not as missing. If no answer is recorded, report that and ask once.
 For fixture-only GenAI reviews, report unknown capture configuration as
 `Not proven`. For each producer and exporter, name a pre-SDK redaction/schema
 hook and give concrete proposed UTF-8 byte/message/part limits, or an acceptance
-test against documented configured limits. Require useful schema-valid content,
+test against documented configured limits. After opt-in, require useful schema-valid content,
 truthful truncation/gap handling and credential/token/email sentinel absence from
 native records, attributes/events and wire as applicable. Keep proposed settings
 and unrun acceptance tests separate from observed configuration or emission.
@@ -686,7 +689,7 @@ duplicate-span tests.
 Apply the per-tool vendor content contract in
 `../references/genai-readiness.md` per actual tool span ID. Arguments/results
 alone or messages on its parent/model do not satisfy the tool's message fields.
-For the GenAI path, check arguments against both `gen_ai.tool.call.arguments`
+For the GenAI path with content capture opted in, check arguments against both `gen_ai.tool.call.arguments`
 and schema-valid `gen_ai.input.messages`, and produced results against both
 `gen_ai.tool.call.result` and `gen_ai.output.messages`. A supported
 OpenInference `input.value`/`output.value` path is an explicit alternative,

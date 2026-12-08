@@ -86,7 +86,7 @@ def test_each_otel_skill_distinguishes_unavailable_ao_sdk_from_missing_install()
         text = " ".join(_read(SKILLS_DIR / name / "SKILL.md").split())
         assert "compatible supported" in text, name
         assert "language" in text and "native OTel" in text, name
-        assert "GenAI/vendor" in text or "Splunk AO/Galileo content mappings" in text, name
+        assert "GenAI/vendor" in text or "Splunk AO/Galileo content mappings" in text or "Splunk AO/Galileo mappings" in text, name
     verify = " ".join(_read(OTEL_VERIFY).split())
     assert "without an installed SDK does not justify silently changing the fresh default" in verify
     assert "merely because AO SDK packages or Python `@log` are absent" in verify
@@ -1522,10 +1522,11 @@ def test_genai_reference_covers_content_governance_contract():
         "full-content",
         "each model, retrieval, or tool surface",
         "do not create a separate",
-        "without a second content-capture",
-        "Redact and truncate before recording",
-        "required profile defaults to useful redacted",
-        "Populate the real",
+        "Default: no prompt or response text is captured",
+        "ask\nthe user once per audit",
+        "Redact and\ntruncate before recording",
+        "defaults to `metadata-only`",
+        "populate the real",
         "capture configuration",
         "redaction/truncation hook",
         "retention/access owner",
@@ -1775,10 +1776,10 @@ def test_audit_keeps_applicable_content_attributes_in_owning_findings():
     required_terms = [
         "Telemetry closure rows may become findings",
         "Governance/context rows stay in `## GenAI Readiness`",
-        "Missing source-backed GenAI content attributes are telemetry gaps",
+        "missing source-backed GenAI content attributes are telemetry gaps",
         "owning model, retrieval, or tool",
         "Do not create one finding per attribute",
-        "Do not require a second content-capture approval",
+        "The recorded answer is the opt-in; do not ask again",
         "gen_ai.input.messages",
         "gen_ai.output.messages",
         "gen_ai.system_instructions",
@@ -1805,7 +1806,8 @@ def test_audit_keeps_applicable_content_attributes_in_owning_findings():
 def test_instrument_selected_genai_findings_include_listed_content_attributes():
     instrument = " ".join(_read(SKILLS_DIR / "otel-instrument" / "SKILL.md").split())
     assert "selected GenAI finding lists content attributes" in instrument
-    assert "without a second content-capture approval" in instrument
+    assert "without a further approval or runtime enablement flag" in instrument
+    assert "the recorded answer is the opt-in" in instrument
     assert "Do not add content attributes absent from selected findings" in instrument
     assert "all eight attributes in the shared Content Capture Governance Contract" in instrument
     assert "refresh the audit and selection first" in instrument

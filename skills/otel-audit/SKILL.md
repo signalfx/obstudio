@@ -105,9 +105,12 @@ Scan the repository to determine language, framework, and existing instrumentati
   the intended Splunk AO runtime in the AO assessment below when that default
   producer is selected; absence of an installed SDK does not exclude its
   source-backed project, Agent Stream, or routing configuration gaps. Include
-  applicable redacted inputs/outputs and vendor fields in executable findings,
-  acceptance and expected telemetry; published Opt-In does not make them
-  optional for this profile. Record the actual producer and field availability.
+  applicable vendor fields in executable findings, acceptance and expected
+  telemetry; published Opt-In does not make them optional for this profile.
+  Prompt and response content is off by default: ask the user once per audit
+  whether to enable redacted content capture, record the answer (default
+  `metadata-only`), and include redacted inputs/outputs only when it is
+  `redacted`. Record the actual producer and field availability.
   When GenAI incidents, postmortems, alerts, tickets, or failure examples are
   part of the request, use GenAI incident-evidence mode and map each failure
   as `incident class -> failure mechanism -> repo/service owner -> code surface ->`
@@ -475,13 +478,15 @@ Classify these rows before creating findings:
   explicitly asks for that audit domain. Redaction/retention/access ownership,
   safety/refusal policy, evaluation explanation policy, model rollout policy,
   and cost/billing ownership are not default service instrumentation findings.
-  Missing source-backed GenAI content attributes are telemetry gaps, not
-  governance-only rows. Add each applicable attribute named in the shared
+  With recorded content capture mode `redacted`, missing source-backed GenAI
+  content attributes are telemetry gaps, not governance-only rows; with
+  `metadata-only` they are reported as not captured by default and are not
+  findings. Add each applicable attribute named in the shared
   Content Capture Governance Contract to the owning model, retrieval, or tool
   readiness row and existing selectable finding's `expected_telemetry`; give
   that finding a redacted-content verification scenario. Do not create one
   finding per attribute or omit an applicable attribute solely because its
-  value is sensitive. Do not require a second content-capture approval after
+  value is sensitive. The recorded answer is the opt-in; do not ask again after
   the finding is selected. Do not propose fields the application cannot observe.
   Before `finalize-audit`, reconcile every app-owned model, retrieval, and tool
   boundary with all eight attributes in that contract: `gen_ai.input.messages`,
@@ -494,7 +499,8 @@ Classify these rows before creating findings:
   missing attribute literally in the owning finding's `expected_telemetry`
   and require an assertion on its completed model, retrieval, or tool span in
   the verification scenario. Metadata-only spans or prose about privacy and
-  capture mode do not close source-backed content coverage. If safe emission
+  capture mode do not close source-backed content coverage under `redacted`
+  mode. If safe emission
   is not feasible, retain the unresolved finding and name the blocker instead
   of marking it covered.
   Assess successful null results separately from calls that produced no result.
@@ -779,7 +785,7 @@ contracts when proposing any transition.
 
 Before handoff, apply the per-tool vendor content contract in
 `../references/genai-readiness.md` to every actual tool boundary. For the GenAI
-path, list `gen_ai.tool.call.arguments` plus `gen_ai.input.messages` for its
+path with recorded content capture mode `redacted`, list `gen_ai.tool.call.arguments` plus `gen_ai.input.messages` for its
 arguments, and `gen_ai.tool.call.result` plus `gen_ai.output.messages` for any
 produced result, on that tool's canonical `expected_telemetry`. Bind missing
 mappings in `required_fix`, acceptance and its verification scenario; preserve
@@ -802,7 +808,7 @@ semconv' requirement cannot stand in for missing field acceptance.
 
 For each producer path, place the concrete capture policy in the canonical
 finding and acceptance scenario: preserve a known stricter policy, otherwise
-propose redacted capture with 16 messages, 64 parts per message and 8192 UTF-8
+and only when content capture is opted in, propose redacted capture with 16 messages, 64 parts per message and 8192 UTF-8
 bytes per content attribute. Name the actual or proposed file/function hook
 that sanitizes before SDK capture and every export sink. Unknown existing
 settings stay unproven; a proposed policy must still specify those limits,
