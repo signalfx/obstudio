@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-audit |
-| Run ID | 20261202T004031228294Z |
+| Run ID | 20261208T184651544837Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -32,7 +32,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | python/ai-assistant-demo/qual/audit | python/ai-assistant-demo | 2 | evals/python/ai-assistant-demo/eval/qual/audit.json | 0 | 15 | 0 |
 | python/ai-assistant-demo/qual/audit-focused-decorator-logs | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/audit-focused-decorator-logs.json | 0 | 3 | 0 |
 | python/ai-assistant-demo/qual/audit-focused-metadata | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/audit-focused-metadata.json | 0 | 4 | 0 |
-| python/ai-assistant-demo/qual/content-coverage-audit | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/content-coverage-audit.json | 0 | 4 | 0 |
+| python/ai-assistant-demo/qual/content-coverage-audit | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/content-coverage-audit.json | 0 | 5 | 0 |
 | python/ai-assistant-demo/qual/env-resource-plan | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/env-resource-plan.json | 0 | 4 | 0 |
 | python/ai-assistant-demo/qual/finding-group-audit | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/finding-group-audit.json | 0 | 7 | 0 |
 | python/ai-assistant-demo/qual/gateway-env-plan | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/gateway-env-plan.json | 0 | 4 | 0 |
