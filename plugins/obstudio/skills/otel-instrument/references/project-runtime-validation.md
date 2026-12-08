@@ -122,6 +122,9 @@ application code compiles or emits telemetry.
 - Repair introduced syntax, compile, type, import, test, and startup-config
   failures before finalizing, then rerun the failed gate and any dependent
   checks.
+- A setup-attempt limit applies to unavailable prerequisites, not to
+  affected-check reruns after a meaningful source or test fix; honor an explicit
+  user limit on verification reruns and keep unreplayed checks `Not proven`.
 - Preserve unrelated user changes. Do not reset, checkout, stash, or rewrite
   them to establish a baseline.
 - When attribution is ambiguous, use compiler locations, focused tests, source
@@ -160,6 +163,46 @@ success and failure rows when status, exception recording, metrics, events,
 logs, parentage, or runtime wiring differ. Map every changed signal in
 `Signals Changed` to at least one scenario, including absence proof for removed
 signals.
+
+For a selected stream or long-lived response, distinguish successful protocol
+completion from connection teardown. Record completion after the final send
+succeeds through the actual framework path. For example, an ASGI
+`http.response.body` with `more_body=False` has returned from `await send(...)`.
+A later disconnect, cancellation or close must not turn that completed stream
+into an aborted/disconnected outcome or an ERROR span. A disconnect or
+cancellation before completion, and a failed send, remain distinct premature
+outcomes. Finalize span status, outcome/duration metrics and the active count
+exactly once. Exercise both event orders through the selected framework:
+completion followed by teardown, and a disconnect or send failure before
+completion. Assert that the teardown actually reached the checked path. For
+example, prove that the framework cancelled its disconnect listener after the
+final send returned. If the framework never delivers a particular event after
+completion, cite that source and mark only that event not applicable; do not
+inject an event the framework cannot consume. A background callback proves
+only its own cancellation path and cannot replace another selected teardown.
+Check the completed span's status and outcome plus the actual outcome,
+duration and active metric observations. HTTP 200, terminal event text such as
+`event: done`, or span presence alone does not prove a correct stream outcome.
+
+When preserving an existing telemetry destination, run the untouched-source
+baseline and modified launch under the same fake endpoint and injected synthetic
+credential marker. Assert the same preserved fields on both sides: native
+endpoint/path, the credential marker, applicable project/stream or resource
+selectors, and operator-approved passthrough headers. Exercise the documented
+startup/profile, without test-only policy overrides. A field checked on only
+one side remains `Not proven`; record settings the application does not consume
+as not applicable rather than inventing them. Never put real credentials in
+fixtures or reports.
+
+Keep each verification run's evidence in a new directory. Record the run and
+source identity, selected scenarios, launch command and receiver endpoint. The
+receipt must list the exact raw files from that run, with counts per scenario,
+phase and destination that match the decoded spans, metric datapoints or logs.
+For spans, compare the saved trace/span ID sets with those used by the
+assertions. Read the saved files back before citing their results. Do not reuse
+an earlier run's directory or select evidence with a glob that includes other
+runs. Keep earlier and failed evidence separately, with its own labels and
+receipts.
 
 When a claim requires the real agent, preload, framework route resolver,
 automatic metric, duplicate suppression, startup wiring, or runtime-installed

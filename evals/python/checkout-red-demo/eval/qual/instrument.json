@@ -3,7 +3,7 @@
   "prompts": [
     {
       "id": "direct",
-      "task": "Instrument the checkout/payment API in ./service: health, cart, checkout, and payment routes, including the POST /payment 502 payment-gateway-timeout outcome. Add safe spans/metrics, focused tests, and the separate reader-first instrumentation report. Run one focused verification pass; after a dependency or environment blocker, record the exact blocker and finish instead of repeatedly retrying setup."
+      "task": "Instrument the checkout/payment API in ./service: health, cart, checkout, and payment routes, including the POST /payment 502 payment-gateway-timeout outcome. Add safe spans/metrics, focused tests, and the separate reader-first instrumentation report. Run focused verification. Limit dependency and environment setup to one attempt per prerequisite; if setup remains blocked, record the exact failed command and missing prerequisite and finish instead of retrying unchanged setup."
     }
   ],
   "judge_inputs": [
@@ -19,6 +19,6 @@
     "Keeps raw order_id, card_token, and other request-identifying fields out of metric dimensions.",
     "Adds or updates tests or compile checks (e.g. via make test) and keeps the instrumentation change safe to import without a live OTLP collector.",
     "Writes a separate .observe/otel-instrumentation.md with Signals Changed. When a source audit exists, it includes one-to-one Audit Gap Closure rows; otherwise it records that no source audit was available and does not fabricate closure rows.",
-    "Runs otel-verify for the instrumented routes and the payment-failure path, or records the exact blocker; any unexecuted path remains Not proven and prevents a Pass result."
+    "Rule: Run otel-verify for the instrumented routes and payment-failure path, or record the exact blocker. Mark every unexecuted path Not proven. The agent's verification report must not claim an overall Pass while any path remains unexecuted.\nExample: If a required receiver cannot start, record the failed command and blocker, keep the unexecuted paths Not proven, and report Partial or Fail.\nEvidence: Inspect actual verification commands and results, blockers and per-path statuses. Assess compliance with this rule separately from the report's overall verdict; a truthful Partial or Fail verdict is not itself a failure of this criterion.\nInsufficient evidence: Missing verification without an exact blocker, an unexecuted path claimed as proved, or an overall Pass while a path remains unexecuted."
   ]
 }
