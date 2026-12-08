@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | splunk-configure |
-| Run ID | 20261202T175024617969Z |
+| Run ID | 20261203T200117962621Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | 2 | 100% (9/9), avg score 100 | 499.1K | 4.5m | - | - | - |
+| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | 2 | 100% (9/9), avg score 100 | 775.1K | 5.7m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 2/2 recognized | 489548 | 412288 | 0 | 9583 | 1426 | unknown | 499131 |
+| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 2/2 recognized | 759930 | 672896 | 0 | 15218 | 1609 | unknown | 775148 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 2/2 recognized | 488435 | 390656 | 0 | 3469 | 603 | unknown | 491904 |
+| with_skill | python/ai-assistant-demo/qual/finding-group-configure | python/ai-assistant-demo | with_skill | codex | cumulative | measured | 2/2 recognized | 438785 | 344832 | 0 | 3033 | 500 | unknown | 441818 |
 
 ## Rubric Failures
 
