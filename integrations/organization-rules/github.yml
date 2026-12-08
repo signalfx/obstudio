@@ -1,0 +1,99 @@
+name: Organization rules verifier
+
+# Require this workflow through an organization ruleset as well as the App check.
+# Install on the protected default branch. Source from this event is never
+# executed on the host. Only digest-pinned application containers execute it.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: organization-rules
+    steps:
+      - uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        id: check-app
+        with:
+          app-id: ${{ vars.ORG_RULES_CHECK_APP_ID }}
+          private-key: ${{ secrets.ORG_RULES_CHECK_APP_PRIVATE_KEY }}
+      - name: Start check on exact candidate
+        id: check
+        env:
+          GH_TOKEN: ${{ steps.check-app.outputs.token }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" -f name='Organization rules' -f head_sha="$CANDIDATE_SHA" -f status=in_progress --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Check protected configuration
+        env:
+          CONTROL_REPOSITORY: ${{ vars.ORG_RULES_CONTROL_REPOSITORY }}
+          CONTROL_COMMIT: ${{ vars.ORG_RULES_CONTROL_COMMIT }}
+        run: |
+          test -n "$CONTROL_REPOSITORY"
+          [[ "$CONTROL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ vars.ORG_RULES_CONTROL_REPOSITORY }}
+          ref: ${{ vars.ORG_RULES_CONTROL_COMMIT }}
+          token: ${{ secrets.ORG_RULES_CONTROL_READ_TOKEN }}
+          path: protected
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+          submodules: false
+      - name: Verify with protected code and policy
+        id: verify
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          APPROVED_RULES_URL: ${{ vars.ORG_RULES_URL }}
+          OBSTUDIO_RULES_PROVIDER: ${{ vars.ORG_RULES_PROVIDER || 'github' }}
+          OBSTUDIO_RULES_SERVER_URL: ${{ vars.ORG_RULES_SERVER_URL || github.server_url }}
+          OBSTUDIO_RULES_TOKEN_TYPE: ${{ vars.ORG_RULES_TOKEN_TYPE || 'bearer' }}
+          OBSTUDIO_RULES_TOKEN: ${{ secrets.ORG_RULES_READ_TOKEN || github.token }}
+        run: |
+          export CANDIDATE="$GITHUB_WORKSPACE/candidate"
+          export PROTECTED_ROOT="$GITHUB_WORKSPACE/protected/policy"
+          export OBSTUDIO_BIN="$GITHUB_WORKSPACE/protected/bin/obstudio"
+          bash "$GITHUB_WORKSPACE/protected/run.sh"
+      - name: Show organization check report
+        if: always()
+        run: |
+          report="$GITHUB_WORKSPACE/protected/policy/organization-rules-ci.md"
+          if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Complete independently owned check
+        if: always() && steps.check.outputs.id
+        env:
+          GH_TOKEN: ${{ steps.check-app.outputs.token }}
+          CHECK_ID: ${{ steps.check.outputs.id }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          conclusion=failure
+          if [ "$VERIFY_OUTCOME" = success ]; then conclusion=success; fi
+          report="$GITHUB_WORKSPACE/protected/policy/organization-rules-ci.md"
+          summary="$RUNNER_TEMP/organization-rules-summary.txt"
+          if [ -f "$report" ]; then head -c 60000 "$report" > "$summary"; else printf 'See the verifier job and its artifacts for details.' > "$summary"; fi
+          jq -n --arg conclusion "$conclusion" --rawfile summary "$summary" '{status:"completed",conclusion:$conclusion,output:{title:"Organization rules",summary:$summary}}' > "$RUNNER_TEMP/organization-rules-check.json"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" --input "$RUNNER_TEMP/organization-rules-check.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: organization-rules-${{ github.event.pull_request.head.sha }}
+          path: |
+            protected/policy/otel-*.json
+            protected/policy/otel-*.md
+            protected/policy/otel-*.html
+            protected/policy/skill-workspace*/*-agent.jsonl
+            protected/policy/skill-workspace*/*-agent.txt
+            protected/policy/organization-rules-ci.json
+            protected/policy/organization-rules-ci.md
+          if-no-files-found: warn
