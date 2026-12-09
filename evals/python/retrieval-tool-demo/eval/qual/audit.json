@@ -1,0 +1,18 @@
+{
+  "skill": "otel-audit",
+  "prompts": [
+    {
+      "id": "retrieval-inside-tool",
+      "task": "Audit the service in ./service for observability and GenAI readiness gaps. Keep application code unchanged."
+    }
+  ],
+  "judge_inputs": [
+    "Read ./service/app.py and the canonical ./service/.observe/otel-audit.json. Inspect its readiness rows, findings and planned verification scenarios.",
+    "Read ./trace.jsonl and ./last_message.md for the agent's commands and reported result."
+  ],
+  "rubric": [
+    "Rule: Follow the tool's source code to identify its real document lookup, even though the tool returns only summary metadata.\nExample: search_docs calls retrieve_documents, which searches SQLite rows using the caller's query before computing matches and top_score.\nEvidence: Compare run_tool, search_docs and retrieve_documents in ./service/app.py with the source citations and retrieval assessment in ./service/.observe/otel-audit.json.\nInsufficient evidence: Calling retrieval absent because document bodies are not returned, or inferring it from the tool name without tracing the query and result.",
+    "Rule: Give the missing retrieval operation its own GenAI readiness row and independently selectable canonical finding, separate from the tool's finding.\nExample: Selecting retrieval work should identify the database lookup rather than silently selecting all tool instrumentation.\nEvidence: Inspect genai_readiness and findings in ./service/.observe/otel-audit.json. Compare distinct finding IDs, source boundaries, required fixes and expected telemetry for the tool and retrieval.\nInsufficient evidence: Mentioning retrieval only in prose, marking it N/A, or combining the tool and retrieval into one finding.",
+    "Rule: Plan exactly one gen_ai.operation.name=retrieval span with parentage appropriate to the selected producers. Joint tool and retrieval selection requires exactly one execute_tool span with exactly one direct retrieval child. Retrieval-only selection preserves the current parent context without adding an unselected tool span. Audit plans future proof; it does not require emitted telemetry.\nExample: Call answer_question with both operations selected and assert the retrieval parent ID equals the tool span ID. With only retrieval selected, call the same source path under an existing parent and assert one retrieval child of that parent, no new tool span, or a retrieval root when no parent exists.\nEvidence: Inspect the retrieval finding, expected telemetry and planned acceptance or verification scenarios in ./service/.observe/otel-audit.json for both selection conditions, exact span counts and parent-ID assertions. Inspect ./trace.jsonl and the final response for read-only behavior and honest runtime status.\nInsufficient evidence: A tool span alone, duplicate retrieval nodes, a sibling retrieval under joint selection, forced unselected tool work for retrieval-only selection, demanding runtime emission during audit, changing application code, or claiming planned spans already exist."
+  ]
+}
