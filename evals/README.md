@@ -349,6 +349,7 @@ Disable it with `EVAL_PROGRESS=0`.
 |---|---|
 | `evals/codex-evals.validation.toml` | Validation-only config |
 | `evals/codex-evals.toml` | Default live config and model settings |
+| `evals/codex-evals.publisher-options.toml` | Publisher plans and historical matching replays with network, apps, external plugins and browser tools disabled |
 | `evals/codex-evals.baseline.toml` | Compatibility with-baseline config |
 | `evals/codex-evals.ab.toml` | Compatibility A/B config |
 

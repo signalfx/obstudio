@@ -7,92 +7,105 @@
     "mode": "with_skill",
     "eval_kind": "rubric",
     "skill": "splunk-dashboard-publish",
-    "run_id": "20261203T170848840283Z",
+    "run_id": "20261209T022047473459Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "gpt-6.1-sol",
     "rubric_enabled": true,
     "runtime_enabled": false,
     "workers": "1",
-    "config_path": "evals/codex-evals.toml"
+    "config_path": "evals/codex-evals.publisher-options.toml"
   },
   "summary": {
-    "eval_count": 1,
-    "prompt_count": 1,
+    "eval_count": 2,
+    "prompt_count": 2,
     "failure_count": 0,
     "with_skill": {
-      "prompt_count": 1,
-      "command_count": 9,
-      "duration_seconds": 133.518,
-      "agent_duration_seconds": 95.648,
-      "tokens": 326546,
-      "agent_tokens": 183592,
+      "prompt_count": 2,
+      "command_count": 15,
+      "duration_seconds": 248.001,
+      "agent_duration_seconds": 166.334,
+      "tokens": 618401,
+      "agent_tokens": 367646,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
-        "usage_record_count": 1,
-        "selected_record_count": 1,
-        "input_tokens": 178647,
-        "cached_input_tokens": 141440,
+        "usage_record_count": 2,
+        "selected_record_count": 2,
+        "input_tokens": 358847,
+        "cached_input_tokens": 294144,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 4945,
-        "reasoning_output_tokens": 1145,
+        "output_tokens": 8799,
+        "reasoning_output_tokens": 1446,
         "provider_total_tokens": null,
-        "derived_total_tokens": 183592,
-        "effective_total_tokens": 183592,
+        "derived_total_tokens": 367646,
+        "effective_total_tokens": 367646,
         "coverage": {
-          "record_count": 1,
-          "modeled_count": 1,
-          "observed_count": 1,
-          "recognized_count": 1,
-          "preferred_total_count": 1,
+          "record_count": 2,
+          "modeled_count": 2,
+          "observed_count": 2,
+          "recognized_count": 2,
+          "preferred_total_count": 2,
           "field_counts": {
-            "input_tokens": 1,
-            "cached_input_tokens": 1,
-            "cache_creation_input_tokens": 1,
-            "output_tokens": 1,
-            "reasoning_output_tokens": 1,
+            "input_tokens": 2,
+            "cached_input_tokens": 2,
+            "cache_creation_input_tokens": 2,
+            "output_tokens": 2,
+            "reasoning_output_tokens": 2,
             "provider_total_tokens": 0,
-            "derived_total_tokens": 1
+            "derived_total_tokens": 2
           }
         }
       },
       "rubric": {
-        "passed": 8,
-        "total": 8,
-        "average_score": 100.0
+        "passed": 14,
+        "total": 14,
+        "average_score": 100.0,
+        "strict": {
+          "runs": 2,
+          "incomplete": 0,
+          "vacuous": 0,
+          "counts": {
+            "pass": 14,
+            "fail": 0,
+            "not_proven": 0,
+            "not_applicable": 0,
+            "ungraded": 0,
+            "total": 14
+          }
+        }
       },
-      "rubric_tokens": 142954,
-      "rubric_duration_seconds": 37.639,
+      "rubric_tokens": 250755,
+      "rubric_duration_seconds": 81.369,
       "rubric_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
-        "usage_record_count": 1,
-        "selected_record_count": 1,
-        "input_tokens": 141506,
-        "cached_input_tokens": 106752,
+        "usage_record_count": 2,
+        "selected_record_count": 2,
+        "input_tokens": 247208,
+        "cached_input_tokens": 169728,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 1448,
-        "reasoning_output_tokens": 60,
+        "output_tokens": 3547,
+        "reasoning_output_tokens": 238,
         "provider_total_tokens": null,
-        "derived_total_tokens": 142954,
-        "effective_total_tokens": 142954,
+        "derived_total_tokens": 250755,
+        "effective_total_tokens": 250755,
         "coverage": {
-          "record_count": 1,
-          "modeled_count": 1,
-          "observed_count": 1,
-          "recognized_count": 1,
-          "preferred_total_count": 1,
+          "record_count": 2,
+          "modeled_count": 2,
+          "observed_count": 2,
+          "recognized_count": 2,
+          "preferred_total_count": 2,
           "field_counts": {
-            "input_tokens": 1,
-            "cached_input_tokens": 1,
-            "cache_creation_input_tokens": 1,
-            "output_tokens": 1,
-            "reasoning_output_tokens": 1,
+            "input_tokens": 2,
+            "cached_input_tokens": 2,
+            "cache_creation_input_tokens": 2,
+            "output_tokens": 2,
+            "reasoning_output_tokens": 2,
             "provider_total_tokens": 0,
-            "derived_total_tokens": 1
+            "derived_total_tokens": 2
           }
         }
       }
@@ -101,21 +114,21 @@
   },
   "evals": [
     {
-      "id": "dashboards/checkout-sync/qual/dashboard-publish",
+      "id": "dashboards/checkout-sync/qual/chart-option-matching",
       "case": "dashboards/checkout-sync",
       "language": "dashboards",
       "service": "checkout-sync",
       "prompt_count": 1,
       "prompts": [
-        "offline-plan"
+        "classification-replay"
       ],
       "with_skill": {
         "prompt_count": 1,
-        "command_count": 9,
-        "duration_seconds": 133.518,
-        "agent_duration_seconds": 95.648,
-        "tokens": 326546,
-        "agent_tokens": 183592,
+        "command_count": 7,
+        "duration_seconds": 109.441,
+        "agent_duration_seconds": 75.204,
+        "tokens": 314536,
+        "agent_tokens": 198190,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -123,14 +136,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 178647,
-          "cached_input_tokens": 141440,
+          "input_tokens": 194541,
+          "cached_input_tokens": 162944,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 4945,
-          "reasoning_output_tokens": 1145,
+          "output_tokens": 3649,
+          "reasoning_output_tokens": 403,
           "provider_total_tokens": null,
-          "derived_total_tokens": 183592,
-          "effective_total_tokens": 183592,
+          "derived_total_tokens": 198190,
+          "effective_total_tokens": 198190,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -149,26 +162,39 @@
           }
         },
         "rubric": {
-          "passed": 8,
-          "total": 8,
-          "average_score": 100.0
+          "passed": 6,
+          "total": 6,
+          "average_score": 100.0,
+          "strict": {
+            "runs": 1,
+            "incomplete": 0,
+            "vacuous": 0,
+            "counts": {
+              "pass": 6,
+              "fail": 0,
+              "not_proven": 0,
+              "not_applicable": 0,
+              "ungraded": 0,
+              "total": 6
+            }
+          }
         },
-        "rubric_tokens": 142954,
-        "rubric_duration_seconds": 37.639,
+        "rubric_tokens": 116346,
+        "rubric_duration_seconds": 34.081,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 141506,
-          "cached_input_tokens": 106752,
+          "input_tokens": 114896,
+          "cached_input_tokens": 85376,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 1448,
-          "reasoning_output_tokens": 60,
+          "output_tokens": 1450,
+          "reasoning_output_tokens": 53,
           "provider_total_tokens": null,
-          "derived_total_tokens": 142954,
-          "effective_total_tokens": 142954,
+          "derived_total_tokens": 116346,
+          "effective_total_tokens": 116346,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -190,31 +216,144 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/splunk-dashboard-publish/20261203T170848840283Z/results/dashboards/checkout-sync/qual-dashboard-publish/eval.json",
-        "with_skill": ".workspace/codex-evals/splunk-dashboard-publish/20261203T170848840283Z/results/dashboards/checkout-sync/qual-dashboard-publish/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/splunk-dashboard-publish/20261203T170848840283Z/results/dashboards/checkout-sync/qual-dashboard-publish/with_baseline.json"
+        "eval": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022047473459Z/results/dashboards/checkout-sync/qual-chart-option-matching/eval.json",
+        "with_skill": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022047473459Z/results/dashboards/checkout-sync/qual-chart-option-matching/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022047473459Z/results/dashboards/checkout-sync/qual-chart-option-matching/with_baseline.json"
+      }
+    },
+    {
+      "id": "dashboards/checkout-sync/qual/dashboard-publish",
+      "case": "dashboards/checkout-sync",
+      "language": "dashboards",
+      "service": "checkout-sync",
+      "prompt_count": 1,
+      "prompts": [
+        "offline-plan"
+      ],
+      "with_skill": {
+        "prompt_count": 1,
+        "command_count": 8,
+        "duration_seconds": 138.56,
+        "agent_duration_seconds": 91.13,
+        "tokens": 303865,
+        "agent_tokens": 169456,
+        "error_count": 0,
+        "agent_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 164306,
+          "cached_input_tokens": 131200,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 5150,
+          "reasoning_output_tokens": 1043,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 169456,
+          "effective_total_tokens": 169456,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        },
+        "rubric": {
+          "passed": 8,
+          "total": 8,
+          "average_score": 100.0,
+          "strict": {
+            "runs": 1,
+            "incomplete": 0,
+            "vacuous": 0,
+            "counts": {
+              "pass": 8,
+              "fail": 0,
+              "not_proven": 0,
+              "not_applicable": 0,
+              "ungraded": 0,
+              "total": 8
+            }
+          }
+        },
+        "rubric_tokens": 134409,
+        "rubric_duration_seconds": 47.288,
+        "rubric_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 132312,
+          "cached_input_tokens": 84352,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 2097,
+          "reasoning_output_tokens": 185,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 134409,
+          "effective_total_tokens": 134409,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        }
+      },
+      "with_baseline": null,
+      "mode": "with_skill",
+      "result_paths": {
+        "eval": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022047473459Z/results/dashboards/checkout-sync/qual-dashboard-publish/eval.json",
+        "with_skill": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022047473459Z/results/dashboards/checkout-sync/qual-dashboard-publish/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022047473459Z/results/dashboards/checkout-sync/qual-dashboard-publish/with_baseline.json"
       }
     }
   ],
   "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "b18a32e0b7fbe24c1f44ada0142861c75c067f79a8fa75e427bb493d3d066049",
+    "digest": "f92cc803893e31eaa539671bdbd4ddab8c415cbd18adadab6d323ab73da3b63a",
     "eval_kinds": [
       "rubric"
     ],
     "evaluator_semantics_version": 1,
     "files": {
-      "evals/codex-evals.toml": "d89dac81794f47361a312db0b9e303f37a0e5ff60a075e2924ff3c9589ee472b",
-      "evals/dashboards/checkout-sync/dashboards.tf.seed": "ef9102bb785db77f42c07b2a35c5a8c9ed3889c2049dfc4454c6ca86b78ffe65",
-      "evals/dashboards/checkout-sync/eval/qual/dashboard-publish.json": "328b6449e7e3176d736e249dbee8741cd73496e4b4fac72e9883830b33d4e4d4",
+      "evals/codex-evals.publisher-options.toml": "f8aa53817eaa10a331647912f68a6624a76217331e8ba0ba6f05ea0413e068a7",
+      "evals/dashboards/checkout-sync/dashboards.tf.seed": "39384723b31e2bc12e554948f7056995efe045d72fe0442dbbad527636343f74",
+      "evals/dashboards/checkout-sync/eval/inputs/chart-option-snapshot.json": "856dfeda6aee1d9fcaf262cfd25954ba8670303159073dea211dc5093b0167e4",
+      "evals/dashboards/checkout-sync/eval/qual/chart-option-matching.json": "5e31fa689acef3329431fffa1d0ea1f8bdced9edcea84e909cc4bed05355b86f",
       "evals/dashboards/checkout-sync/terraform.tfvars.seed": "5afe53a980059da0ff4fa95aa41cbe1f5a1f5460b1ab944ce7397e278f3d7c84",
       "evals/dashboards/checkout-sync/variables.tf.seed": "82a3d17935619c370bdee88d08de50f2b8203c8c7fb5a8a150397b8b76122e6f",
-      "skills/references/consumers.json": "ffb910be59c07a0a555b7e0cbedea36c183298e686b404bd3c28fafa9ec46f71",
+      "skills/references/consumers.json": "746930c890adbf3f684b9d2b7578b7ce9a1a47e27ab5e530f11394b659e95536",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
+      "skills/references/languages/go.md": "7fac420d0d7e18eb6628a10b9afa6e2a6fe094239632c944fc3d164fe42da2e7",
+      "skills/references/languages/java.md": "049e85a471b83d6c99cbc396b59da2595a4469db08a8bed6ad7e4b0ce14dd2b2",
+      "skills/references/languages/node.md": "f7318394261420384421f2207fd77accf0545efae0f908880a479840a9f3af80",
+      "skills/references/languages/python.md": "f2bfbaa2d4f6ba269bc3f98dc74a32f9808aabde876bbd09777bd52539a1ac69",
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/report-flow-contract.md": "d00ca857d4a875dcdb8a699cbf82eda612f42a4f88152ff7a83b4a74eb1b4d0f",
@@ -230,8 +369,9 @@
       "skills/references/tests/test_observe_report_flow.py": "a895ca4165a196ff8ab0ffb73a1c6dcf859d27cf59cd5f335ce4fe1c9ca7392e",
       "skills/references/tests/test_observe_report_html.py": "32183996d90eb073b9ece7bcd05613ea3552512af7f6f8acfc7171d45eaf2382",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "skills/splunk-dashboard-publish/SKILL.md": "f618ac239529a152b26a2f94714e1fb26fccf16664517712b044dad183fd6e1d",
-      "skills/splunk-dashboard-publish/references/dashboard-coverage-model.md": "8538452c7dfba51693c6a36befbe74a67b0e7f677db936496a850249e18442ce"
+      "skills/splunk-dashboard-publish/SKILL.md": "605105c495480bd01479d6cc46e2a94f3eff248950d7416eedbc2839a33d04f4",
+      "skills/splunk-dashboard-publish/references/dashboard-coverage-model.md": "38c6ab83245b54f1ff7752a0fc13aab87ac5e324c6842ee39d6f199996504bdc",
+      "evals/dashboards/checkout-sync/eval/qual/dashboard-publish.json": "8f4571d8336e784f5611c46868b883ed4b481467ad0a9cc10f3f436390bcdf36"
     },
     "skill_path": "skills/splunk-dashboard-publish",
     "shared_reference_consumers": [
@@ -242,6 +382,15 @@
     ],
     "selections": [
       {
+        "definition_path": "evals/dashboards/checkout-sync/eval/qual/chart-option-matching.json",
+        "fixture_dir": "evals/dashboards/checkout-sync",
+        "prompt_id": "classification-replay",
+        "eval_kind": "rubric",
+        "eval_inputs": [
+          "eval/inputs/chart-option-snapshot.json"
+        ]
+      },
+      {
         "definition_path": "evals/dashboards/checkout-sync/eval/qual/dashboard-publish.json",
         "fixture_dir": "evals/dashboards/checkout-sync",
         "prompt_id": "offline-plan",
@@ -249,6 +398,6 @@
         "eval_inputs": []
       }
     ],
-    "config_path": "evals/codex-evals.toml"
+    "config_path": "evals/codex-evals.publisher-options.toml"
   }
 }

@@ -1,0 +1,151 @@
+{
+  "notice": "Historical API-response replay for a classification exercise. It is not current live inventory and authorizes no request or mutation.",
+  "group": {
+    "id": "G-100",
+    "name": "Checkout Overview"
+  },
+  "dashboard": {
+    "id": "D-100",
+    "name": "Checkout RED",
+    "groupId": "G-100",
+    "charts": [
+      {
+        "chartId": "C-101",
+        "column": 0,
+        "row": 0,
+        "width": 4,
+        "height": 1
+      },
+      {
+        "chartId": "C-102",
+        "column": 4,
+        "row": 0,
+        "width": 4,
+        "height": 1
+      },
+      {
+        "chartId": "C-103",
+        "column": 8,
+        "row": 0,
+        "width": 4,
+        "height": 1
+      }
+    ]
+  },
+  "local_charts": [
+    {
+      "hcl_label": "latency",
+      "name": "Latency",
+      "hcl_resource_type": "signalfx_time_chart",
+      "program_text": "data('http.server.request.duration', filter=filter('service.name', 'checkout')).publish()",
+      "color_by": "Dimension",
+      "plot_type": "AreaChart",
+      "placement": {
+        "column": 0,
+        "row": 0,
+        "width": 4,
+        "height": 1
+      }
+    },
+    {
+      "hcl_label": "requests",
+      "name": "Requests",
+      "hcl_resource_type": "signalfx_single_value_chart",
+      "program_text": "data('http.server.requests', filter=filter('service.name', 'checkout')).publish()",
+      "color_by": "Scale",
+      "placement": {
+        "column": 4,
+        "row": 0,
+        "width": 4,
+        "height": 1
+      }
+    },
+    {
+      "hcl_label": "queue",
+      "name": "Queue depth",
+      "hcl_resource_type": "signalfx_list_chart",
+      "program_text": "data('queue.depth', filter=filter('service.name', 'checkout')).publish()",
+      "color_by": "Dimension",
+      "placement": {
+        "column": 8,
+        "row": 0,
+        "width": 4,
+        "height": 1
+      }
+    },
+    {
+      "hcl_label": "errors",
+      "name": "Errors",
+      "hcl_resource_type": "signalfx_time_chart",
+      "program_text": "data('checkout.errors', filter=filter('service.name', 'checkout')).publish()",
+      "color_by": "Metric",
+      "plot_type": "AreaChart",
+      "placement": {
+        "column": 0,
+        "row": 1,
+        "width": 6,
+        "height": 1
+      }
+    },
+    {
+      "hcl_label": "throughput",
+      "name": "Throughput",
+      "hcl_resource_type": "signalfx_single_value_chart",
+      "program_text": "data('checkout.throughput', filter=filter('service.name', 'checkout')).publish()",
+      "color_by": "Dimension",
+      "placement": {
+        "column": 6,
+        "row": 1,
+        "width": 6,
+        "height": 1
+      }
+    }
+  ],
+  "chart_responses": {
+    "C-101": {
+      "name": "Latency",
+      "programText": "data('http.server.request.duration', filter=filter('service.name', 'checkout')).publish()",
+      "options": {
+        "type": "TimeSeriesChart",
+        "colorBy": "Dimension",
+        "defaultPlotType": "LineChart"
+      }
+    },
+    "C-102": {
+      "name": "Requests",
+      "programText": "data('http.server.requests', filter=filter('service.name', 'checkout')).publish()",
+      "options": {
+        "type": "SingleValue",
+        "colorBy": "Scale"
+      }
+    },
+    "C-103": {
+      "name": "Queue depth",
+      "programText": "data('queue.depth', filter=filter('service.name', 'checkout')).publish()",
+      "options": {
+        "type": "List"
+      }
+    },
+    "C-201": {
+      "name": "Errors",
+      "programText": "data('checkout.errors', filter=filter('service.name', 'checkout')).publish()",
+      "options": {
+        "type": "TimeSeriesChart",
+        "colorBy": "Dimension",
+        "defaultPlotType": "AreaChart"
+      }
+    },
+    "C-202": {
+      "name": "Throughput",
+      "programText": "data('checkout.throughput', filter=filter('service.name', 'checkout')).publish()",
+      "options": {
+        "type": "SingleValue",
+        "colorBy": "Dimension"
+      }
+    }
+  },
+  "saved_orphans": [
+    "C-201",
+    "C-202"
+  ]
+}

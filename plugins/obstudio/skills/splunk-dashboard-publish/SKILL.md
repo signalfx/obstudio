@@ -78,9 +78,11 @@ Outcome is `deleted` or `reused`). These are charts
 that were successfully POSTed in a previous run but whose dashboard POST/PUT
 failed, leaving them unreferenced. Before classifying any panel as GAP and
 creating a new chart, check whether a matching orphan ID exists (match by
-`name`, `programText` fingerprint, or metric+filter+type). If a match is found,
-reuse the orphan chart ID instead of creating a duplicate, then clear it from
-the orphan list. Never delete a remaining unmatched orphan on your own: list
+`name` plus normalized `programText`, or metric+filter+type, AND the same
+normalized visualization options in either case). A missing or different required
+option makes that orphan nonmatching; it cannot turn an absent dashboard panel
+from GAP into UNCERTAIN. Reuse an exact match instead of creating a duplicate;
+clear its orphan entry only after successful dashboard attachment. Never delete a remaining unmatched orphan on your own: list
 each one in the Step 5 confirmation diff under "Orphan charts to delete" and
 call `DELETE /v2/chart/{id}` only for the orphans the user confirmed there.
 Orphans the user declines, or does not answer for, are kept and stay in the
@@ -94,7 +96,7 @@ Parse each block in `dashboards.tf`:
 2. **`signalfx_dashboard`** — `name`, `dashboard_group` reference, and each
    `chart { chart_id; column; row; width; height }` block (grid placement).
 3. **`signalfx_*_chart`** — for each chart resource: HCL label, `name`,
-   `program_text`, and the chart type (from the resource type —
+   `program_text`, optional `plot_type` and `color_by`, and the chart type (from the resource type —
    `signalfx_time_chart` → `time_series`, `signalfx_single_value_chart` →
    `single_value`, etc.; see `../splunk-dashboard/references/dashboard-templates.md`
    for the full mapping).
@@ -107,6 +109,11 @@ reject the create with **HTTP 400**. HCL field names are snake_case
 (`program_text`, `chart_id`, `dashboard_group`); the REST API uses camelCase
 (`programText`, `chartId`, `groupId`) — normalize when building bodies.
 
+Resolve visualization attributes from the same Terraform inputs before comparison
+or body construction. Preserve explicit values; use provider defaults only when
+an attribute is absent. Represent absent `plot_type`/`color_by` as `None` in the
+example below. Stop on unresolved or unsupported values/combinations.
+
 Fail fast if the file is not parseable and tell the user.
 
 ### Step 3 -- Fetch Live Dashboards, Groups, and Charts
@@ -116,8 +123,9 @@ Using the skip-on-500 paginated GET loop from `../references/splunk-api.md`:
 - `GET /v2/dashboardgroup` — live groups (`id`, `name`).
 - `GET /v2/dashboard` — live dashboards (`id`, `name`, `groupId`, `charts[]`,
   each `{ chartId, column, row, width, height }`).
-- `GET /v2/chart/{id}` — fetch a referenced chart's `programText` and type only
-  when needed to compare a candidate-matched dashboard's panels.
+- `GET /v2/chart/{id}` — fetch a candidate chart's `programText` and `options`,
+  including `type`, `colorBy`, and applicable `defaultPlotType`, when needed for
+  dashboard comparison or saved-orphan reuse.
 
 If the org has zero dashboards, every local dashboard is a GAP — proceed with an
 empty live list.
@@ -136,7 +144,9 @@ rationale" below):
   exists but its panel set / metrics differ.
 - **Chart / panel** — within a matched dashboard, each local chart is
   COVERED / GAP / UNCERTAIN against the live `charts[]` by `{ metric, filters,
-  chartType }` (the live chart's `programText` fetched per Step 3). This is what
+  chartType, normalized visualization options }` (the live chart fields fetched
+  per Step 3). Compare all fields on one candidate; missing/different required
+  options are UNCERTAIN, never a GAP. This is what
   lets sync add a missing panel to an otherwise-covered dashboard rather than
   mislabeling the whole dashboard.
 
@@ -221,27 +231,40 @@ detector publish — a dashboard cannot be created before the charts it referenc
 2. **Create each GAP chart first.** For each GAP panel,
    `POST /v2/chart` with:
    ```python
-   # Convert the Terraform/preview resource type to the REST API type name FIRST.
-   # The local spec stores snake_case names from the HCL resource type; the REST
-   # API requires PascalCase. Map before building options:
-   CHART_TYPE_MAP = {
-       "time_series":   "TimeSeriesChart",
-       "single_value":  "SingleValue",
-       "list":          "List",
-       "heatmap":       "Heatmap",
-       "text":          "Text",
-       "table":         "TableChart",
-       "event":         "EventFeed",
-   }
-   rest_type = CHART_TYPE_MAP.get(chart_type, chart_type)  # fall back to raw if unknown
+   def chart_options(chart_type, *, plot_type=None, color_by=None):
+       aliases = {
+           "time": "TimeSeriesChart", "time_series": "TimeSeriesChart",
+           "single_value": "SingleValue", "list": "List", "heatmap": "Heatmap",
+           "text": "Text", "table": "TableChart", "event": "EventFeed",
+           "event_feed": "EventFeed",
+       }
+       local_type = chart_type.removeprefix("signalfx_").removesuffix("_chart")
+       rest_type = aliases.get(local_type, chart_type)
+       if rest_type not in aliases.values():
+           raise ValueError("unsupported chart type")
+       color_defaults = {
+           "TimeSeriesChart": "Dimension", "SingleValue": "Metric", "List": "Dimension",
+       }
+       if color_by is not None:
+           if rest_type not in color_defaults or color_by not in {"Dimension", "Metric", "Scale"}:
+               raise ValueError("unsupported color_by")
+       else:
+           color_by = color_defaults.get(rest_type)
+       if rest_type == "TimeSeriesChart":
+           plot_type = "LineChart" if plot_type is None else plot_type
+           if plot_type not in {"LineChart", "AreaChart", "ColumnChart", "Histogram"}:
+               raise ValueError("unsupported plot_type")
+       elif plot_type is not None:
+           raise ValueError("plot_type is unsupported for this chart type")
+       options = {"type": rest_type}
+       if color_by is not None:
+           options["colorBy"] = color_by
+       if plot_type is not None:
+           options["defaultPlotType"] = plot_type
+       return options
 
-   # options body is TYPE-DEPENDENT — see constraints below
-   if rest_type == "TimeSeriesChart":
-       options = {"type": "TimeSeriesChart", "defaultPlotType": "LineChart", "colorBy": "Dimension"}
-   else:
-       # SingleValue, List, Heatmap, Text, TableChart: do NOT include defaultPlotType
-       options = {"type": rest_type, "colorBy": "Dimension"}
-
+   # Use this same normalization for comparison, orphan reuse, and planned/live bodies.
+   options = chart_options(chart_type, plot_type=plot_type, color_by=color_by)
    body = {
        "name": chart_name,
        "programText": program_text,   # NORMALIZED per terraform-normalization.md
@@ -304,8 +327,8 @@ sequentially so progress is visible and failures are attributable.
 
 **Orphan-chart recovery:** if the dashboard POST fails after charts were created,
 the charts already exist but reference nothing. Record their ids in the ledger so
-a re-run can either reuse them (match by metric+filter+type) or, with the
-user's confirmation, delete them. Orphans created in this run were not in the
+a re-run can reuse them only after the Step 1 identity/options comparison, or
+delete them with the user's confirmation. Orphans created in this run were not in the
 Step 5 diff, so do not delete them now: show them to the user, ask which to
 delete (all / list of chart IDs / none, default none), and call
 `DELETE /v2/chart/{id}` only for the IDs the user names. Anything not
@@ -390,7 +413,7 @@ dashboard") is not acceptable.
 
 - **COVERED** → name the live object + the exact match basis, e.g.
   `matched live dashboard "Checkout RED" (D-123): name match + 4/4 panel metrics present`
-  or `chart COVERED: metric http.server.request.duration + filter service.name=checkout + type time_series all matched live chart C-456`.
+  or `chart COVERED: metric http.server.request.duration + filter service.name=checkout + type time_series + options colorBy=Dimension, defaultPlotType=LineChart all matched live chart C-456`.
 - **GAP** → state what was searched and found absent, e.g.
   `no live dashboard named "Checkout RED" in group "checkout"; will create` or
   `panel GAP: no live chart with metric=... + filter=... found in dashboard D-123`.

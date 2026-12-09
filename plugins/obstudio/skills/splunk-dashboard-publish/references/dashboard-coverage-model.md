@@ -12,7 +12,9 @@ verdict and its own concrete reason.
 Matching dashboards by name alone is unreliable (the live search returns many
 org-wide results; names vary across teams). Match on **structural identity**: the
 group name, the dashboard name + its panel-metric set, and per-chart
-`{ metric, filters, chartType }` read from the live `programText`/`charts[]`.
+`{ metric, filters, chartType, normalized options }`. Read metric/filter from
+`programText`, type and visualization options from chart `options`, and placement
+from the dashboard’s `charts[]`.
 
 ## Level 1 — Dashboard group
 
@@ -54,7 +56,7 @@ A local `signalfx_dashboard` is:
 ## Level 3 — Chart / panel
 
 Within a matched (COVERED) dashboard, each local chart is classified against the
-live dashboard's `charts[]` (fetch each live chart's `programText` and type via
+live dashboard's `charts[]` (fetch each live chart's `programText` and `options` via
 `GET /v2/chart/{id}`):
 
 A local chart is **COVERED** only when ALL hold for a single live chart:
@@ -68,17 +70,21 @@ A local chart is **COVERED** only when ALL hold for a single live chart:
    both dimension keys are equivalent.
 3. **Same chart type** — the local chart type (`time_series`, `single_value`,
    etc.) matches the live chart's `options.type`.
+4. **Same normalized visualization options** — `color_by` and applicable
+   `plot_type` must match `options.colorBy` and `options.defaultPlotType`. Use the
+   type-specific defaults in the skill only for absent local attributes. Missing
+   required live options remain UNCERTAIN; do not invent them from local defaults.
 
 Reason (COVERED):
-`chart COVERED: metric http.server.request.duration + filter service.name=<svc> + type time_series all matched live chart C-456`.
+`chart COVERED: metric http.server.request.duration + filter service.name=<svc> + type time_series + options colorBy=Dimension, defaultPlotType=LineChart all matched live chart C-456`.
 
-A local chart is **GAP** when no live chart in the matched dashboard satisfies all
-three. Reason:
+A local chart is **GAP** when no metric candidate exists in the matched
+dashboard. A partial match stays UNCERTAIN, never a GAP. Reason:
 `panel GAP: no live chart with metric=<m> + filter service.name=<svc> + type <t> in dashboard D-123; will create and add`.
 
 A local chart is **UNCERTAIN** when the metric matches a live chart but the
 service filter is absent / uses a different dimension key / is a wildcard, or the
-chart type differs, or the local `${var.*}` could not be resolved. Reason names
+chart type or required normalized options differ or are missing, or the local `${var.*}` could not be resolved. Reason names
 the specific divergence, e.g.
 `chart UNCERTAIN: metric matches live chart C-456 but its programText has no service.name/sf_service filter — cannot confirm scope`.
 
@@ -95,10 +101,10 @@ Local: dashboard "Checkout RED" in group "Checkout Overview" with charts
 
 Live: group "Checkout Overview" (G-1) exists; dashboard "Checkout RED" (D-2)
 exists in it with two charts whose `programText` reference the same two metrics +
-`filter('service.name','checkout')` and matching types.
+`filter('service.name','checkout')` and matching types/options.
 
 → group COVERED (name match), dashboard COVERED (name + 2/2 metrics), each chart
-COVERED (metric + filter + type). Nothing created.
+COVERED (metric + filter + type + normalized options). Nothing created.
 
 ### Example 2 — dashboard COVERED, one chart GAP
 
