@@ -3,7 +3,7 @@
   "schema_version": 1,
   "producer": {
     "source": "skills/references/scripts/observe_report.py",
-    "source_sha256": "sha256:1fae7b5e3cc6c1b643cf93369a88a5a2a47f64ebe55e419c4c59bde403aec5c6",
+    "source_sha256": "sha256:1c6457ad3c1fab00e6a8fb40c75025b07162dbee0f5f17647c615bf8feebde62",
     "generator_sha256": "427f6c9ca92efb17555ef16595bca62f7b9a8548def8d443f0d6943341b53432",
     "functions_executed": [
       "normalize_audit_report",
