@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261209T190809304556Z",
+    "run_id": "20261209T191308636475Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -1139,7 +1139,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "410824107f99ea430db6dec080e91c7560407e31fe51dfe30818846d6b7e7668",
+    "digest": "de931d9faf79cd2d34bf8dde8a44a6bf7c7e394f4888264fcfa63013a095d4b7",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1825,7 +1825,7 @@
       "evals/java/springboot-basic/README.md": "c6cda9ac126f2a46cb0533288136832535e7ce0694425d79d09cc4658074c183",
       "evals/java/springboot-basic/eval/inputs/async-entry-context.json": "67270abca4a3a59d3ead79c5f5968cb56d94877feea80ddb3c8a6326a6ee0a4c",
       "evals/java/springboot-basic/eval/qual/async-entry-context.json": "54faa8ebf26e90ab10d4c3738a6f7e16be6f31fc003794cc038af647b77d7489",
-      "evals/java/springboot-basic/pom.xml": "0ae7ad95e63cb57d3ec8fb7f51b7ef2e9a5817c70034af8e82a105816114e351",
+      "evals/java/springboot-basic/pom.xml": "20d25f1f2db22cd3277e20a415730f5293d4eb167919efd1b822387755249c00",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/Task.java": "97437951adcb1592b1f4e48af10f799501858ed40949575f8278d9a644f80cfc",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/TaskController.java": "ccace7793ab0b02f7b20d3ae8c0698451f45734ad6a25f5147c9f0fff71fdbfa",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/TasksApplication.java": "0db42555e6ac0ec5d3c352d526ed0b5bdbb5cf6a0087ed2fe68b4ec62b0bab0b",
