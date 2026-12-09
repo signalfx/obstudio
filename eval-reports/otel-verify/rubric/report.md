@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-verify |
-| Run ID | 20261207T193038580889Z |
+| Run ID | 20261209T185221884328Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-verify-written-review | go/chi-basic | 1 | 100% (4/4), avg score 100 | 1.4M | 4.1m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-verify-written-review | go/chi-basic | 1 | 100% (4/4), avg score 100 | 940.3K | 4.6m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-verify-written-review | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1406670 | 1324160 | 0 | 9610 | 1905 | unknown | 1416280 |
+| with_skill | go/chi-basic/qual/otel-verify-written-review | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 931154 | 867328 | 0 | 9147 | 2583 | unknown | 940301 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-verify-written-review | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 240169 | 188416 | 0 | 2641 | 473 | unknown | 242810 |
+| with_skill | go/chi-basic/qual/otel-verify-written-review | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 338892 | 279936 | 0 | 2975 | 345 | unknown | 341867 |
 
 ## Rubric Failures
 

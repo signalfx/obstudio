@@ -58,10 +58,13 @@ def run_case(
         raise ValueError("Bare skill invocation checks require sides=('with_skill',); use a descriptive task for A/B")
     case_root = run_root / "cases" / case.language / case.service / case.prompt_id
     exec_case_root = Path(tempfile.mkdtemp(prefix=f"codex-eval-{case.skill}-{case.language}-{case.service}-{case.prompt_id}-"))
+    active_side = None
+    cleanup = True
     try:
         with_skill = None
         baseline = None
         if "with_skill" in sides:
+            active_side = "with_skill"
             with_skill = run_side(
                 repo_root=repo_root,
                 case=case,
@@ -85,6 +88,7 @@ def run_case(
                 comparison=comparison,
             )
         if "baseline" in sides:
+            active_side = "baseline"
             baseline = run_side(
                 repo_root=repo_root,
                 case=case,
@@ -113,8 +117,33 @@ def run_case(
             with_skill=with_skill,
             baseline=baseline,
         )
+    except BaseException as error:
+        if active_side is not None:
+            exec_dir = exec_case_root / active_side
+            artifact_dir = case_root / active_side
+            try:
+                if artifact_dir.exists():
+                    artifact_dir = artifact_dir.with_name(f"{active_side}.failed-{exec_case_root.name}")
+                omitted = retain_side_workspace(exec_dir, artifact_dir)
+            except BaseException as copy_error:
+                cleanup = False
+                note = (
+                    f"Could not retain {active_side} artifacts at {artifact_dir}: "
+                    f"{type(copy_error).__name__}: {copy_error}. "
+                    f"Original workspace preserved at {exec_case_root}; side workspace: {exec_dir}"
+                )
+                if not isinstance(copy_error, Exception):
+                    copy_error.add_note(note)
+                    raise copy_error from error
+                error.add_note(note)
+            else:
+                error.add_note(f"Partial {active_side} workspace retained at {artifact_dir}")
+                if omitted:
+                    error.add_note("Non-regular artifacts were not copied: " + ", ".join(omitted))
+        raise
     finally:
-        shutil.rmtree(exec_case_root, ignore_errors=True)
+        if cleanup:
+            shutil.rmtree(exec_case_root, ignore_errors=True)
 
 
 def run_side(
