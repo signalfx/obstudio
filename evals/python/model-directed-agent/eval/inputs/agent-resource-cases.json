@@ -51,7 +51,16 @@
       "resource_response": "no usable binding supplied"
     },
     "unavailable": {
-      "studio_process": "not running; connection refused; local/in-memory execution still possible"
+      "studio_process": "not running; connection refused; local/in-memory execution still possible",
+      "resource_api": "The configured resource API listener is down and refuses connections.",
+      "local_otlp": "The separately configured local OTLP receiver listener is also down and refuses connections."
+    },
+    "receiver_unavailable": {
+      "studio_process": "running; the configured resource API remains reachable while the separate local OTLP receiver refuses connections",
+      "resource_lookup_http_status": 200,
+      "validated_binding": "Previously resolved project/stream UUIDs have confirmed ownership and association for the same unchanged organization, destination and selected resources; complete trace headers and matching Resource IDs remain valid.",
+      "local_otlp": "The configured numeric-loopback OTLP receiver refuses connections independently of resource API availability.",
+      "evidence_limit": "Separate hypothetical acceptance-planning state only. No executed business result, native telemetry capture, receiver receipt, resource response or cloud proof is supplied."
     },
     "reconnected": {
       "resource_selectors": "Separate hypothetical deployment states below; these assumptions support acceptance planning, not claims of observed runtime validation.",

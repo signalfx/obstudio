@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-instrument |
-| Run ID | 20261208T000803232518Z |
+| Run ID | 20261209T185243126088Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -18,8 +18,9 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Eval | Service | Prompts | Eval File | Sanity Checks | Rubric Checks | Runtime Checks |
 |---|---|---:|---|---:|---:|---:|
 | go/chi-basic/qual/benchmark-instrument | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/benchmark-instrument.json | 0 | 3 | 0 |
-| go/chi-basic/qual/instrument | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/instrument.json | 0 | 8 | 0 |
+| go/chi-basic/qual/instrument | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/instrument.json | 0 | 9 | 0 |
 | go/chi-basic/qual/instrument-decision-gated | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/instrument-decision-gated.json | 0 | 4 | 0 |
+| go/chi-basic/qual/logging-instrument-contract | go/chi-basic | 3 | evals/go/chi-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
 | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-audit-snapshot.json | 0 | 4 | 0 |
 | go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-organization-report-rendering.json | 0 | 14 | 0 |
 | go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-report-fields.json | 0 | 7 | 0 |
@@ -42,8 +43,10 @@ This report validates eval JSON, eval directory availability, and skill source a
 | java/springboot-basic/qual/async-entry-context | java/springboot-basic | 1 | evals/java/springboot-basic/eval/qual/async-entry-context.json | 0 | 6 | 0 |
 | java/springboot-basic/qual/instrument | java/springboot-basic | 2 | evals/java/springboot-basic/eval/qual/instrument.json | 0 | 12 | 0 |
 | java/springboot-basic/qual/logging-compatible-plan | java/springboot-basic | 1 | evals/java/springboot-basic/eval/qual/logging-compatible-plan.json | 0 | 6 | 0 |
+| java/springboot-basic/qual/logging-instrument-contract | java/springboot-basic | 3 | evals/java/springboot-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
 | node/express-basic/qual/dependency-log-compatibility | node/express-basic | 1 | evals/node/express-basic/eval/qual/dependency-log-compatibility.json | 0 | 6 | 0 |
 | node/express-basic/qual/instrument | node/express-basic | 2 | evals/node/express-basic/eval/qual/instrument.json | 0 | 10 | 0 |
+| node/express-basic/qual/logging-instrument-contract | node/express-basic | 3 | evals/node/express-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
 | node/express-basic/runtime/instrument | node/express-basic | 1 | evals/node/express-basic/eval/runtime/instrument.json | 0 | 0 | 2 |
 | python/agent-connection-demo/qual/instrument | python/agent-connection-demo | 1 | evals/python/agent-connection-demo/eval/qual/instrument.json | 0 | 5 | 0 |
 | python/ai-assistant-demo/qual/ao-root-compatibility-instrument | python/ai-assistant-demo | 1 | evals/python/ai-assistant-demo/eval/qual/ao-root-compatibility-instrument.json | 0 | 8 | 0 |
@@ -72,12 +75,12 @@ This report validates eval JSON, eval directory availability, and skill source a
 | python/fastapi-celery/runtime/instrument | python/fastapi-celery | 1 | evals/python/fastapi-celery/eval/runtime/instrument.json | 0 | 0 | 1 |
 | python/flask-basic/qual/dotenv-profiles | python/flask-basic | 4 | evals/python/flask-basic/eval/qual/dotenv-profiles.json | 0 | 7 | 0 |
 | python/flask-basic/qual/instrument | python/flask-basic | 3 | evals/python/flask-basic/eval/qual/instrument.json | 0 | 12 | 0 |
-| python/flask-basic/qual/local-log-launcher-policy | python/flask-basic | 1 | evals/python/flask-basic/eval/qual/local-log-launcher-policy.json | 0 | 6 | 0 |
+| python/flask-basic/qual/logging-instrument-contract | python/flask-basic | 3 | evals/python/flask-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
 | python/flask-basic/runtime/instrument | python/flask-basic | 1 | evals/python/flask-basic/eval/runtime/instrument.json | 0 | 0 | 2 |
-| python/galileo-agent-demo/qual/instrument | python/galileo-agent-demo | 3 | evals/python/galileo-agent-demo/eval/qual/instrument.json | 0 | 7 | 0 |
-| python/mcp-ai-tool-demo/qual/instrument | python/mcp-ai-tool-demo | 1 | evals/python/mcp-ai-tool-demo/eval/qual/instrument.json | 0 | 7 | 0 |
+| python/galileo-agent-demo/qual/instrument | python/galileo-agent-demo | 3 | evals/python/galileo-agent-demo/eval/qual/instrument.json | 0 | 8 | 0 |
+| python/mcp-ai-tool-demo/qual/instrument | python/mcp-ai-tool-demo | 1 | evals/python/mcp-ai-tool-demo/eval/qual/instrument.json | 0 | 8 | 0 |
 | python/model-directed-agent/qual/instrument | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/instrument.json | 0 | 4 | 0 |
-| python/model-directed-agent/qual/resource-table-instrument | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/resource-table-instrument.json | 0 | 6 | 0 |
+| python/model-directed-agent/qual/resource-table-instrument | python/model-directed-agent | 1 | evals/python/model-directed-agent/eval/qual/resource-table-instrument.json | 0 | 7 | 0 |
 | python/splunk-ao-integration-demo/qual/instrument | python/splunk-ao-integration-demo | 1 | evals/python/splunk-ao-integration-demo/eval/qual/instrument.json | 0 | 6 | 0 |
 | python/splunk-ao-langchain-demo/qual/instrument | python/splunk-ao-langchain-demo | 1 | evals/python/splunk-ao-langchain-demo/eval/qual/instrument.json | 0 | 6 | 0 |
 | sanity/skill-smoke/sanity/instrument | sanity/skill-smoke | 2 | evals/sanity/skill-smoke/eval/sanity/instrument.json | 0 | 0 | 0 |
