@@ -1353,6 +1353,9 @@ def kind_report_metadata(skill: str, run_root: Path, kind: str, metadata_sources
     }
     if any(meta.get("mode") == "ab" for meta in metadata_sources):
         metadata["comparison_prompt"] = "shared_task"
+    execution_notes = sorted({_execution_note(meta) for meta in metadata_sources} - {""})
+    if execution_notes:
+        metadata["execution_note"] = " ".join(execution_notes)
     return metadata
 
 
@@ -2152,7 +2155,16 @@ def render_environment_table(metadata: dict[str, Any], mode_label: str) -> list[
         if key == "comparison_prompt" and value == "shared_task":
             value = "Identical task text on both sides"
         lines.append(f"| {label} | {markdown_cell(value)} |")
+    if note := _execution_note(metadata):
+        lines.extend(["", f"Execution note: {' '.join(note.split())}"])
     return lines
+
+
+def _execution_note(metadata: dict[str, Any]) -> str:
+    value = metadata.get("execution_note", "")
+    if not isinstance(value, str):
+        raise ValueError("execution_note metadata must be a string")
+    return value.strip()
 
 
 def metadata_has_eval_kind(metadata: dict[str, Any], expected: str) -> bool:

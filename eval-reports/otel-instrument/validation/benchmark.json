@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261208T044303514273Z",
+    "run_id": "20261208T055152840776Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -915,7 +915,7 @@
       "eval_dir": "evals/python/galileo-agent-demo",
       "skill_path": "skills/otel-instrument",
       "sanity_check_count": 0,
-      "rubric_check_count": 7,
+      "rubric_check_count": 8,
       "runtime_check_count": 0
     },
     {
@@ -931,7 +931,7 @@
       "eval_dir": "evals/python/mcp-ai-tool-demo",
       "skill_path": "skills/otel-instrument",
       "sanity_check_count": 0,
-      "rubric_check_count": 7,
+      "rubric_check_count": 8,
       "runtime_check_count": 0
     },
     {
@@ -963,7 +963,7 @@
       "eval_dir": "evals/python/model-directed-agent",
       "skill_path": "skills/otel-instrument",
       "sanity_check_count": 0,
-      "rubric_check_count": 6,
+      "rubric_check_count": 7,
       "runtime_check_count": 0
     },
     {
@@ -1021,12 +1021,12 @@
     "case_count": 94,
     "prompt_count": 94,
     "sanity_check_count": 0,
-    "rubric_check_count": 1258,
+    "rubric_check_count": 1263,
     "runtime_check_count": 9
   },
   "source": {
     "digest_version": 4,
-    "digest": "0299df0f877e22fe4bd844ea60f588280b58ffc76bf2ce40cef02604e0fa7154",
+    "digest": "8d15b1f7821e6c573e2fb91f3530690379377007d020617020196c8d239ef254",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1048,7 +1048,7 @@
       "skills/otel-instrument/references/languages/java.md": "a39c0611a0902e87e1bd435b3ad4240159661d0595b3cc3207c85817dbf5e82a",
       "skills/otel-instrument/references/languages/node.md": "8954c2567121b684ad61d57aa9e5687f2af4c88e0553e038fcfb264c41e09523",
       "skills/otel-instrument/references/languages/python.md": "a2cf913e0830cd907a2a23ad5d49828f853acd77f19360ff762351ef709ea7af",
-      "skills/otel-instrument/references/project-runtime-validation.md": "cdbac8880d21bf8b47c7865c8ef21648e7701ca3c6dceb512d666281815ccc38",
+      "skills/otel-instrument/references/project-runtime-validation.md": "bcf98ed95894611d2c8bd338302194f8f53fedc47c054c33240fcfa54a5e8d73",
       "skills/otel-instrument/references/signal-mapping-guide.md": "83a5e52a01a1c5b98530a3f7b320b410d364e2799a400b25a155ee1db780efed",
       "skills/otel-instrument/scripts/observe_report.py": "687f9801e563eb4ad4410eafce10b8bba7191601d654c3c5cb3360baa3dd08af",
       "skills/otel-instrument/scripts/resolve_ao_resources.py": "f89793e32d84071b0e986ac5e98eace4c7385c0eb00b89b088e49e107568b6f7",
@@ -1073,7 +1073,7 @@
       "skills/references/scripts/observe_report_core.py": "f4eccaeebf606a76bb07365bd6dec8d9e976cdc13846c73c04931e5039e4926e",
       "skills/references/scripts/observe_report_html.py": "062ebadd185bc2bbb536f4ceb2d90e929e733c658e9f5c15cad0574c0ef56ce7",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
-      "skills/references/splunk-agent-observability.md": "819faa9e9f27d2b1b41c13980809801fa242c9b6309eb4eae854688a538f4bf4",
+      "skills/references/splunk-agent-observability.md": "8f944de6e415b9ebaa01941cccb7af328caf3e19a2d1d33d2a58f4455ee1df0e",
       "skills/references/splunk-api.md": "9e1c638466c7b7ec168f68c7700821a1311e89e0db15d87bf49322d95df010cb",
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
       "skills/references/tests/observe_report_fixtures.py": "8ccd71d395b44d0d64c77607c19ede63bb275b153dbab4766450b7be990ef493",
@@ -1095,8 +1095,8 @@
       "pytest-codex-evals/src/pytest_codex_evals/graders/sanity.py": "74ec2e78186a5fb08d98bb735ebde3cfc3ca30aa39465c667fc169643049edbf",
       "pytest-codex-evals/src/pytest_codex_evals/graders/shared.py": "fa91817558a25c685074daaeaff2ae52d9adbdeab787b151f4208c70179cd593",
       "pytest-codex-evals/src/pytest_codex_evals/plugin.py": "7a05446dc5d53e7478521dfcd051b5072b4ee0d1fcc1bf0d2e8cee0cf6ea15d7",
-      "pytest-codex-evals/src/pytest_codex_evals/report.py": "f71b84f85a1a6cdaa36c40ff2a2e7a9692a5bcb798e81402f6910e7c21059abd",
-      "pytest-codex-evals/src/pytest_codex_evals/runner.py": "ffae8be32c4141655646d277699896568c433633e096f1ea60d32470a08aa636",
+      "pytest-codex-evals/src/pytest_codex_evals/report.py": "200fcb6484466f7a7475636ef353b9abb78a0b149474d5e2d31f857979075197",
+      "pytest-codex-evals/src/pytest_codex_evals/runner.py": "f2e7cffed969394b4d92dde476e119ec44499011ca1ae9119b6c58cd03fdf273",
       "pytest-codex-evals/src/pytest_codex_evals/trace.py": "facfd05c543b902bdee997516fbb4f6eab7542e37b633638038afb80c80fb80b",
       "docs/examples.md": "894a8483b2099588d32bd389164df1d4aa528486b35205bd08120a122243e819",
       "evals/go/chi-basic/eval/runtime/App.Dockerfile": "a31ffaaedcf0ebdb3075b2ca807ebdd0030774fe36740f201bd11516447b7e47",
@@ -1610,7 +1610,7 @@
       "evals/python/checkout-red-demo/Makefile": "bcc602c9a686ee2eb91518ce64e2e73c4e2172f6384a7472406886e14c89da4d",
       "evals/python/checkout-red-demo/README.md": "c0c3ff5df10cfc74ce0df5a59c64d4bcb59f00b5d10f1c3f217a0c3f771aa48c",
       "evals/python/checkout-red-demo/app.py": "eeadd6651322a1c84ff6c4ed56a31dafdd26d24c23248e8853f24eab63c9073f",
-      "evals/python/checkout-red-demo/eval/qual/instrument.json": "30449f96f9258759909ac242d119ddfadb1107d303810adc626b99047b70cd1e",
+      "evals/python/checkout-red-demo/eval/qual/instrument.json": "939399f55ac0c4e5017b4b47b0cb6eddf1ff6a4209dd7412cf424fc17b9f753c",
       "evals/python/checkout-red-demo/load_demo.py": "38a4f7802c1ce90f4b12f05e81b3f8e77a07e49b8d11a6604b168c95b0ab201d",
       "evals/python/checkout-red-demo/pyproject.toml": "5a8fb56e5fdd467f32dbbe43a5ba4838fb5b5d25d446d68dfd2d8c69b3229802",
       "evals/python/existing-otel-agent-demo/Makefile": "a2beb661c8e836e44bb31e4c9430592848e522d2c48b2fa416a2363bcbea6a7a",
@@ -1665,7 +1665,7 @@
       "evals/python/galileo-agent-demo/agent.py": "4aaff22556af904048ceb3febb342184ea8c84ce6c88053f1352b93e7abf89ed",
       "evals/python/galileo-agent-demo/app.py": "fe53cb16cb6e4d48fcfc2e4ad312600e7d523de99f2a7eaee55fec5dd1108909",
       "evals/python/galileo-agent-demo/eval/inputs/otel-audit-integration-choice.json": "61017ffe8e2cb968c76ad2c0773abd5dfd71faa6757f70f25f77e76b5832f07a",
-      "evals/python/galileo-agent-demo/eval/qual/instrument.json": "f5af9e6a5643912d5bfa2f8bd2620cba164faabc4dc8d282c775ce1c9f775e58",
+      "evals/python/galileo-agent-demo/eval/qual/instrument.json": "3e94757231b6a80e3f3828908c5fbbb40d4ea2d4c337730a2a4c5b5a551afedf",
       "evals/python/galileo-agent-demo/galileo_compat.py": "a94d05b35aade11b9686881b92ce3a84de442882e7efcee39f3dffdb2da59879",
       "evals/python/galileo-agent-demo/pyproject.toml": "bfb227381b5219b92fc4238fdb4a47b0b781e4c2818628b6d977e408b9304901",
       "evals/python/galileo-agent-demo/tests/test_agent.py": "33d5fea1eebfbdc855fafd00e7a3600a06a1a90f1b97d1c8942e8e0460b4f124",
@@ -1675,8 +1675,8 @@
       "evals/python/mcp-ai-tool-demo/Makefile": "87d12c2866f8dbd360a98ed53448c98ee805fa7f55a7b61e03862734fa4f63a2",
       "evals/python/mcp-ai-tool-demo/README.md": "56f9c6b444d4fc18a62c0f8bed5dbcd21c81ac5753911d25a8d61cb2816b6d73",
       "evals/python/mcp-ai-tool-demo/app.py": "3e224b78e316ad5ee07fa06f2773be2a5299e1b3a8d8e12febd0b33ef17718c4",
-      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "40a3292d43d12c863957b4ef6082a0aa84899dabf230d9b37cef76a45c506387",
-      "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "42ce0882877ac80bfe70e8452e01c19561015a51e158db5116e5da6a85aba7b4",
+      "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json": "a9eefe5de9bb111cbf6691aaee03b1b801e663a75b402a14bd995fd9a0ae03fd",
+      "evals/python/mcp-ai-tool-demo/eval/qual/instrument.json": "655b362880f96d55a90d46bcf853e828c3c52cdcb5dc1a53ffa4dc171191fcfe",
       "evals/python/mcp-ai-tool-demo/load_demo.py": "5bec26d9d8fd272dbdd779ab2dfb7bbb7134648ee65960537516354fcb428660",
       "evals/python/mcp-ai-tool-demo/pyproject.toml": "d0aed70f07d1a77a413afe435daa70c5e403da903e07511ba23b0232fc0e4375",
       "evals/python/model-directed-agent/README.md": "4df0874e3a6d9596a7362376aa7d143ae4a8537ba5de86033a468702f1e87519",
@@ -1694,7 +1694,7 @@
       "evals/python/model-directed-agent/roles.py": "8d254346b01cbcf7bda6d38778732d44656ff585b5f0fbb56bdf3f65d818bbdc",
       "evals/python/model-directed-agent/templates/index.html": "499ff2bfcefb3e0263b6c2af41f7d81a1dc20c1417854350bcf44b9465e6ce81",
       "evals/python/model-directed-agent/eval/inputs/native-resource-audit.json": "e58e84afa04b239e89a95133561aac5e423351b8110d995462fd4b0861eb2b01",
-      "evals/python/model-directed-agent/eval/qual/resource-table-instrument.json": "9972d0ecc4e2e60dfd3057dd425e916f937dc47f5b0e4e868ae1e5f26c354963",
+      "evals/python/model-directed-agent/eval/qual/resource-table-instrument.json": "7715e1783352945ed00f3f96df3a49eb693cda55f8c289a324a3a06df7acc498",
       "evals/python/splunk-ao-integration-demo/decorator_app.py": "65cbdeb9ba515386d6f122ae085bd299f640952cf3e338c76bc285c8df01cd56",
       "evals/python/splunk-ao-integration-demo/eval/inputs/otel-audit.json": "e4e15fd563a1863f6cd134327d49c4dc82ed4fa7e6d4783f2d683aff23ebb3f0",
       "evals/python/splunk-ao-integration-demo/eval/qual/instrument.json": "3d42e072fc18c7210554c08e486249a67242ce7337074fdb7ed6cd178208b6f2",
@@ -2500,7 +2500,8 @@
         "prompt_id": "route-existing-otel",
         "eval_kind": "rubric",
         "eval_inputs": [
-          "eval/inputs/otel-audit-integration-choice.json"
+          "eval/inputs/otel-audit-integration-choice.json",
+          "eval/inputs/galileo-native-profile.env"
         ]
       },
       {

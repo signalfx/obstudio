@@ -596,6 +596,21 @@ def test_mcp_supplied_audit_keeps_tool_and_model_contracts_separately_selectable
         assert any(row["surface"] == finding["area"] for row in audit["genai_readiness"])
 
 
+def test_mcp_supplied_stream_outcome_has_a_span_owner() -> None:
+    audit = json.loads(_read(ROOT / "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json"))
+    finding = next(row for row in audit["findings"] if row["id"] == "OTEL-002")
+    signals = finding["expected_telemetry"]
+    duration = next(row for row in signals if row["name"] == "mcp.stream.duration")
+    outcomes = {
+        attribute for attribute in duration["attributes"]
+        if attribute.partition("=")[0].endswith(".outcome")
+    }
+    owners = [set(row["attributes"]) for row in signals if row["type"] == "span"]
+
+    assert outcomes
+    assert any(outcomes <= attributes for attributes in owners)
+
+
 @pytest.mark.parametrize(
     ("field", "citation"),
     [
