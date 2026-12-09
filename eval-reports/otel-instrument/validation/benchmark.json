@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261209T185223940248Z",
+    "run_id": "20261209T190809304551Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -1026,7 +1026,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "ff2f7a11e7d70b4099657b5230e1238618caa9574733eda62142fb76dfef9057",
+    "digest": "2bd08b9fe011690b535173ff6acebde26002d0c6a4f2610675b5d4191a5daddf",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1260,7 +1260,7 @@
       "observer/cmd/obstudio/env_file_test.go": "487df8b83f5605d1916c7706c5404626fc24679b75473905f88c22532c02dbed",
       "observer/cmd/obstudio/idle.go": "682f1af1aabe0804ea3e5515edc3da3ce6672dfca7b4fb5b45eabcfca877ebff",
       "observer/cmd/obstudio/idle_integration_test.go": "c9c7588ae413c0d887bbdec1248e9a797808434ed44bee700398c7afead24e6a",
-      "observer/cmd/obstudio/idle_test.go": "8955525c7dbeeb4dd950a8c8cc05e83f156bccc98b721dcdbd79bf5d5b2afe36",
+      "observer/cmd/obstudio/idle_test.go": "4f13c792853cc4d928804ca266cc123a449de3f23d6df186803c8e92c81d8d7b",
       "observer/cmd/obstudio/install.go": "e52bbc69bb9d96502ff99c6f0aa5fe587ce3347c8ed55bf9ca2f9cb02d9c7fd2",
       "observer/cmd/obstudio/install_test.go": "f413d3f1a8337c55c8f01cdc674335ca8a5bbaa2de4bf832d21b060a076108bc",
       "observer/cmd/obstudio/install_upgrade.go": "a915afdb57eaaac992ae37d4b07f73aa5fe5b0c5a188be8a7b09fd4f68172b01",

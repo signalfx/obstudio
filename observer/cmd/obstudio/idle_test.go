@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -207,28 +208,33 @@ func testIdleMiddlewareHoldsRequest(t *testing.T, path string) {
 }
 
 func TestWatchIdleRequestsOneStopWhenIdle(t *testing.T) {
-	tracker, clock := newTestTracker()
-	tick := make(chan time.Time)
-	stop := make(chan struct{}, 2)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		watchIdle(context.Background(), tracker, time.Hour, tick, stop)
-	}()
+	synctest.Test(t, func(t *testing.T) {
+		tracker, clock := newTestTracker()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		tick := make(chan time.Time)
+		stop := make(chan struct{}, 2)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			watchIdle(ctx, tracker, time.Hour, tick, stop)
+		}()
 
-	tick <- time.Time{} // not idle yet
-	select {
-	case <-stop:
-		t.Fatal("stop requested before the runtime was idle")
-	default:
-	}
+		tick <- time.Time{}
+		synctest.Wait() // Wait for the idle check before advancing the clock.
+		select {
+		case <-stop:
+			t.Fatal("stop requested before the runtime was idle")
+		default:
+		}
 
-	clock.Advance(time.Hour)
-	tick <- time.Time{}
-	<-done
-	if len(stop) != 1 {
-		t.Fatalf("want exactly one stop request, got %d", len(stop))
-	}
+		clock.Advance(time.Hour)
+		tick <- time.Time{}
+		<-done
+		if len(stop) != 1 {
+			t.Fatalf("want exactly one stop request, got %d", len(stop))
+		}
+	})
 }
 
 func TestWatchIdleStopsWhenContextEnds(t *testing.T) {
