@@ -11,7 +11,12 @@ guard in ``test_genai_skill_guidance.py``. That guard remains scoped to the GenA
 readiness reference + detector skills, where concrete names do not belong.
 """
 
+import ast
 import json
+import re
+import textwrap
+
+import pytest
 from pathlib import Path
 
 
@@ -718,3 +723,68 @@ def test_m2_put_dashboard_documented_for_chart_gap():
     assert "duplicate" in coverage_text.lower(), (
         "coverage model must warn that recreating the whole dashboard produces a duplicate"
     )
+
+
+
+def _publisher_python_example(skill: Path, marker: str) -> list[ast.stmt]:
+    blocks = re.findall(r"```python\n(.*?)```", _read(skill), re.DOTALL)
+    block = next(block for block in blocks if marker in block)
+    return ast.parse(textwrap.dedent(block)).body
+
+
+def test_publisher_chart_options_preserve_explicit_values_and_type_aliases():
+    nodes = _publisher_python_example(SPLUNK_DASHBOARD_PUBLISH, '"packageSpecifications"')
+    code = compile(ast.Module(body=nodes, type_ignores=[]), "chart-body", "exec")
+
+    def options(chart_type, *, plot_type=None, color_by=None):
+        namespace = {
+            "chart_type": chart_type, "plot_type": plot_type, "color_by": color_by,
+            "chart_name": "Latency", "program_text": "A = data('latency').publish()",
+        }
+        exec(code, namespace)
+        return namespace["body"]["options"]
+
+    for alias in ("time_series", "time", "TimeSeriesChart", "signalfx_time_chart"):
+        assert options(alias, plot_type="AreaChart", color_by="Metric") == {
+            "type": "TimeSeriesChart", "colorBy": "Metric", "defaultPlotType": "AreaChart",
+        }
+    assert options("single_value", color_by="Scale") == {"type": "SingleValue", "colorBy": "Scale"}
+    assert options("single_value") == {"type": "SingleValue", "colorBy": "Metric"}
+    assert options("time_series") == {
+        "type": "TimeSeriesChart", "colorBy": "Dimension", "defaultPlotType": "LineChart",
+    }
+    for alias in ("event", "event_feed", "EventFeed", "signalfx_event_feed_chart"):
+        assert options(alias)["type"] == "EventFeed"
+        assert "defaultPlotType" not in options(alias)
+    for chart_type in ("single_value", "list", "heatmap", "text", "table", "event"):
+        assert "defaultPlotType" not in options(chart_type)
+    for kwargs in ({"plot_type": "SplineChart"}, {"plot_type": ""}, {"color_by": ""}):
+        with pytest.raises(ValueError):
+            options("time_series", **kwargs)
+    with pytest.raises(ValueError):
+        options("single_value", plot_type="LineChart")
+    with pytest.raises(ValueError):
+        options("heatmap", color_by="Dimension")
+    with pytest.raises(ValueError):
+        options("UnknownChart")
+
+
+def test_publisher_detector_body_preserves_resolved_booleans_only():
+    nodes = _publisher_python_example(SPLUNK_DETECTOR_PUBLISH, '"disabled": rule.get')
+    prefix = []
+    for node in nodes:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "data" for t in node.targets):
+            break
+        prefix.append(node)
+    # Execute body construction only, never the live HTTP example that follows it.
+    assert not any(isinstance(node, ast.Attribute) and node.attr == "urlopen" for item in prefix for node in ast.walk(item))
+    code = compile(ast.Module(body=prefix, type_ignores=[]), "detector-body", "exec")
+    base = {"severity": "Critical", "detect_label": "errors", "notifications": ["team@example.invalid"]}
+    namespace = {"resolved_name": "errors", "program_text": "A = data('errors')", "hcl_label": "errors",
+                 "rules": [dict(base, disabled=True), dict(base, disabled=False), dict(base)]}
+    exec(code, namespace)
+    assert [rule["disabled"] for rule in namespace["body"]["rules"]] == [True, False, False]
+    assert all(rule["notifications"] == base["notifications"] for rule in namespace["body"]["rules"])
+    for value in (None, "false", 0, 1):
+        with pytest.raises(ValueError, match="resolved Boolean"):
+            exec(code, dict(namespace, rules=[dict(base, disabled=value)]))

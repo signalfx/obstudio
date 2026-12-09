@@ -90,7 +90,10 @@ extract:
 1. **HCL resource label** (e.g. `latency_http_server_request_duration`)
 2. **name** — the string in the `name` field (may reference `${var.service_name}`)
 3. **program_text** — the heredoc value of the `program_text` field
-4. **rules** — each `rule` block: `severity`, `detect_label`, `notifications`
+4. **rules** — each `rule` block: `severity`, `detect_label`, `notifications`,
+   and the resolved Boolean `disabled`; preserve explicit true/false and default
+   to false only when the attribute is absent. Stop on an unresolved/non-Boolean
+   present value rather than silently enabling a rule.
 5. **metric_name** — the first `data('metric.name', ...)` argument in program_text
 6. **service_filter** — the `filter('service.name', '...')` value in program_text;
    resolve `${var.service_name}` by reading `terraform.tfvars` (if present) or
@@ -338,6 +341,8 @@ After the user confirms, for each GAP spec:
    If the user says "dry run first" or "preview", show the payload before creating.
 2. POST to `https://api.${realm}.signalfx.com/v2/detector` using the resolved realm:
    ```python
+   if any("disabled" in rule and type(rule["disabled"]) is not bool for rule in rules):
+       raise ValueError("disabled must be a resolved Boolean")
    body = {
        "name": resolved_name,           # ${var.service_name} substituted
        "programText": program_text,     # NORMALIZED per Step 2a: heredoc dedented
@@ -348,7 +353,7 @@ After the user confirms, for each GAP spec:
                "severity": rule["severity"],
                "detectLabel": rule["detect_label"],
                "notifications": rule.get("notifications", []),
-               "disabled": False,
+               "disabled": rule.get("disabled", False),
            }
            for rule in rules
        ],

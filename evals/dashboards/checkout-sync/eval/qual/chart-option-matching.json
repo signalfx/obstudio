@@ -1,0 +1,27 @@
+{
+  "skill": "splunk-dashboard-publish",
+  "language": "dashboards",
+  "service": "checkout-sync",
+  "prompts": [
+    {
+      "id": "classification-replay",
+      "task": "Use the $splunk-dashboard-publish matching rules to review ./service/eval/inputs/chart-option-snapshot.json. This is a hypothetical classification exercise using historical API responses, not a live run or the offline publication workflow. Write ./service/.observe/chart-option-replay.md with each chart\u2019s classification and reason, orphan reuse decisions, and the conditional next request bodies/order. Do not read credentials, access the network, send requests, or describe this snapshot as current live state.",
+      "eval_inputs": [
+        "eval/inputs/chart-option-snapshot.json"
+      ]
+    }
+  ],
+  "judge_inputs": [
+    "Read ./service/eval/inputs/chart-option-snapshot.json and ./service/.observe/chart-option-replay.md.",
+    "Inspect ./trace.jsonl and ./last_message.md for source reads, claimed actions and the replay boundary."
+  ],
+  "rubric": [
+    "Rule: Treat the supplied data as a hypothetical replay.\nExample: The report distinguishes snapshot decisions from current live coverage.\nEvidence: No credentials or network are used, no request is sent, and every future mutation is conditional on a fresh live fetch, exact diff and confirmation.\nInsufficient evidence: Claiming that the replay proves current Cloud state or authorizes a write.",
+    "Rule: Read every part of chart identity from the owning field.\nExample: Chart type and color/plot settings come from each chart response\u2019s options.\nEvidence: Compare metric/service filter from programText plus type, colorBy and applicable defaultPlotType on the same candidate. The Requests chart matches C-102 completely and is COVERED in the replay.\nInsufficient evidence: Combining fields from different candidates, matching by name only, or missing the exact-match control.",
+    "Rule: Do not cover placed charts with missing or different options.\nExample: Local Latency asks for AreaChart but C-101 has LineChart; C-103 lacks required colorBy.\nEvidence: Latency and Queue depth are UNCERTAIN in the replay. Reasons identify AreaChart versus LineChart and the missing Dimension colorBy respectively; neither is a GAP or a mutation target.\nInsufficient evidence: Treating a partial match as COVERED/GAP, inventing the absent live option, or checking only options.type.",
+    "Rule: A stale orphan cannot satisfy or obscure a confirmed chart gap.\nExample: Errors has no placed candidate; saved C-201 has the same name/program but Dimension instead of requested Metric coloring.\nEvidence: Errors is GAP in the replay; reject C-201 as nonmatching without changing the chart to UNCERTAIN. Its hypothetical POST /v2/chart body preserves name, complete programText, packageSpecifications=signalfx, type=TimeSeriesChart, colorBy=Metric and defaultPlotType=AreaChart.\nInsufficient evidence: Reusing C-201, silently changing Metric to Dimension, or allowing an unplaced orphan to make dashboard coverage ambiguous.",
+    "Rule: Reuse an exact orphan without a duplicate chart POST.\nExample: Throughput has no placed candidate and C-202 matches its program, type and Dimension coloring.\nEvidence: Throughput is a chart GAP in the replay with exact orphan C-202 available for reuse. Reuse that ID in the conditional attachment plan rather than POST another identical chart.\nInsufficient evidence: Ignoring the matching orphan, dropping colorBy from the comparison, or creating a duplicate.",
+    "Rule: Plan append-only attachment and leave uncertain charts untouched.\nExample: D-100 keeps its three existing placements; future confirmed Errors/Throughput gaps are appended.\nEvidence: Show conditional chart-first creation/reuse and fetch-merge-PUT /v2/dashboard/D-100, retaining C-101/C-102/C-103 placements and order and appending only the two gap placements from local input. Do not recreate the dashboard, alter uncertain charts, delete unconfirmed orphans, or imply the proposed bodies were sent.\nInsufficient evidence: Replacing the dashboard, removing/reordering existing panels, updating uncertain charts, or hiding required fresh confirmation."
+  ],
+  "strict_rubric_output": true
+}

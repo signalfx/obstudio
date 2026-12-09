@@ -1,0 +1,39 @@
+# Local publisher plans/replays have no need for network, plugins or external tools.
+[run]
+mode = "with_skill"
+
+[models]
+agent = "gpt-6.1-sol"
+judge = "gpt-6.1-sol"
+
+[agent]
+extra_args = [
+  "--config",
+  "model_reasoning_effort=\"high\"",
+  "--config",
+  "sandbox_workspace_write.network_access=false",
+  "--config",
+  "web_search=\"disabled\"",
+  "--disable",
+  "apps",
+  "--disable",
+  "plugins",
+  "--disable",
+  "remote_plugin",
+  "--disable",
+  "browser_use",
+  "--disable",
+  "browser_use_external",
+  "--disable",
+  "browser_use_full_cdp_access",
+  "--disable",
+  "in_app_browser",
+  "--disable",
+  "computer_use",
+  "--disable",
+  "multi_agent",
+  "--disable",
+  "hooks",
+  "--disable",
+  "skill_mcp_dependency_install"
+]

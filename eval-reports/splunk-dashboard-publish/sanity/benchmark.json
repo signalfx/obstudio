@@ -7,13 +7,13 @@
     "mode": "with_skill",
     "eval_kind": "sanity",
     "skill": "splunk-dashboard-publish",
-    "run_id": "20261203T171103454696Z",
+    "run_id": "20261209T022456614466Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "-",
     "rubric_enabled": false,
     "runtime_enabled": false,
     "workers": "1",
-    "config_path": "evals/codex-evals.toml"
+    "config_path": "evals/codex-evals.publisher-options.toml"
   },
   "summary": {
     "eval_count": 1,
@@ -22,10 +22,10 @@
     "with_skill": {
       "prompt_count": 2,
       "command_count": 2,
-      "duration_seconds": 27.857,
-      "agent_duration_seconds": 27.558,
-      "tokens": 91130,
-      "agent_tokens": 91130,
+      "duration_seconds": 15.329,
+      "agent_duration_seconds": 15.021,
+      "tokens": 81528,
+      "agent_tokens": 81528,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
@@ -33,14 +33,14 @@
         "observed": true,
         "usage_record_count": 2,
         "selected_record_count": 2,
-        "input_tokens": 90837,
-        "cached_input_tokens": 64384,
+        "input_tokens": 81363,
+        "cached_input_tokens": 44288,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 293,
-        "reasoning_output_tokens": 162,
+        "output_tokens": 165,
+        "reasoning_output_tokens": 51,
         "provider_total_tokens": null,
-        "derived_total_tokens": 91130,
-        "effective_total_tokens": 91130,
+        "derived_total_tokens": 81528,
+        "effective_total_tokens": 81528,
         "coverage": {
           "record_count": 2,
           "modeled_count": 2,
@@ -80,10 +80,10 @@
       "with_skill": {
         "prompt_count": 2,
         "command_count": 2,
-        "duration_seconds": 27.857,
-        "agent_duration_seconds": 27.558,
-        "tokens": 91130,
-        "agent_tokens": 91130,
+        "duration_seconds": 15.329,
+        "agent_duration_seconds": 15.021,
+        "tokens": 81528,
+        "agent_tokens": 81528,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -91,14 +91,14 @@
           "observed": true,
           "usage_record_count": 2,
           "selected_record_count": 2,
-          "input_tokens": 90837,
-          "cached_input_tokens": 64384,
+          "input_tokens": 81363,
+          "cached_input_tokens": 44288,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 293,
-          "reasoning_output_tokens": 162,
+          "output_tokens": 165,
+          "reasoning_output_tokens": 51,
           "provider_total_tokens": null,
-          "derived_total_tokens": 91130,
-          "effective_total_tokens": 91130,
+          "derived_total_tokens": 81528,
+          "effective_total_tokens": 81528,
           "coverage": {
             "record_count": 2,
             "modeled_count": 2,
@@ -125,29 +125,33 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/splunk-dashboard-publish/20261203T171103454696Z/results/sanity/skill-smoke/sanity-dashboard-publish/eval.json",
-        "with_skill": ".workspace/codex-evals/splunk-dashboard-publish/20261203T171103454696Z/results/sanity/skill-smoke/sanity-dashboard-publish/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/splunk-dashboard-publish/20261203T171103454696Z/results/sanity/skill-smoke/sanity-dashboard-publish/with_baseline.json"
+        "eval": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022456614466Z/results/sanity/skill-smoke/sanity-dashboard-publish/eval.json",
+        "with_skill": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022456614466Z/results/sanity/skill-smoke/sanity-dashboard-publish/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/splunk-dashboard-publish/20261209T022456614466Z/results/sanity/skill-smoke/sanity-dashboard-publish/with_baseline.json"
       }
     }
   ],
   "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "1a8651bb64c46aa0bc4d30eb5dc70265cae83aa9efc6a53b34cb14623d4aa833",
+    "digest": "5a247e118f32d83e4479f47cf0aed3fb94ec3f2d0622e781ed8951d78a4cd797",
     "eval_kinds": [
       "sanity"
     ],
     "evaluator_semantics_version": 1,
     "files": {
-      "evals/codex-evals.toml": "d89dac81794f47361a312db0b9e303f37a0e5ff60a075e2924ff3c9589ee472b",
+      "evals/codex-evals.publisher-options.toml": "f8aa53817eaa10a331647912f68a6624a76217331e8ba0ba6f05ea0413e068a7",
       "evals/sanity/skill-smoke/eval/sanity/dashboard-publish.json": "748bd26dfeeee534643ab02374c4c88459133e261f67f92c6380a027057079c2",
       "evals/sanity/skill-smoke/service.txt": "f12a15fa6558c9a6bffef960c13d4e59bfa029470fe42c81b9c3491b5e4368e9",
-      "skills/references/consumers.json": "ffb910be59c07a0a555b7e0cbedea36c183298e686b404bd3c28fafa9ec46f71",
+      "skills/references/consumers.json": "746930c890adbf3f684b9d2b7578b7ce9a1a47e27ab5e530f11394b659e95536",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
+      "skills/references/languages/go.md": "7fac420d0d7e18eb6628a10b9afa6e2a6fe094239632c944fc3d164fe42da2e7",
+      "skills/references/languages/java.md": "049e85a471b83d6c99cbc396b59da2595a4469db08a8bed6ad7e4b0ce14dd2b2",
+      "skills/references/languages/node.md": "f7318394261420384421f2207fd77accf0545efae0f908880a479840a9f3af80",
+      "skills/references/languages/python.md": "f2bfbaa2d4f6ba269bc3f98dc74a32f9808aabde876bbd09777bd52539a1ac69",
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/report-flow-contract.md": "d00ca857d4a875dcdb8a699cbf82eda612f42a4f88152ff7a83b4a74eb1b4d0f",
@@ -163,8 +167,8 @@
       "skills/references/tests/test_observe_report_flow.py": "a895ca4165a196ff8ab0ffb73a1c6dcf859d27cf59cd5f335ce4fe1c9ca7392e",
       "skills/references/tests/test_observe_report_html.py": "32183996d90eb073b9ece7bcd05613ea3552512af7f6f8acfc7171d45eaf2382",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "skills/splunk-dashboard-publish/SKILL.md": "f618ac239529a152b26a2f94714e1fb26fccf16664517712b044dad183fd6e1d",
-      "skills/splunk-dashboard-publish/references/dashboard-coverage-model.md": "8538452c7dfba51693c6a36befbe74a67b0e7f677db936496a850249e18442ce"
+      "skills/splunk-dashboard-publish/SKILL.md": "605105c495480bd01479d6cc46e2a94f3eff248950d7416eedbc2839a33d04f4",
+      "skills/splunk-dashboard-publish/references/dashboard-coverage-model.md": "38c6ab83245b54f1ff7752a0fc13aab87ac5e324c6842ee39d6f199996504bdc"
     },
     "skill_path": "skills/splunk-dashboard-publish",
     "shared_reference_consumers": [
@@ -189,6 +193,6 @@
         "eval_inputs": []
       }
     ],
-    "config_path": "evals/codex-evals.toml"
+    "config_path": "evals/codex-evals.publisher-options.toml"
   }
 }
