@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261207T221421297196Z",
+    "run_id": "20261209T045249019544Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -972,7 +972,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "d82070c62d66428d028660e693e4c7c51cb98563a68ae775f41b2504b55633bb",
+    "digest": "934f10c1fda02d9b783179c92f1cba24648665027f6ef93ef045b44b1036f922",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1584,7 +1584,7 @@
       "pytest-codex-evals/src/pytest_codex_evals/graders/runtime.py": "6137ea5e6fd7d88b8ee581484a8706f7ae67154180f1b9d15495bca5853ed600",
       "pytest-codex-evals/src/pytest_codex_evals/graders/sanity.py": "74ec2e78186a5fb08d98bb735ebde3cfc3ca30aa39465c667fc169643049edbf",
       "pytest-codex-evals/src/pytest_codex_evals/graders/shared.py": "fa91817558a25c685074daaeaff2ae52d9adbdeab787b151f4208c70179cd593",
-      "pytest-codex-evals/src/pytest_codex_evals/plugin.py": "7a05446dc5d53e7478521dfcd051b5072b4ee0d1fcc1bf0d2e8cee0cf6ea15d7",
+      "pytest-codex-evals/src/pytest_codex_evals/plugin.py": "b1c12edbfb30c2931b3ec3bf5b21bc0564b0483c8a908e011fcae9f5080ef3bc",
       "pytest-codex-evals/src/pytest_codex_evals/report.py": "f71b84f85a1a6cdaa36c40ff2a2e7a9692a5bcb798e81402f6910e7c21059abd",
       "pytest-codex-evals/src/pytest_codex_evals/runner.py": "ffae8be32c4141655646d277699896568c433633e096f1ea60d32470a08aa636",
       "pytest-codex-evals/src/pytest_codex_evals/trace.py": "facfd05c543b902bdee997516fbb4f6eab7542e37b633638038afb80c80fb80b",
