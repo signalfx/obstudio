@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-audit",
-    "run_id": "20261207T202951054273Z",
+    "run_id": "20261208T044303514273Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -290,7 +290,7 @@
       "eval_dir": "evals/python/ai-assistant-demo",
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
-      "rubric_check_count": 15,
+      "rubric_check_count": 14,
       "runtime_check_count": 0
     },
     {
@@ -652,6 +652,22 @@
       "runtime_check_count": 0
     },
     {
+      "id": "python/retrieval-tool-demo/qual/audit",
+      "case": "python/retrieval-tool-demo",
+      "language": "python",
+      "service": "retrieval-tool-demo",
+      "prompt_count": 1,
+      "prompts": [
+        "retrieval-inside-tool"
+      ],
+      "definition_path": "evals/python/retrieval-tool-demo/eval/qual/audit.json",
+      "eval_dir": "evals/python/retrieval-tool-demo",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 3,
+      "runtime_check_count": 0
+    },
+    {
       "id": "python/splunk-ao-integration-demo/qual/audit",
       "case": "python/splunk-ao-integration-demo",
       "language": "python",
@@ -702,16 +718,16 @@
     }
   ],
   "summary": {
-    "eval_count": 41,
-    "case_count": 64,
-    "prompt_count": 64,
+    "eval_count": 42,
+    "case_count": 65,
+    "prompt_count": 65,
     "sanity_check_count": 0,
-    "rubric_check_count": 1074,
+    "rubric_check_count": 1075,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "0890d61a15d092c7e7b60ce47d0d81636584f6449a948c605a66ed63c9780e43",
+    "digest": "51cb6593da7416b42d5763e21f690410a8a4b391f7ce47aacd6003a836048b55",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -737,7 +753,7 @@
       "pytest-codex-evals/src/pytest_codex_evals/report.py": "f71b84f85a1a6cdaa36c40ff2a2e7a9692a5bcb798e81402f6910e7c21059abd",
       "pytest-codex-evals/src/pytest_codex_evals/runner.py": "ffae8be32c4141655646d277699896568c433633e096f1ea60d32470a08aa636",
       "pytest-codex-evals/src/pytest_codex_evals/trace.py": "facfd05c543b902bdee997516fbb4f6eab7542e37b633638038afb80c80fb80b",
-      "skills/otel-audit/SKILL.md": "e95527c15dd20fbe7e4c0c9d3c4d4150f31118e11661d55fb57bd984e1ebe6e7",
+      "skills/otel-audit/SKILL.md": "6e880fd49233f51d9c182f76353d6f9372e3c9c852436993fcd5e35c8a213eab",
       "skills/otel-audit/scripts/observe_report.py": "b9f2ff513850d2b6405f47000cd0b6fe8697fd35d47a15e9adaee5fa10094f4d",
       "skills/otel-audit/scripts/scan_python_otel_topology.py": "dc16553cdd3f89052bd4f8ececeaaacdce398c93dad3d6914cfa05f5d64f0fc0",
       "skills/otel-audit/tests/test_scan_python_otel_topology.py": "cf430e62143ef17b693555383cafef06f056c582f9c586ab23b9a4bf401a073e",
@@ -764,7 +780,7 @@
       "skills/references/tests/observe_report_fixtures.py": "8ccd71d395b44d0d64c77607c19ede63bb275b153dbab4766450b7be990ef493",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
       "skills/references/tests/test_observe_report_flow.py": "a895ca4165a196ff8ab0ffb73a1c6dcf859d27cf59cd5f335ce4fe1c9ca7392e",
-      "skills/references/tests/test_observe_report_html.py": "e9f9d025f0b8d86dbedb0325e9ec6c2b19e06957857cee43ea95324072a40d0b",
+      "skills/references/tests/test_observe_report_html.py": "409cf8d297b93b07b820302b5f3daff7654266bafbb18763abc8400a3f43bdc5",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/go/chi-basic/eval/qual/logging-audit-contract.json": "0ffb9cabae96dffc227d537e78e1d57f94a119dd10b3704dbf9af835aac1d034",
       "evals/rubrics/logging-common.json": "1076c8a84a27f319bb0ee263fd71f2909301570e884d5f8d5bf0388e9774c4a0",
@@ -874,7 +890,7 @@
       "evals/python/ai-assistant-demo/eval/qual/audit-focused-decorator-logs.json": "8f1015406d832f2e1e1c3d120f32c31019a11e03020f0a45cb53d3f253f43228",
       "evals/python/ai-assistant-demo/eval/inputs/audit-metadata-capability-evidence.json": "d7f7221d0cb706edd87fc050b307f78a0d569308bb10fd8c93345d3fb919a113",
       "evals/python/ai-assistant-demo/eval/qual/audit-focused-metadata.json": "b304b84bfe791a2ea3afd1b84fcc550d2dd597ae658fba4a5c967de88d2ab523",
-      "evals/python/ai-assistant-demo/eval/qual/audit.json": "0e3776a61e36b8fe5508d7154a98d060d4b10265589e2d2e800feee0ad82cc4b",
+      "evals/python/ai-assistant-demo/eval/qual/audit.json": "1158f9d0ca82f221c1d094368977f3e86e21eb3ba3791eb981dbd9909fa65a45",
       "evals/python/ai-assistant-demo/eval/qual/content-coverage-audit.json": "74461bcbb6962e170a3007ed1e9fc5f0a87b6b937724bc458737cf5f6edbd5c5",
       "evals/python/ai-assistant-demo/eval/qual/env-resource-plan.json": "026b97d41307156e6faaa7e2b8013001478c10343c524e75ad92c0dd25bc085a",
       "evals/python/ai-assistant-demo/eval/qual/finding-group-audit.json": "ba3ab0d4ab99f4b165a9dd48c9a2cb71dd860dc85b45365de4551c26ea2bc3d7",
@@ -970,6 +986,8 @@
       "evals/python/model-directed-agent/eval/qual/connection-modes-audit.json": "7f4b4e9dbda4b8d8144dd77b0a2906f8d5953a269f05cc59c255889c558a5768",
       "evals/python/model-directed-agent/eval/inputs/routing-acceptance-counterexamples.json": "aab834050aeb8b4ef2b1c24dd7962dc0d15fe0d80623c936080ac327af69e0aa",
       "evals/python/model-directed-agent/eval/qual/resource-table-audit.json": "a02291d9af8f8fb1e2d04b4bbc72d2c25542f7fc8c5b766674787d75fb804c74",
+      "evals/python/retrieval-tool-demo/app.py": "b6f69311a457974e43ea8c71ce6cd95e5c0774ca046d804801cfd94edc465775",
+      "evals/python/retrieval-tool-demo/eval/qual/audit.json": "330843bd4f9cbfd79fe70f598260acaa7642f260636c7997457c0f9528a09e2c",
       "evals/python/splunk-ao-integration-demo/decorator_app.py": "65cbdeb9ba515386d6f122ae085bd299f640952cf3e338c76bc285c8df01cd56",
       "evals/python/splunk-ao-integration-demo/eval/qual/audit.json": "b0131ecd6235022f8276935e6cc777e27036d3b8c06e91cad9f142ffa0f88600",
       "evals/python/splunk-ao-integration-demo/existing_otel_app.py": "11103e93e200d4f35bb2e3c230ca06da3cbc9180af105baa2a4caa9bec9c81d4",
@@ -1475,6 +1493,13 @@
           "eval/inputs/agent-resource-cases.json",
           "eval/inputs/routing-acceptance-counterexamples.json"
         ]
+      },
+      {
+        "definition_path": "evals/python/retrieval-tool-demo/eval/qual/audit.json",
+        "fixture_dir": "evals/python/retrieval-tool-demo",
+        "prompt_id": "retrieval-inside-tool",
+        "eval_kind": "rubric",
+        "eval_inputs": []
       },
       {
         "definition_path": "evals/python/splunk-ao-integration-demo/eval/qual/audit.json",
