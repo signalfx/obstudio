@@ -181,23 +181,17 @@ function isRetryableSharedObserverStartupFailure(stderr: string): boolean {
 }
 
 async function terminateChild(child: cp.ChildProcess): Promise<void> {
-	if (child.exitCode !== null || child.killed) {
+	const exited = () => child.exitCode !== null || child.signalCode !== null;
+	if (exited()) {
 		return;
 	}
 	child.kill();
-	await Promise.race([
-		new Promise<void>((resolve) => {
-			child.once('exit', () => resolve());
-		}),
-		new Promise<void>((resolve) => {
-			setTimeout(() => {
-				if (child.exitCode === null && !child.killed) {
-					child.kill('SIGKILL');
-				}
-				resolve();
-			}, 2_000);
-		}),
-	]);
+	try {
+		await waitFor(async () => exited(), (value) => value, 2_000);
+	} catch {
+		child.kill('SIGKILL');
+		await waitFor(async () => exited(), (value) => value, 5_000);
+	}
 }
 
 async function waitForHttpOrExit(url: string, child: cp.ChildProcess, timeoutMs: number): Promise<void> {
@@ -619,6 +613,7 @@ function writeNativeLegacyObserverProcessFixture(
 	binaryPath: string,
 	version: string,
 	options: {
+		currentBackend?: boolean;
 		healthFailureGatePath?: string;
 		postOtlpShutdownGatePath?: string;
 		shutdownDelayMs?: number;
@@ -658,6 +653,7 @@ func main() {
 	otlpHTTPPort := env("OTLP_HTTP_PORT", "4318")
 	otlpGRPCPort := env("OTLP_GRPC_PORT", "4317")
 	controlToken := os.Getenv("OBSTUDIO_CONTROL_TOKEN")
+	currentBackend := ${options.currentBackend === true}
 	baseURL := "http://" + host + ":" + port
 	freeAccountStatus := http.StatusMethodNotAllowed
 	freeAccountError := "method not allowed"
@@ -705,14 +701,23 @@ func main() {
 					"otlpHttp": "http://" + host + ":" + otlpHTTPPort,
 				},
 				"kind": "obstudio",
+				"testFixture": ${JSON.stringify(options.currentBackend ? "current-native-observer-process" : "legacy-native-observer-process")},
 				"mode": env("OBSTUDIO_MODE", "standalone"),
 				"owner": env("OBSTUDIO_OWNER", "cli"),
 				"version": ${JSON.stringify(version)},
 			})
 		case request.URL.Path == "/api/splunk/export" && request.Method == http.MethodGet:
 			sendJSON(response, http.StatusOK, status)
+		case currentBackend && request.Header.Get("Authorization") != "":
+			sendJSON(response, http.StatusBadRequest, map[string]string{"error": "unexpected authorization"})
+		case currentBackend && request.URL.Path == "/api/splunk/export/refresh" && request.Method == http.MethodPost:
+			sendJSON(response, http.StatusOK, status)
 		case request.URL.Path == "/api/splunk/free-account" && request.Method == http.MethodPost:
-			sendJSON(response, freeAccountStatus, map[string]string{"error": freeAccountError})
+			if currentBackend {
+				sendJSON(response, http.StatusOK, map[string]any{"intakeAcknowledged": true, "realm": "us1", "region": "us"})
+			} else {
+				sendJSON(response, freeAccountStatus, map[string]string{"error": freeAccountError})
+			}
 		case request.Header.Get("Authorization") != "Bearer "+controlToken:
 			sendJSON(response, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		default:
@@ -1147,6 +1152,35 @@ suite('VS Code Host', () => {
 			resolveSharedObserverPorts({ ui, grpc: ui }),
 			/configured more than once/,
 		);
+	});
+
+	test('fixture cleanup waits for exit after a shutdown signal was already sent', async function () {
+		this.timeout(10_000);
+		if (process.platform === 'win32') {
+			this.skip();
+		}
+		const child = cp.spawn(process.execPath, ['-e', `
+			process.on('SIGTERM', () => {});
+			process.send('ready');
+			setInterval(() => {}, 1_000);
+		`], {
+			env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+			stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+		});
+		let ready = false;
+		child.once('message', () => { ready = true; });
+		try {
+			await waitFor(async () => ready, (value) => value, 5_000);
+			child.kill('SIGTERM');
+			assert.equal(child.killed, true, 'the shutdown signal has been sent');
+			await terminateChild(child);
+			assert.equal(child.signalCode, 'SIGKILL', 'cleanup must wait for forced process exit');
+		} finally {
+			if (child.exitCode === null && child.signalCode === null) {
+				child.kill('SIGKILL');
+				await waitFor(async () => child.signalCode !== null, (value) => value, 5_000);
+			}
+		}
 	});
 
 	test('fresh activation shows the Splunk Observability Studio status bar item and wires it to the status menu', async function () {
@@ -3029,6 +3063,9 @@ suite('VS Code Host', () => {
 		await vscode.commands.executeCommand('observability-studio.stopObserver');
 
 		const observerBinaryName = process.platform === 'win32' ? 'obstudio.exe' : 'obstudio';
+		const currentBackendPath = path.join(extension.extensionPath, 'dist', 'observer', observerBinaryName);
+		const currentBackendContents = fs.readFileSync(currentBackendPath);
+		const currentBackendMode = fs.statSync(currentBackendPath).mode;
 		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-other-port-upgrade-home-'));
 		const legacyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-other-port-v020-home-'));
 		const legacyBackendPath = path.join(tempHome, 'cli', observerBinaryName);
@@ -3042,6 +3079,11 @@ suite('VS Code Host', () => {
 		let legacyProcess: cp.ChildProcess | undefined;
 
 		try {
+			writeNativeLegacyObserverProcessFixture(
+				currentBackendPath,
+				String(extension.packageJSON.version),
+				{ currentBackend: true },
+			);
 			const exactLegacyBinary = process.env.OBSTUDIO_V020_BINARY_PATH?.trim();
 			if (process.env.CI) {
 				assert.ok(exactLegacyBinary, 'CI must provide the exact v0.0.20 Splunk Observability Studio binary');
@@ -3119,41 +3161,49 @@ suite('VS Code Host', () => {
 			);
 			assert.equal(state.sharedMode, false);
 			assert.equal(legacyProcess.exitCode, null, 'a Splunk Observability Studio instance on another port must not be terminated');
+			const currentHealth = await fetchJson(`${state.observerUrl}/api/health`);
+			assert.equal(currentHealth.testFixture, 'current-native-observer-process', 'signup must use the isolated test backend');
 			const response = await vscode.commands.executeCommand<{
 				freeAccount?: { intakeAcknowledged?: boolean };
 			}>('observability-studio.internal.createFreeAccountForTest');
 			assert.equal(response?.freeAccount?.intakeAcknowledged, true);
 		} finally {
-			if (legacyProcess !== undefined) {
-				await terminateChild(legacyProcess);
+			try {
+				if (legacyProcess !== undefined) {
+					await terminateChild(legacyProcess);
+				}
+				await vscode.commands.executeCommand('observability-studio.stopObserver');
+				await waitFor(
+					async () => {
+						try {
+							await vscode.commands.executeCommand('observability-studio.internal.setObserverOtlpPortsForTest');
+							return true;
+						} catch {
+							await vscode.commands.executeCommand('observability-studio.stopObserver');
+							return false;
+						}
+					},
+					(value) => value,
+					10_000,
+				);
+			} finally {
+				fs.writeFileSync(currentBackendPath, currentBackendContents, { mode: currentBackendMode });
+				fs.chmodSync(currentBackendPath, currentBackendMode);
+				process.env.HOME = originalHome;
+				process.env.USERPROFILE = originalUserProfile;
+				if (originalSharedObserverStatePath === undefined) {
+					delete process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH;
+				} else {
+					process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH = originalSharedObserverStatePath;
+				}
+				await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
+				await vscode.commands.executeCommand('observability-studio.internal.setManagedObserverPortForTest', undefined);
+				cleanupTempDir(tempHome);
+				cleanupTempDir(legacyHome);
 			}
-			await vscode.commands.executeCommand('observability-studio.stopObserver');
-			await waitFor(
-				async () => {
-					try {
-						await vscode.commands.executeCommand('observability-studio.internal.setObserverOtlpPortsForTest');
-						return true;
-					} catch {
-						await vscode.commands.executeCommand('observability-studio.stopObserver');
-						return false;
-					}
-				},
-				(value) => value,
-				10_000,
-			);
-			process.env.HOME = originalHome;
-			process.env.USERPROFILE = originalUserProfile;
-			if (originalSharedObserverStatePath === undefined) {
-				delete process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH;
-			} else {
-				process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH = originalSharedObserverStatePath;
-			}
-			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
-			await vscode.commands.executeCommand('observability-studio.internal.setManagedObserverPortForTest', undefined);
-			cleanupTempDir(tempHome);
-			cleanupTempDir(legacyHome);
 		}
 	});
+
 
 	test('upgrade blocks Cloud controls when the managed-port listener is not a Splunk Observability Studio executable', async function () {
 		this.timeout(45_000);
@@ -3307,9 +3357,13 @@ suite('VS Code Host', () => {
 		process.env.USERPROFILE = tempHome;
 		process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH = statePath;
 
-		await getExtension();
+		const extension = await getExtension();
 		const config = vscode.workspace.getConfiguration('observability-studio');
 		await vscode.commands.executeCommand('observability-studio.stopObserver');
+
+		const currentBackendPath = path.join(extension.extensionPath, 'dist', 'observer', process.platform === 'win32' ? 'obstudio.exe' : 'obstudio');
+		const currentBackendContents = fs.readFileSync(currentBackendPath);
+		const currentBackendMode = fs.statSync(currentBackendPath).mode;
 		await waitFor(
 			async () => {
 				try {
@@ -3328,6 +3382,11 @@ suite('VS Code Host', () => {
 		);
 
 		try {
+			writeNativeLegacyObserverProcessFixture(
+				currentBackendPath,
+				String(extension.packageJSON.version),
+				{ currentBackend: true },
+			);
 			writeNativeLegacyObserverProcessFixture(
 				legacyBackendPath,
 				'0.0.18',
@@ -3390,41 +3449,48 @@ suite('VS Code Host', () => {
 			const currentHealth = await fetchJson(`${baseUrl}/api/health`);
 			assert.equal(currentHealth.owner, 'vscode-extension');
 			assert.equal(currentHealth.mode, 'managed');
+			assert.equal(currentHealth.testFixture, 'current-native-observer-process', 'signup must use the isolated test backend');
 			const response = await vscode.commands.executeCommand<{
 				freeAccount?: { intakeAcknowledged?: boolean };
 			}>('observability-studio.internal.createFreeAccountForTest');
 			assert.equal(response?.freeAccount?.intakeAcknowledged, true);
 		} finally {
-			if (legacyProcess !== undefined) {
-				await terminateChild(legacyProcess);
+			try {
+				if (legacyProcess !== undefined) {
+					await terminateChild(legacyProcess);
+				}
+				await vscode.commands.executeCommand('observability-studio.stopObserver');
+				await waitFor(
+					async () => {
+						try {
+							await vscode.commands.executeCommand('observability-studio.internal.setObserverOtlpPortsForTest');
+							return true;
+						} catch {
+							await vscode.commands.executeCommand('observability-studio.stopObserver');
+							return false;
+						}
+					},
+					(value) => value,
+					10_000,
+				);
+			} finally {
+				fs.writeFileSync(currentBackendPath, currentBackendContents, { mode: currentBackendMode });
+				fs.chmodSync(currentBackendPath, currentBackendMode);
+				process.env.HOME = originalHome;
+				process.env.USERPROFILE = originalUserProfile;
+				if (originalSharedObserverStatePath === undefined) {
+					delete process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH;
+				} else {
+					process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH = originalSharedObserverStatePath;
+				}
+				await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
+				await vscode.commands.executeCommand('observability-studio.internal.setManagedObserverPortForTest', undefined);
+				cleanupTempDir(tempHome);
+				cleanupTempDir(legacyHome);
 			}
-			await vscode.commands.executeCommand('observability-studio.stopObserver');
-			await waitFor(
-				async () => {
-					try {
-						await vscode.commands.executeCommand('observability-studio.internal.setObserverOtlpPortsForTest');
-						return true;
-					} catch {
-						await vscode.commands.executeCommand('observability-studio.stopObserver');
-						return false;
-					}
-				},
-				(value) => value,
-				10_000,
-			);
-			process.env.HOME = originalHome;
-			process.env.USERPROFILE = originalUserProfile;
-			if (originalSharedObserverStatePath === undefined) {
-				delete process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH;
-			} else {
-				process.env.OBSTUDIO_SHARED_OBSERVER_STATE_PATH = originalSharedObserverStatePath;
-			}
-			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
-			await vscode.commands.executeCommand('observability-studio.internal.setManagedObserverPortForTest', undefined);
-			cleanupTempDir(tempHome);
-			cleanupTempDir(legacyHome);
 		}
 	});
+
 
 	test('extension ignores mismatched shared state and continues with the managed observer', async function () {
 		this.timeout(30_000);

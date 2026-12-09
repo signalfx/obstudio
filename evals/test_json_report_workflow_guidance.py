@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 import runpy
 import subprocess
 import sys
@@ -452,6 +453,205 @@ def test_representative_evals_require_canonical_artifacts_and_scope() -> None:
     assert ".observe/otel-instrumentation.json" in instrument
     assert ".observe/otel-instrumentation.html" in instrument
     assert ".observe/otel-verify.json" in verify
+
+
+CUSTOM_INSTRUMENTATION_EVAL_CASES = [
+    ("go/kvstore", "incident-readiness.json", "OTEL-001,OTEL-002,OTEL-003,OTEL-004", None, "eval/inputs/otel-audit.json", "mttd"),
+    ("python/fastapi-celery", "incident-readiness.json", "OTEL-001,OTEL-002,OTEL-003", None, "eval/inputs/otel-audit.json", "mttd"),
+    ("python/mcp-ai-tool-demo", "instrument.json", "OTEL-001,OTEL-002,OTEL-003,OTEL-004", None, "eval/inputs/otel-audit.json", "direct"),
+    ("python/splunk-ao-integration-demo", "instrument.json", "AO-001", ("integration-demo", "integration-paths"), "eval/inputs/otel-audit.json", "integration-paths"),
+    ("python/model-directed-agent", "resource-table-instrument.json", "AO-001,AO-002,AO-003", ("model-directed-demo", "model-directed-agent"), "eval/inputs/native-resource-audit.json", "native-agent-resource-defaults"),
+    ("python/galileo-agent-demo", "instrument.json", "OTEL-001,OTEL-002,OTEL-003", None, "eval/inputs/native-resource-audit.json", "galileo-native-resources"),
+]
+
+
+@pytest.mark.parametrize(
+    ("case", "definition", "requested", "destination", "audit_input", "prompt_id"),
+    CUSTOM_INSTRUMENTATION_EVAL_CASES,
+)
+def test_custom_instrumentation_evals_supply_a_ready_audit(
+    case: str,
+    definition: str,
+    requested: str,
+    destination: tuple[str, str] | None,
+    audit_input: str,
+    prompt_id: str,
+    tmp_path: Path,
+) -> None:
+    fixture = ROOT / "evals" / case
+    prompts = json.loads(_read(fixture / "eval/qual" / definition))["prompts"]
+    prompt = next(row for row in prompts if row["id"] == prompt_id)
+    assert audit_input in prompt["eval_inputs"]
+    audit_path = fixture / audit_input
+    original = audit_path.read_bytes()
+    selected_path = tmp_path / "otel-selection.json"
+    target_flags = (
+        ("--ao-project", destination[0], "--ao-agent-stream", destination[1])
+        if destination else ()
+    )
+    selected = subprocess.run(
+        [sys.executable, str(REPORT_TOOL), "select", str(audit_path),
+         "--ids", requested, *target_flags, "-o", str(selected_path)],
+        capture_output=True, text=True, check=False,
+    )
+    assert selected.returncode == 0, selected.stderr
+    engine = runpy.run_path(str(REPORT_TOOL))
+    audit = engine["normalize_audit_report"](json.loads(original))
+    selection = engine["normalize_selection"](json.loads(_read(selected_path)), audit)
+    assert selection["requested_ids"] == requested.split(",")
+    assert set(selection["approved_ids"]) == {row["id"] for row in audit["findings"]}
+    assert engine["required_input_status"](
+        engine["required_input_groups"](audit), selection,
+    )["ready"]
+    if case == "python/galileo-agent-demo":
+        assert engine["required_input_groups"](audit) == []
+        assert "ao_target" not in selection
+    assert audit_path.read_bytes() == original
+
+
+def _assert_supplied_audit_citations(audit: dict, fixture: Path, audit_path: Path) -> None:
+    engine = runpy.run_path(str(REPORT_TOOL))
+    source_root = fixture.resolve()
+    extensionless_source_files = {"Dockerfile", "Makefile"}
+
+    def inspect(value: object, field: str = "", location: str = "$") -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                inspect(item, key, f"{location}.{key}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                inspect(item, field, f"{location}[{index}]")
+        elif isinstance(value, str) and field in {"source", "evidence", "entrypoint", "config_evidence"}:
+            for segment in engine["split_source_segments"](value):
+                citation = segment.strip()
+                if not citation or citation.startswith(";"):
+                    continue
+                note = engine["SOURCE_NOTE_SUFFIX"].search(citation)
+                if note:
+                    citation = citation[:note.start()]
+                if "://" in citation:
+                    continue
+                message = f"{audit_path}: {location}: {segment!r}"
+                suffix = engine["SOURCE_LOCATION_SUFFIX"].search(citation)
+                path_text = citation[:suffix.start()] if suffix else citation
+                if suffix is None and ":" in citation:
+                    filename = citation.partition(":")[0]
+                    assert not (
+                        engine["SOURCE_PATH"].fullmatch(filename)
+                        and ("/" in filename or "." in filename
+                             or filename in extensionless_source_files
+                             or (source_root / filename).is_file())
+                    ), message
+                valid_path = engine["SOURCE_PATH"].fullmatch(path_text)
+                assert valid_path or suffix is None, message
+                if not valid_path:
+                    continue
+                source = (source_root / path_text).resolve()
+                if (suffix is None and "/" not in path_text and "." not in path_text
+                        and path_text not in extensionless_source_files and not source.is_file()):
+                    continue
+                assert source.is_relative_to(source_root) and source.is_file(), message
+                if suffix:
+                    line_count = len(_read(source).splitlines())
+                    for bounds in suffix.group(0)[1:].split(","):
+                        first, _, last = bounds.partition("-")
+                        assert 1 <= int(first) <= int(last or first) <= line_count, message
+
+    inspect(audit)
+
+
+@pytest.mark.parametrize(
+    ("case", "audit_input"),
+    [(case, audit_input) for case, _, _, _, audit_input, _ in CUSTOM_INSTRUMENTATION_EVAL_CASES],
+)
+def test_supplied_audit_citations_exist_and_fit_fixture_lines(case: str, audit_input: str) -> None:
+    fixture = ROOT / "evals" / case
+    audit_path = fixture / audit_input
+    _assert_supplied_audit_citations(json.loads(_read(audit_path)), fixture, audit_path)
+
+
+@pytest.mark.parametrize("case", ["go/kvstore", "python/fastapi-celery", "python/mcp-ai-tool-demo"])
+def test_supplied_signal_audits_use_valid_metric_instrument_names(case: str) -> None:
+    audit = json.loads(_read(ROOT / "evals" / case / "eval/inputs/otel-audit.json"))
+    for finding in audit["findings"]:
+        for item in finding["expected_telemetry"]:
+            if item["type"] == "metric":
+                assert re.fullmatch(r"[A-Za-z][A-Za-z0-9_.\-/]{0,254}", item["name"]), item
+
+
+def test_mcp_supplied_audit_keeps_tool_and_model_contracts_separately_selectable() -> None:
+    audit = json.loads(_read(ROOT / "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json"))
+    operations = {}
+    for finding in audit["findings"]:
+        for item in finding["expected_telemetry"]:
+            if item["type"] == "span":
+                for operation in ("execute_tool", "chat"):
+                    if f"gen_ai.operation.name={operation}" in item["attributes"]:
+                        operations[operation] = finding
+    assert set(operations) == {"execute_tool", "chat"}
+    assert operations["execute_tool"]["id"] != operations["chat"]["id"]
+    assert operations["chat"]["id"] not in operations["execute_tool"]["dependencies"]
+    assert operations["execute_tool"]["id"] not in operations["chat"]["dependencies"]
+    for finding in operations.values():
+        assert any(row["surface"] == finding["area"] for row in audit["genai_readiness"])
+
+
+def test_mcp_supplied_stream_outcome_has_a_span_owner() -> None:
+    audit = json.loads(_read(ROOT / "evals/python/mcp-ai-tool-demo/eval/inputs/otel-audit.json"))
+    finding = next(row for row in audit["findings"] if row["id"] == "OTEL-002")
+    signals = finding["expected_telemetry"]
+    duration = next(row for row in signals if row["name"] == "mcp.stream.duration")
+    outcomes = {
+        attribute for attribute in duration["attributes"]
+        if attribute.partition("=")[0].endswith(".outcome")
+    }
+    owners = [set(row["attributes"]) for row in signals if row["type"] == "span"]
+
+    assert outcomes
+    assert any(outcomes <= attributes for attributes in owners)
+
+
+@pytest.mark.parametrize(
+    ("field", "citation"),
+    [
+        ("source", "missing.go:1"),
+        ("evidence", "app.py:999999"),
+        ("entrypoint", "app.py:3-2"),
+        ("config_evidence", "app.py:0-2"),
+        ("source", "app.py:1-2,999999"),
+        ("source", "app.py:1-invalid"),
+        ("source", "app.py:1-2,invalid"),
+        ("source", "Makefile"),
+        ("source", "Dockerfile"),
+        ("source", "Makefile:1-invalid"),
+        ("source", "Dockerfile:1-invalid"),
+        ("evidence", "not a source path:1-2"),
+        ("source", "../outside.py:1"),
+    ],
+)
+def test_supplied_audit_citations_reject_missing_files_and_invalid_ranges(
+    tmp_path: Path, field: str, citation: str,
+) -> None:
+    fixture = tmp_path / "service"
+    fixture.mkdir()
+    (fixture / "app.py").write_bytes((ROOT / "evals/python/mcp-ai-tool-demo/app.py").read_bytes())
+    (tmp_path / "outside.py").write_text("outside = True\n", encoding="utf-8")
+    audit_path = fixture / "audit.json"
+    with pytest.raises(AssertionError) as failure:
+        _assert_supplied_audit_citations({field: [citation]}, fixture, audit_path)
+    assert str(audit_path) in str(failure.value)
+    assert field in str(failure.value)
+    assert citation in str(failure.value)
+
+
+def test_supplied_audit_citations_accept_ranges_notes_urls_and_prose(tmp_path: Path) -> None:
+    for name in ("main.go", ".env", "Dockerfile", "Makefile", "go.mod", "docker-compose.yml"):
+        (tmp_path / name).write_text("first\nsecond\nthird\n", encoding="utf-8")
+    audit = {"evidence": [{"source": (
+        "main.go:1,2-3 (two ranges; same file); .env:1; Dockerfile:1; Makefile; go.mod; "
+        "docker-compose.yml:1-2; https://example.com/docs:1-999; No source: unavailable"
+    )}]}
+    _assert_supplied_audit_citations(audit, tmp_path, tmp_path / "audit.json")
 
 
 def test_audit_final_handoff_requires_only_browser_link() -> None:
