@@ -198,6 +198,9 @@ func prepareContainerGoApplication(parent context.Context, directory string, app
 		cleanup()
 		return app, noop, err
 	}
+	// Go uses GOMAXPROCS for build parallelism. Bound compiler subprocesses to
+	// fit within the container's PID limit on runners with many CPUs.
+	goParallelism := strconv.Itoa(min(runtime.GOMAXPROCS(0), 4))
 	execution := &goBuildExecution{temporary: work, containerCache: true}
 	execution.command = func(call context.Context, tool, commandDirectory string, environment []string, args ...string) *exec.Cmd {
 		values := map[string]string{}
@@ -238,7 +241,12 @@ func prepareContainerGoApplication(parent context.Context, directory string, app
 		if commandDirectory == original {
 			workingDirectory = original
 		}
-		arguments := []string{"--network", "none", "--user", strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()), "--workdir", workingDirectory}
+		arguments := []string{
+			"--network", "none",
+			"--user", strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
+			"--workdir", workingDirectory,
+			"--env", "GOMAXPROCS=" + goParallelism,
+		}
 		for _, mount := range mounts {
 			arguments = append(arguments, "--mount", mount)
 		}
