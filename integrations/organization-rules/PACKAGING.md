@@ -39,9 +39,10 @@ For LLM-on jobs, use:
 {"ciMode":"agent","reviewAgent":"codex","isolation":"container","sampling":"always_on","timeoutSeconds":120}
 ```
 
-Use `claude-code` for Claude Code. Install and authenticate the selected agent
-under the runner account. Runtime checks also need Docker, an application image
-or supported startup configuration, and requests in `test-inputs.json`.
+Use `claude-code` for Claude Code. Install the selected agent on the runner and
+follow [Agent authentication](README.md#agent-authentication) to configure its
+API key. Runtime checks also need Docker, an application image or supported
+startup configuration, and requests in `test-inputs.json`.
 The [runner guide](README.md#prepare-the-runner-files) explains these inputs.
 
 The command writes an archive and a `.sha256` file. Store both in the

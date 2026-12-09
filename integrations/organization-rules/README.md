@@ -65,7 +65,7 @@ Use this configuration:
 
 ### Audit and verification skills with LLM on
 
-Use a Linux runner with the approved Studio binary, Docker, application startup support, and reviewed test inputs. The binary contains the canonical skills and references; CI extracts them for each job. Install and authenticate Codex or Claude Code for the runner account. Its tool execution must work on that runner, including the coding agent's own sandbox requirements. Keep authentication outside candidate checkouts.
+Use a Linux runner with the approved Studio binary, Docker, application startup support, and reviewed test inputs. The binary contains the canonical skills and references. CI extracts them for each job. Install the selected coding agent on the runner and follow [Agent authentication](#agent-authentication). Check that the runner meets the agent's sandbox requirements.
 
 ```json
 {"ciMode":"agent","reviewAgent":"codex","isolation":"container","sampling":"always_on","timeoutSeconds":120}
@@ -82,6 +82,42 @@ Another coding agent can use a tool-enabled command adapter:
 The command reads an `obstudio.ci-skill/v2` request from stdin, loads the skill and references, and returns structured JSON on stdout. Audit responses contain `report` and `inventory`; verification responses contain `report` and `reviews`. Studio validates the response and writes report files. Update adapters that wrote output files directly. Native Codex and Claude Code runs receive only Studio's approved read/search tools; Studio computes code identity and runs the verifier. Follow `skills/references/organization-rules-ci.md` in the extracted package for stage behavior and output fields.
 
 The earlier `reviewCommand` adapter accepted only a review prompt. Migrate it to `skillCommand` with actual skill execution, or select a native agent. Agent CI rejects the old contract instead of silently using the separate reviewer. Existing LLM-off report validation is unchanged. An older runtime configuration containing an agent also selects the skill workflow.
+
+### Agent authentication
+
+Set `ciMode` to `agent` and choose `reviewAgent` in the runner's
+`policy/configuration.json`. Supply the selected agent's API key through the
+CI secret store. Keep credentials and login files outside the application
+checkout and report artifacts.
+
+**Codex.** Set `reviewAgent` to `codex`. Expose `OPENAI_API_KEY` during job
+setup and sign in before starting Studio.
+
+```sh
+printenv OPENAI_API_KEY | codex login --with-api-key
+```
+
+On a fresh runner, give each job its own private `CODEX_HOME`. Use that
+directory for both login and verification, and remove it when the job ends.
+See [Codex API-key authentication](https://learn.chatgpt.com/docs/auth#sign-in-with-an-api-key).
+
+**Claude Code.** Set `reviewAgent` to `claude-code` and expose
+`ANTHROPIC_API_KEY` to the verifier job. Studio starts Claude Code in
+non-interactive mode, where the CLI reads the key directly.
+See [Claude Code environment variables](https://code.claude.com/docs/en/env-vars#authentication).
+
+- **GitHub.** Add the key to the `organization-rules` environment secrets. Map
+  it to an environment variable of the same name in the **Verify with protected
+  code and policy** step of the [protected workflow](github.yml). For Codex, run
+  the login command in that step before `run.sh`.
+- **GitLab.** Add the key as a masked CI/CD variable in the application project
+  where the verifier job runs. To use a protected variable, enable access to
+  protected resources in merge request pipelines and protect both branches.
+  The user starting the pipeline needs permission to push to or merge into the
+  target branch. For MRs from unprotected feature branches, supply the key
+  through the dedicated verifier runner's secret store. For Codex, add the login
+  command to the controlled verifier job's `before_script`. See
+  [GitLab merge request access to protected variables](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/#control-access-to-protected-variables-and-runners).
 
 ### Approved repository rules
 
