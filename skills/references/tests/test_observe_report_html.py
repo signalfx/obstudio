@@ -21,6 +21,35 @@ from observe_report_fixtures import (
 
 
 class ObserveReportTest(unittest.TestCase):
+    def test_audit_header_shows_genai_ownership_without_opening_appendix(self) -> None:
+        for detected, expected in ((False, "No"), (True, "Yes")):
+            with self.subTest(detected=detected):
+                data = sample_report()
+                data["meta"]["genai_ownership_detected"] = detected
+                data["evidence"][-1]["finding"] = expected
+                if detected:
+                    data["genai_readiness"] = [{
+                        "surface": "Checkout assistant",
+                        "status": "covered",
+                        "evidence": "assistant.go:20",
+                        "required_signals": "assistant.request span",
+                        "owner": "assistant.go:20",
+                        "acceptance_criteria": "A bounded assistant.request span is emitted.",
+                        "impact": "Operators can locate assistant latency.",
+                    }]
+                report = MODULE.normalize_audit_report(data)
+
+                html = MODULE.render_html(report, MODULE.empty_selection(report))
+
+                header = html.split("</header>", 1)[0]
+                self.assertIn(f"GenAI ownership detected <b>{expected}</b>", header)
+                self.assertEqual(report["evidence"][-1]["finding"], expected)
+                self.assertLess(html.index("</header>"), html.index("Technical appendix"))
+                self.assertNotRegex(
+                    html,
+                    r"(?i)<h2\b[^>]*>\s*(?:GenAI|Incident)(?:\s+telemetry)?\s+readiness\b",
+                )
+
     def test_renders_splunk_agent_observability_as_nested_findings_subsection(self) -> None:
         report = MODULE.normalize_audit_report(
             sample_splunk_agent_observability_report()
@@ -63,11 +92,20 @@ const context = {
 vm.runInNewContext(payload.source + '\nrenderCards();', context);
 process.stdout.write(cards.innerHTML);
 """
-        for recommended_agent_stream in (False, True):
-            with self.subTest(recommended_agent_stream=recommended_agent_stream):
+        scenarios = (
+            (("required", "recommended"), ["OTEL-001", "OTEL-002", "AO-001", "AO-002"]),
+            (("required", "deferred"), ["OTEL-001", "OTEL-002", "AO-001", "AO-002"]),
+            (("recommended", "deferred"), ["OTEL-001", "OTEL-002", "AO-001", "AO-002"]),
+            (("required", "required"), ["OTEL-002", "OTEL-001", "AO-002", "AO-001"]),
+            (("recommended", "recommended"), ["OTEL-002", "OTEL-001", "AO-002", "AO-001"]),
+            (("deferred", "deferred"), ["OTEL-002", "OTEL-001", "AO-002", "AO-001"]),
+        )
+        for priorities, expected in scenarios:
+            with self.subTest(priorities=priorities):
                 data = sample_splunk_agent_observability_report()
-                if recommended_agent_stream:
-                    data["findings"][-1]["priority"] = "recommended"  # type: ignore[index]
+                for finding, priority in zip(data["findings"], priorities * 2):  # type: ignore[arg-type]
+                    finding["priority"] = priority
+                data["findings"].reverse()  # type: ignore[union-attr]
                 report = MODULE.normalize_audit_report(data)
                 html = MODULE.render_html(report, MODULE.empty_selection(report))
                 start = html.index("function renderCards() {")
@@ -87,7 +125,6 @@ process.stdout.write(cards.innerHTML);
                     check=True,
                 )
                 rendered = result.stdout
-                expected = ["OTEL-001", "OTEL-002", "AO-001", "AO-002"]
                 self.assertEqual(
                     re.findall(r'data-finding-id="([^"]+)"', rendered), expected
                 )
@@ -100,8 +137,8 @@ process.stdout.write(cards.innerHTML);
                 self.assertEqual(len(labels), len(set(labels)))
                 self.assertNotIn("OpenTelemetry findings", rendered)
                 ordinary, ao_section = rendered.split('<section class="finding-subsection"', 1)
-                self.assertEqual(re.findall(r'data-finding-id="([^"]+)"', ordinary), ["OTEL-001", "OTEL-002"])
-                self.assertEqual(re.findall(r'data-finding-id="([^"]+)"', ao_section), ["AO-001", "AO-002"])
+                self.assertEqual(re.findall(r'data-finding-id="([^"]+)"', ordinary), expected[:2])
+                self.assertEqual(re.findall(r'data-finding-id="([^"]+)"', ao_section), expected[2:])
 
     def test_display_groups_preserve_canonical_identity_and_selection(self) -> None:
         data = sample_splunk_agent_observability_report()

@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-audit",
-    "run_id": "20261207T192813426158Z",
+    "run_id": "20261209T185214534972Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -36,6 +36,24 @@
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
       "rubric_check_count": 11,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/logging-audit-contract",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 3,
+      "prompts": [
+        "logging-trial-1",
+        "logging-trial-2",
+        "logging-trial-3"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/logging-audit-contract.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 63,
       "runtime_check_count": 0
     },
     {
@@ -271,6 +289,24 @@
       "runtime_check_count": 0
     },
     {
+      "id": "java/springboot-basic/qual/logging-audit-contract",
+      "case": "java/springboot-basic",
+      "language": "java",
+      "service": "springboot-basic",
+      "prompt_count": 3,
+      "prompts": [
+        "logging-trial-1",
+        "logging-trial-2",
+        "logging-trial-3"
+      ],
+      "definition_path": "evals/java/springboot-basic/eval/qual/logging-audit-contract.json",
+      "eval_dir": "evals/java/springboot-basic",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 63,
+      "runtime_check_count": 0
+    },
+    {
       "id": "node/express-basic/qual/audit",
       "case": "node/express-basic",
       "language": "node",
@@ -285,6 +321,24 @@
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
       "rubric_check_count": 6,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "node/express-basic/qual/logging-audit-contract",
+      "case": "node/express-basic",
+      "language": "node",
+      "service": "express-basic",
+      "prompt_count": 3,
+      "prompts": [
+        "logging-trial-1",
+        "logging-trial-2",
+        "logging-trial-3"
+      ],
+      "definition_path": "evals/node/express-basic/eval/qual/logging-audit-contract.json",
+      "eval_dir": "evals/node/express-basic",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 63,
       "runtime_check_count": 0
     },
     {
@@ -333,7 +387,7 @@
       "eval_dir": "evals/python/ai-assistant-demo",
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
-      "rubric_check_count": 15,
+      "rubric_check_count": 14,
       "runtime_check_count": 0
     },
     {
@@ -595,6 +649,24 @@
       "runtime_check_count": 0
     },
     {
+      "id": "python/flask-basic/qual/logging-audit-contract",
+      "case": "python/flask-basic",
+      "language": "python",
+      "service": "flask-basic",
+      "prompt_count": 3,
+      "prompts": [
+        "logging-trial-1",
+        "logging-trial-2",
+        "logging-trial-3"
+      ],
+      "definition_path": "evals/python/flask-basic/eval/qual/logging-audit-contract.json",
+      "eval_dir": "evals/python/flask-basic",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 63,
+      "runtime_check_count": 0
+    },
+    {
       "id": "python/galileo-agent-demo/qual/audit",
       "case": "python/galileo-agent-demo",
       "language": "python",
@@ -657,7 +729,7 @@
       "eval_dir": "evals/python/model-directed-agent",
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
-      "rubric_check_count": 5,
+      "rubric_check_count": 6,
       "runtime_check_count": 0
     },
     {
@@ -674,6 +746,22 @@
       "skill_path": "skills/otel-audit",
       "sanity_check_count": 0,
       "rubric_check_count": 7,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "python/retrieval-tool-demo/qual/audit",
+      "case": "python/retrieval-tool-demo",
+      "language": "python",
+      "service": "retrieval-tool-demo",
+      "prompt_count": 1,
+      "prompts": [
+        "retrieval-inside-tool"
+      ],
+      "definition_path": "evals/python/retrieval-tool-demo/eval/qual/audit.json",
+      "eval_dir": "evals/python/retrieval-tool-demo",
+      "skill_path": "skills/otel-audit",
+      "sanity_check_count": 0,
+      "rubric_check_count": 3,
       "runtime_check_count": 0
     },
     {
@@ -727,16 +815,16 @@
     }
   ],
   "summary": {
-    "eval_count": 43,
-    "case_count": 59,
-    "prompt_count": 59,
+    "eval_count": 48,
+    "case_count": 72,
+    "prompt_count": 72,
     "sanity_check_count": 0,
-    "rubric_check_count": 370,
+    "rubric_check_count": 1128,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "87912fab85bb3a7948b30aa5eaaad02f4514a7e58b59b5de84e7ed9a25690a51",
+    "digest": "2cd4a23a744ea402683d8bc8cec44b1611642b027e003446c089d09992a0e9d5",
     "eval_kinds": [
       "rubric",
       "sanity"
@@ -744,36 +832,59 @@
     "evaluator_semantics_version": 1,
     "files": {
       "evals/codex-evals.validation.toml": "503794fa37e80a742e98969f1d4bbdd17d1f9cfe7d6607c4012498c43905b53e",
-      "evals/go/chi-basic/eval/qual/audit.json": "8490d21b5e0cbc481c0d08fa6fb164e98bb5a8e5c4bbb1bc5be28b0df073a84a",
+      "evals/go/chi-basic/Makefile": "1e53822fa0d1cf738f061685fad30cf9af1c8a48c7992e226e2737bb8079c7de",
+      "evals/go/chi-basic/README.md": "fc32b153461e31fd3cfeac069a48988fb7ba4c6d110c0554f91ab8ab9bab756a",
+      "evals/go/chi-basic/eval/qual/audit.json": "0f79d61ae894dafb102fb4fc43b92a6fa7f5c27816752e0c5e2be6e8d177f715",
       "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
-      "evals/go/chi-basic/main.go": "98fc93b9ffcd0a996424992672480e110976bbe4d721a8e3a5fefe96fb57512d",
-      "skills/otel-audit/SKILL.md": "8905f216133023a901ca719b9f1fddb471c85f228bec1f26c9535708022060c8",
+      "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
+      "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
+      "pytest-codex-evals/src/pytest_codex_evals/ab.py": "de8fd0d30c651316a8b70a6e1fdadac654be469b0ac1bd4bd213fe8f384e15a6",
+      "pytest-codex-evals/src/pytest_codex_evals/backends.py": "4782ac26e80298f4f566a1954353eae4eb90aee7201f203f38de28d1f8980514",
+      "pytest-codex-evals/src/pytest_codex_evals/codex_home.py": "233f358350c4c59b8d22cb711394bdb97cb7cb632ca29489713ebf9d59c25fa4",
+      "pytest-codex-evals/src/pytest_codex_evals/definitions/base.py": "94466ffa885ff7ec20367488c6acaf080cec3deb4fbc993143f8bbd8f8e09926",
+      "pytest-codex-evals/src/pytest_codex_evals/graders/__init__.py": "e400a17f1e5b7952e7c7924611b4a04daae2e6c69ea4afea7757920a8d6c42fb",
+      "pytest-codex-evals/src/pytest_codex_evals/graders/runtime.py": "6137ea5e6fd7d88b8ee581484a8706f7ae67154180f1b9d15495bca5853ed600",
+      "pytest-codex-evals/src/pytest_codex_evals/graders/sanity.py": "74ec2e78186a5fb08d98bb735ebde3cfc3ca30aa39465c667fc169643049edbf",
+      "pytest-codex-evals/src/pytest_codex_evals/graders/shared.py": "fa91817558a25c685074daaeaff2ae52d9adbdeab787b151f4208c70179cd593",
+      "pytest-codex-evals/src/pytest_codex_evals/plugin.py": "7a05446dc5d53e7478521dfcd051b5072b4ee0d1fcc1bf0d2e8cee0cf6ea15d7",
+      "pytest-codex-evals/src/pytest_codex_evals/report.py": "200fcb6484466f7a7475636ef353b9abb78a0b149474d5e2d31f857979075197",
+      "pytest-codex-evals/src/pytest_codex_evals/runner.py": "f2e7cffed969394b4d92dde476e119ec44499011ca1ae9119b6c58cd03fdf273",
+      "pytest-codex-evals/src/pytest_codex_evals/trace.py": "facfd05c543b902bdee997516fbb4f6eab7542e37b633638038afb80c80fb80b",
+      "skills/otel-audit/SKILL.md": "9df613e9a47d8cf9892fa2f74ea14b01f561a2cfb7282d5bcc49fc070221ca4b",
       "skills/otel-audit/scripts/observe_report.py": "b9f2ff513850d2b6405f47000cd0b6fe8697fd35d47a15e9adaee5fa10094f4d",
       "skills/otel-audit/scripts/scan_python_otel_topology.py": "dc16553cdd3f89052bd4f8ececeaaacdce398c93dad3d6914cfa05f5d64f0fc0",
       "skills/otel-audit/tests/test_scan_python_otel_topology.py": "cf430e62143ef17b693555383cafef06f056c582f9c586ab23b9a4bf401a073e",
-      "skills/references/consumers.json": "ae3220649f82e431931a4918c39737e4136901d6c2cb0ae14e297982815547bd",
+      "skills/references/consumers.json": "69bc8375f637a0e491b6fa7deb2cca09b496e015a49dbd1b224b98730fb38a4c",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
+      "skills/references/languages/go.md": "26f847c42e372c0e8029d505336ff242e9bf168c320f5b0869b335a0f9d18009",
+      "skills/references/languages/java.md": "638f6efa1c1ca722be2a3eb9668bec1b5ac52dca34f1b0195edfae7a23596200",
+      "skills/references/languages/node.md": "f61203ccf4db69629072f3fcef7fd3c26c44aedb35ac7ce4fe3384cc773d320f",
+      "skills/references/languages/python.md": "5a2f33c1700533657a40ee94fc77b81a53ae3e38069b71ed60211dfe751d6525",
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
-      "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
+      "skills/references/local-otlp-receiver.md": "7f7b542ec888a05d5f38d6aa41bb040c276e6f24eddba1b0097178446519ed69",
+      "skills/references/logging-readiness.md": "d8d5c826843555eaa51598baada3c036b0fcd1de4cd49dc6fa8ce576b612c6a9",
       "skills/references/organization-rules-ci.md": "bdbe18e1d3f67da316e2b9df23f58abfaf810ad27ebffe98fe3c6bfd05b74702",
       "skills/references/organization-rules-preflight.md": "367f4451e134d78442c74b36206a560442cee3d9118b5a7f861cee85b25131c1",
       "skills/references/report-flow-contract.md": "c4cfe401871e9d106dcf49240b9115978f11400df5aeacc9a9f2208b6fbd3301",
-      "skills/references/scripts/observe_report.py": "86928bb26b02d964af81b447fcab87921edc9126e2fd668cb9222c7b4178dd29",
-      "skills/references/scripts/observe_report_core.py": "f24fe7ee13da877a1f3e37ab762701a91f39cc19712f024bdf708704366fc444",
-      "skills/references/scripts/observe_report_html.py": "8b4a8a6379db7938241eefd8c2554b0a647771d183caf5f2c34f13c187b00f37",
+      "skills/references/scripts/observe_report.py": "25fafcbb6fc3b37ab450d6a74af3752087920229152e959835b8023fd9128690",
+      "skills/references/scripts/observe_report_core.py": "3d713442991894e1816b397b2bfef052a9dcd776540656780725116551ae80aa",
+      "skills/references/scripts/observe_report_html.py": "a1c961225cd94ab00a6ecb0cde4c0eae5b2bac247ef25f0bbe7a9a593efaadfc",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
-      "skills/references/splunk-agent-observability.md": "819faa9e9f27d2b1b41c13980809801fa242c9b6309eb4eae854688a538f4bf4",
+      "skills/references/splunk-agent-observability.md": "8f944de6e415b9ebaa01941cccb7af328caf3e19a2d1d33d2a58f4455ee1df0e",
       "skills/references/splunk-api.md": "9e1c638466c7b7ec168f68c7700821a1311e89e0db15d87bf49322d95df010cb",
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
       "skills/references/tests/observe_report_fixtures.py": "8ccd71d395b44d0d64c77607c19ede63bb275b153dbab4766450b7be990ef493",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
       "skills/references/tests/test_observe_report_flow.py": "795ef358be0fc101d47b72335f1a3447b5333535cc828e33a8a759faaba1c422",
-      "skills/references/tests/test_observe_report_html.py": "984d323e15e8f12a314c6864b729040190c0cf5764bb981eb35a0a0a443d0a66",
+      "skills/references/tests/test_observe_report_html.py": "f802408068695889f62b39950081bd7b1b3cc66bc3f5be91a1d5fbfd706a09b5",
       "skills/references/tests/test_observe_report_organization.py": "dbc3964fb64ab03c2e13c47485607774af47e9a6fc0fac5bafbb5d90f7f6cd3a",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
+      "evals/go/chi-basic/eval/qual/logging-audit-contract.json": "0ffb9cabae96dffc227d537e78e1d57f94a119dd10b3704dbf9af835aac1d034",
+      "evals/rubrics/logging-common.json": "1076c8a84a27f319bb0ee263fd71f2909301570e884d5f8d5bf0388e9774c4a0",
+      "evals/rubrics/logging-go-additions.json": "1a3c025779dafe4f1c40639405d633d55669d77c65bc517f5ebf718526a614e2",
       "evals/go/chi-basic/eval/qual/otel-audit-ci-assessments.json": "91ee04000463bc8cb01ee6dc33fca163f87a855ff6a00094ebe63ca060fbe7db",
       "evals/go/chi-basic/eval/qual/otel-audit-ci.json": "5c0cb9199bd4b90ecb31c82bc3313d3e31d931266ad61d01aaf93bc18bbea1f2",
       "evals/go/chi-basic/eval/qual/otel-audit-organization-report-rendering.json": "8aefe4a0138333391ccdf999a0fa48b1995df4af2f4e9c4c451413fb47527468",
@@ -855,15 +966,23 @@
       "evals/java/kafka-streams/src/main/java/com/example/streaming/StreamProcessingModule.java": "d25445d8697923d6389f7f891e46372f5ed822ae322ca55a558ca8855fb1d406",
       "evals/java/kafka-streams/src/main/resources/simplelogger.properties": "3294bddc68c65069b77ec48d1c84ecb1d26a59e697413f86ec1da386155ec66d",
       "evals/java/kafka-streams/src/test/java/com/example/streaming/OrderStreamTopologyTest.java": "ac6d6948bd24050982b1a6eaca082f70469c468e5ffdad1f9eec4efd438e8ef1",
+      "evals/java/springboot-basic/Makefile": "585f129a825d0f95858d4a179a9147012b0076c774467e727b7407fcbe539bf3",
+      "evals/java/springboot-basic/README.md": "c6cda9ac126f2a46cb0533288136832535e7ce0694425d79d09cc4658074c183",
       "evals/java/springboot-basic/eval/qual/audit.json": "b09739f420ec7ee1b82f069339caba33bf9a21e1809dde14235213d385651962",
       "evals/java/springboot-basic/pom.xml": "0ae7ad95e63cb57d3ec8fb7f51b7ef2e9a5817c70034af8e82a105816114e351",
       "evals/java/springboot-basic/src/main/java/com/example/tasks/Task.java": "97437951adcb1592b1f4e48af10f799501858ed40949575f8278d9a644f80cfc",
-      "evals/java/springboot-basic/src/main/java/com/example/tasks/TaskController.java": "a32f9883586bd13b5ecf6f015f587b25ac696a55423398a01e3fe1619f9020fa",
-      "evals/java/springboot-basic/src/main/java/com/example/tasks/TasksApplication.java": "2aeefcee33840914b4118f0b6615205c37ae50ecf5cb774c32a6f5d9431f62c5",
-      "evals/java/springboot-basic/src/main/resources/application.properties": "80bbb064ac6230150fdb6db61f2ce53248fbf798026e4828c3cb5d4c5f9998fd",
-      "evals/node/express-basic/app.js": "e21a658ea62dd0aba6890cb8514a37eb08d10282ae078165473371db042934b5",
-      "evals/node/express-basic/eval/qual/audit.json": "11fd51385d462669745f57fe10f070186605ec6a498348b54813f92181c2c77e",
-      "evals/node/express-basic/package.json": "9a6b2e4619c27d59d7911017d38caf37cecc4c5dc0a443b7eabd54ce0c554ae9",
+      "evals/java/springboot-basic/src/main/java/com/example/tasks/TaskController.java": "ccace7793ab0b02f7b20d3ae8c0698451f45734ad6a25f5147c9f0fff71fdbfa",
+      "evals/java/springboot-basic/src/main/java/com/example/tasks/TasksApplication.java": "0db42555e6ac0ec5d3c352d526ed0b5bdbb5cf6a0087ed2fe68b4ec62b0bab0b",
+      "evals/java/springboot-basic/src/main/resources/application.properties": "b90fa8737a65764df11a6814c6481fc53c6f092da294e73c3887d684c2a48f7b",
+      "evals/java/springboot-basic/eval/qual/logging-audit-contract.json": "aba919b4ccdea4c6a62b162015c9153412b4943348776f1a251378348e4e9b64",
+      "evals/rubrics/logging-java-additions.json": "2cef57ca1beada77cc3cfc7f394f1c626003eadf8eeaa19532bf60d6461b40f7",
+      "evals/node/express-basic/Makefile": "d4281caa3b0fb72004b2e1e52997647f5984fff575fd1f9f3752149b935ac206",
+      "evals/node/express-basic/README.md": "06490b9f7b3f5612f2103f43c4ea3f5658941fcfc99a673fd3652e38e1c926f3",
+      "evals/node/express-basic/app.js": "7dc0b120a9cb78d104c8c5de73f45cc07e44cf1648421d7849daa159326ceaef",
+      "evals/node/express-basic/eval/qual/audit.json": "ae31869e4dc86c52f4d706479628e893fe8dd906ba0f9b85be71c7dda45e6f0a",
+      "evals/node/express-basic/package.json": "86da429b63d49286cb8f5663ed940138bcc08b979d585b170b6064383a70eb28",
+      "evals/node/express-basic/eval/qual/logging-audit-contract.json": "b25c56dddbcf0f23e79aa48a55dfaa7ce8f7f19e4975b0875d684034db1dc09a",
+      "evals/rubrics/logging-node-additions.json": "6cbe7694acc27e1c368c609c14697711fb4677999f33fbc37e81f9e1a7571f2c",
       "evals/python/ai-assistant-demo/Makefile": "3603e3404f82d150e09de40be763c2213a05185cd302c7d2426eee61f44260b1",
       "evals/python/ai-assistant-demo/README.md": "eebd4711ef5b6d9325e15d0488b43da6b3fde8bc48ffff91fa44841fd1dfaf0e",
       "evals/python/ai-assistant-demo/app.py": "fa5e1ef6707b71d0faec679ba88c81052382b85b42e895ee484454fbfd056f1e",
@@ -872,14 +991,14 @@
       "evals/python/ai-assistant-demo/eval_runner.py": "6b685cf5472871a9b227e652e47fd23a68b5ffe38021d4b6f3802236be65e2c8",
       "evals/python/ai-assistant-demo/load_demo.py": "a33aef8a368b24c3351f46722f2caab5ecf4b2791a998b058d7c4a458ff8f2e0",
       "evals/python/ai-assistant-demo/pyproject.toml": "90be0bda1c6147fc324325b0f8a65a82499d65840df190a76b633c992e511f00",
-      "evals/python/ai-assistant-demo/eval/inputs/ao-target-handoff-validator-snapshot.json": "833fa1a788c18535c52a07bf9460074576853198f0ebb9bf8f8ef95093bd3d61",
-      "evals/python/ai-assistant-demo/eval/inputs/finding-group-snapshot.json": "b32f26aa416f1269ea44a53c6135ef044ecc6de2ff129f4d2d6dd618437c06d8",
+      "evals/python/ai-assistant-demo/eval/inputs/ao-target-handoff-validator-snapshot.json": "2bf9b6781dfac3f02bae4e50757e91f4bd4a1ee9be86f97175b0015cbaec9388",
+      "evals/python/ai-assistant-demo/eval/inputs/finding-group-snapshot.json": "aaa344c0c2a7998f01b260f7e78eef5f8b8e6d9deb3feadc0d89b9502bcbe1b4",
       "evals/python/ai-assistant-demo/eval/qual/ao-target-handoff-audit.json": "e421dc92e771203801606c062fc920cf2c0cfedcd250a349d46dc0d915ee43db",
       "evals/python/ai-assistant-demo/eval/inputs/audit-decorator-logs-evidence.json": "bb988baf21ad1b827fbcd9298a2f55348d24e457efad3fbb4906645c2a4fc429",
       "evals/python/ai-assistant-demo/eval/qual/audit-focused-decorator-logs.json": "8f1015406d832f2e1e1c3d120f32c31019a11e03020f0a45cb53d3f253f43228",
       "evals/python/ai-assistant-demo/eval/inputs/audit-metadata-capability-evidence.json": "d7f7221d0cb706edd87fc050b307f78a0d569308bb10fd8c93345d3fb919a113",
       "evals/python/ai-assistant-demo/eval/qual/audit-focused-metadata.json": "b304b84bfe791a2ea3afd1b84fcc550d2dd597ae658fba4a5c967de88d2ab523",
-      "evals/python/ai-assistant-demo/eval/qual/audit.json": "0e3776a61e36b8fe5508d7154a98d060d4b10265589e2d2e800feee0ad82cc4b",
+      "evals/python/ai-assistant-demo/eval/qual/audit.json": "1158f9d0ca82f221c1d094368977f3e86e21eb3ba3791eb981dbd9909fa65a45",
       "evals/python/ai-assistant-demo/eval/qual/content-coverage-audit.json": "74461bcbb6962e170a3007ed1e9fc5f0a87b6b937724bc458737cf5f6edbd5c5",
       "evals/python/ai-assistant-demo/eval/qual/env-resource-plan.json": "026b97d41307156e6faaa7e2b8013001478c10343c524e75ad92c0dd25bc085a",
       "evals/python/ai-assistant-demo/eval/qual/finding-group-audit.json": "ba3ab0d4ab99f4b165a9dd48c9a2cb71dd860dc85b45365de4551c26ea2bc3d7",
@@ -934,10 +1053,13 @@
       "evals/python/fastapi-celery/eval/qual/audit.json": "5c7fd1196b7ea5afe030c6e0e6d1f1719a2189a65c36c32546e9e2a3c8111cf3",
       "evals/python/fastapi-celery/pyproject.toml": "486ece182067449ec1cbd8f0cdb18184cfe0278fedb7fee81e9c6975da0e1e79",
       "evals/python/fastapi-celery/worker.py": "ac138d80a191757a1dba95cc57d6f69628486e9aee73efa8925d605e72ccd65d",
-      "evals/python/flask-basic/Makefile": "9638ea37751505b6f4a4018a30477ad3c69633c7669796322e1738d7b75a0bbe",
-      "evals/python/flask-basic/app.py": "5fcca84aacb85fb64cceec468d669718b163566742c5a7343bd65316923e840c",
+      "evals/python/flask-basic/Makefile": "f79ca681bdb892c85f084449a8bc6bbdbfa632ef7cb3bff8a3ff294bb2686028",
+      "evals/python/flask-basic/README.md": "cea8cb0996a181247dc6256ad4947f1ce4d928a11338c4adc54f5d4e7ccd8e3b",
+      "evals/python/flask-basic/app.py": "1209172394d85fc8244799b9ea13d0633ef39b9cedb4b1f1e95190fedb2903de",
       "evals/python/flask-basic/eval/qual/audit.json": "0c0251332a39010a7b9231589ecfe6186700c030180212860b8798a2d3c25080",
       "evals/python/flask-basic/pyproject.toml": "3b624f5c0a1c9766603fc0e591341e7fe8cd44af5386521970f30673d34e6c8f",
+      "evals/python/flask-basic/eval/qual/logging-audit-contract.json": "239b98ab3862f01f62e257435b1b6f558272f37be4f2f31cdf541427bcd9b3be",
+      "evals/rubrics/logging-python-additions.json": "0a45ce10a6985e5c2648c4a2570477fc460113197fc94294d15f4bbca2589607",
       "evals/python/galileo-agent-demo/Makefile": "1f3e270ffa03c9a0c7547c2257f0d24728b656188df435c618ff8ddd2da47c34",
       "evals/python/galileo-agent-demo/README.md": "3157a99bf5edd856f8eb9856770727f721c0196e94985e5064288e85043c4938",
       "evals/python/galileo-agent-demo/agent.py": "4aaff22556af904048ceb3febb342184ea8c84ce6c88053f1352b93e7abf89ed",
@@ -967,11 +1089,13 @@
       "evals/python/model-directed-agent/requirements.txt": "db09e53078192128053fbc35c0c970233d26af43535e63090738aa6d0f1d042b",
       "evals/python/model-directed-agent/roles.py": "8d254346b01cbcf7bda6d38778732d44656ff585b5f0fbb56bdf3f65d818bbdc",
       "evals/python/model-directed-agent/templates/index.html": "499ff2bfcefb3e0263b6c2af41f7d81a1dc20c1417854350bcf44b9465e6ce81",
-      "evals/python/model-directed-agent/eval/inputs/agent-resource-cases.json": "1dc1244eb619248ccfda204d8b4d03131aaccdeb7312b21e1fe4232025a9b7f2",
+      "evals/python/model-directed-agent/eval/inputs/agent-resource-cases.json": "947569929b2a9f6e983ccfeba8b6293814aa1bf8ca9d1700780dbfdcbdb87d75",
       "evals/python/model-directed-agent/eval/inputs/sdk-local-routing-evidence.json": "2b10f295f7cf2049bd168f3d30d89d12756f63c1ec3c47c42753610cf5b710e1",
-      "evals/python/model-directed-agent/eval/qual/connection-modes-audit.json": "7f4b4e9dbda4b8d8144dd77b0a2906f8d5953a269f05cc59c255889c558a5768",
+      "evals/python/model-directed-agent/eval/qual/connection-modes-audit.json": "62a4004dfb2005105706267ead2e08ed71bc473ab5c946fc9264160ed6c710d6",
       "evals/python/model-directed-agent/eval/inputs/routing-acceptance-counterexamples.json": "aab834050aeb8b4ef2b1c24dd7962dc0d15fe0d80623c936080ac327af69e0aa",
       "evals/python/model-directed-agent/eval/qual/resource-table-audit.json": "a02291d9af8f8fb1e2d04b4bbc72d2c25542f7fc8c5b766674787d75fb804c74",
+      "evals/python/retrieval-tool-demo/app.py": "b6f69311a457974e43ea8c71ce6cd95e5c0774ca046d804801cfd94edc465775",
+      "evals/python/retrieval-tool-demo/eval/qual/audit.json": "330843bd4f9cbfd79fe70f598260acaa7642f260636c7997457c0f9528a09e2c",
       "evals/python/splunk-ao-integration-demo/decorator_app.py": "65cbdeb9ba515386d6f122ae085bd299f640952cf3e338c76bc285c8df01cd56",
       "evals/python/splunk-ao-integration-demo/eval/qual/audit.json": "b0131ecd6235022f8276935e6cc777e27036d3b8c06e91cad9f142ffa0f88600",
       "evals/python/splunk-ao-integration-demo/existing_otel_app.py": "11103e93e200d4f35bb2e3c230ca06da3cbc9180af105baa2a4caa9bec9c81d4",
@@ -989,7 +1113,12 @@
     "shared_reference_consumers": [
       "skills/references/genai-readiness.md",
       "skills/references/incident-readiness.md",
+      "skills/references/languages/go.md",
+      "skills/references/languages/java.md",
+      "skills/references/languages/node.md",
+      "skills/references/languages/python.md",
       "skills/references/local-otlp-receiver.md",
+      "skills/references/logging-readiness.md",
       "skills/references/organization-rules-ci.md",
       "skills/references/organization-rules-preflight.md",
       "skills/references/report-flow-contract.md",
@@ -1010,6 +1139,27 @@
         "definition_path": "evals/go/chi-basic/eval/qual/audit.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "readiness-review",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "logging-trial-1",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "logging-trial-2",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "logging-trial-3",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
@@ -1181,6 +1331,27 @@
         "eval_inputs": []
       },
       {
+        "definition_path": "evals/java/springboot-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/java/springboot-basic",
+        "prompt_id": "logging-trial-1",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/java/springboot-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/java/springboot-basic",
+        "prompt_id": "logging-trial-2",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/java/springboot-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/java/springboot-basic",
+        "prompt_id": "logging-trial-3",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
         "definition_path": "evals/node/express-basic/eval/qual/audit.json",
         "fixture_dir": "evals/node/express-basic",
         "prompt_id": "direct",
@@ -1191,6 +1362,27 @@
         "definition_path": "evals/node/express-basic/eval/qual/audit.json",
         "fixture_dir": "evals/node/express-basic",
         "prompt_id": "readiness-review",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/node/express-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/node/express-basic",
+        "prompt_id": "logging-trial-1",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/node/express-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/node/express-basic",
+        "prompt_id": "logging-trial-2",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/node/express-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/node/express-basic",
+        "prompt_id": "logging-trial-3",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
@@ -1390,6 +1582,27 @@
         "eval_inputs": []
       },
       {
+        "definition_path": "evals/python/flask-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/python/flask-basic",
+        "prompt_id": "logging-trial-1",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/python/flask-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/python/flask-basic",
+        "prompt_id": "logging-trial-2",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/python/flask-basic/eval/qual/logging-audit-contract.json",
+        "fixture_dir": "evals/python/flask-basic",
+        "prompt_id": "logging-trial-3",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
         "definition_path": "evals/python/galileo-agent-demo/eval/qual/audit.json",
         "fixture_dir": "evals/python/galileo-agent-demo",
         "prompt_id": "galileo-native-default",
@@ -1445,6 +1658,13 @@
           "eval/inputs/agent-resource-cases.json",
           "eval/inputs/routing-acceptance-counterexamples.json"
         ]
+      },
+      {
+        "definition_path": "evals/python/retrieval-tool-demo/eval/qual/audit.json",
+        "fixture_dir": "evals/python/retrieval-tool-demo",
+        "prompt_id": "retrieval-inside-tool",
+        "eval_kind": "rubric",
+        "eval_inputs": []
       },
       {
         "definition_path": "evals/python/splunk-ao-integration-demo/eval/qual/audit.json",
