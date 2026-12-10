@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 )
 
@@ -179,7 +181,14 @@ func submittedReport(ctx context.Context, directory string, data []byte, file *F
 	if r.Status != "PASS" && r.Status != "REVIEWED" {
 		return errors.New("instrumentation results are missing or unfinished")
 	}
-	seen := map[string]bool{}
+	type reportedCheck struct{ rule, target, testCase string }
+	cases := map[reportedCheck]bool{}
+	reportedRules := map[string]bool{}
+	approvedRules := map[string]Rule{}
+	applicationTargets, routeTargets := map[string]bool{}, map[string]bool{}
+	for _, rule := range file.Rules {
+		approvedRules[rule.ID] = rule
+	}
 	for _, check := range r.Checks {
 		if len(check.Attempts) == 0 {
 			return fmt.Errorf("rule %s has no completed result", check.Rule.ID)
@@ -188,14 +197,42 @@ func submittedReport(ctx context.Context, directory string, data []byte, file *F
 		if last.Status != "PASS" || last.Bindings.Code != reportCode || last.Bindings.Rules != file.Hash {
 			return fmt.Errorf("rule %s has an unfinished or stale result", check.Rule.ID)
 		}
-		seen[check.Rule.ID] = true
+		rule, approved := approvedRules[check.Rule.ID]
+		if !approved {
+			continue
+		}
+		reportedRules[rule.ID] = true
+		if rule.appliesToRoutes() {
+			routeTargets[check.Target.ID] = true
+		} else {
+			applicationTargets[check.Target.ID] = true
+		}
+		cases[reportedCheck{rule.ID, check.Target.ID, check.Case}] = true
 	}
+	// Basic CI uses only targets reported under approved rules. It applies
+	// every rule in that scope to each target the report already identifies.
+	applications := slices.Sorted(maps.Keys(applicationTargets))
+	routes := slices.Sorted(maps.Keys(routeTargets))
 	for _, rule := range file.Rules {
-		if !seen[rule.ID] {
+		if !reportedRules[rule.ID] {
 			return fmt.Errorf("instrumentation results are missing rule %s", rule.ID)
 		}
+		targets := applications
+		if rule.appliesToRoutes() {
+			targets = routes
+		}
+		for _, target := range targets {
+			for _, testCase := range rule.Cases {
+				if !cases[reportedCheck{rule.ID, target, testCase}] {
+					if target == "" {
+						return fmt.Errorf("instrumentation results are missing required test case %s for rule %s; rerun verification", testCase, rule.ID)
+					}
+					return fmt.Errorf("instrumentation results are missing required test case %s for rule %s on target %s; rerun verification", testCase, rule.ID, target)
+				}
+			}
+		}
 	}
-	seen = map[string]bool{}
+	seen := map[string]bool{}
 	for _, g := range document.Guidance.Guidance {
 		if g.Bindings.Code != reportCode || g.Bindings.Rules != file.Hash || (g.Status != "agent_reviewed" && g.Status != "not_applicable") {
 			return fmt.Errorf("written rule %s has an unfinished or stale result", g.ID)
