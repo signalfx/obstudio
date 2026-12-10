@@ -58,32 +58,37 @@ func digestLinkedSource(root *os.Root, name string) (string, error) {
 
 // SourceFileInfo resolves inside root and identifies generated metadata targets.
 func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
+	info, _, excluded, err := sourceFileInfo(root, name)
+	return info, excluded, err
+}
+
+func sourceFileInfo(root *os.Root, name string) (os.FileInfo, string, bool, error) {
 	info, err := root.Stat(name)
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	base, err := filepath.EvalSymlinks(root.Name())
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	target, err := filepath.EvalSymlinks(filepath.Join(base, name))
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	relative, err := filepath.Rel(base, target)
 	if err != nil || !filepath.IsLocal(relative) {
-		return nil, false, errors.New("linked source escapes application directory")
+		return nil, "", false, errors.New("linked source escapes application directory")
 	}
 	relative = filepath.ToSlash(relative)
 	if excludedSourcePath(relative) {
-		return info, true, nil
+		return info, relative, true, nil
 	}
 	component, _, nested := strings.Cut(relative, "/")
 	ancestor := info
 	if nested {
 		ancestor, err = root.Stat(filepath.FromSlash(component))
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
 	}
 	// Case aliases may name the same metadata directory on one filesystem and
@@ -91,10 +96,10 @@ func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
 	for _, metadata := range []string{".observe", ".obstudio", ".git"} {
 		entry, err := root.Lstat(metadata)
 		if err == nil && entry.Mode()&os.ModeSymlink == 0 && os.SameFile(ancestor, entry) {
-			return info, true, nil
+			return info, relative, true, nil
 		}
 	}
-	return info, false, nil
+	return info, relative, false, nil
 }
 
 func excludedSourcePath(name string) bool {

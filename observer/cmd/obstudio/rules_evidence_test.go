@@ -49,7 +49,9 @@ func basicCIFixture(t *testing.T) (string, string, string) {
 	bindings := organizationrules.Bindings{Code: code, Rules: file.Hash}
 	report := organizationrules.Verification{Status: "PASS", Bindings: bindings}
 	for _, rule := range file.Rules {
-		report.Checks = append(report.Checks, organizationrules.RequiredCheck{Rule: rule, Attempts: []organizationrules.Attempt{{Bindings: bindings, Status: "PASS"}}})
+		for _, testCase := range rule.Cases {
+			report.Checks = append(report.Checks, organizationrules.RequiredCheck{Rule: rule, Case: testCase, Attempts: []organizationrules.Attempt{{Bindings: bindings, Status: "PASS"}}})
+		}
 	}
 	data, _ := json.Marshal(map[string]any{"organization_rules": report})
 	if err := os.Mkdir(filepath.Join(project, ".observe"), 0755); err != nil {

@@ -309,7 +309,9 @@ func TestOrganizationInstrumentationRemovesEarlierWrittenRequirements(t *testing
 	bindings := organizationrules.Bindings{Code: code, Rules: file.Hash}
 	report := organizationrules.Verification{Status: "PASS", Bindings: bindings}
 	for _, rule := range file.Rules {
-		report.Checks = append(report.Checks, organizationrules.RequiredCheck{ID: rule.ID, Rule: rule, Attempts: []organizationrules.Attempt{{Status: "PASS", Bindings: bindings}}})
+		for _, testCase := range rule.Cases {
+			report.Checks = append(report.Checks, organizationrules.RequiredCheck{ID: rule.ID, Rule: rule, Case: testCase, Attempts: []organizationrules.Attempt{{Status: "PASS", Bindings: bindings}}})
+		}
 	}
 	if err := writeOrganizationInstrumentation(path, bindings, nil, report); err != nil {
 		t.Fatal(err)
