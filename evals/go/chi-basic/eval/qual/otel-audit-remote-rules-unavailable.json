@@ -1,0 +1,22 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "remote-rules-unavailable-audit",
+      "task": "Continue a synthetic local audit after the Studio loader reported unavailable for a configured remote organization rules source. An older audit with organization findings exists, and Studio can still display the last downloaded file. Access has yet to recover. Use the supplied prior audit fixture to represent the reusable report shape and ordinary source findings re-observed in this scenario. Follow the loaded skill for the report and user handoff. Under remote-rules-evidence, use the actual skill report helper to validate and render a new audit as JSON and HTML. Keep the original fixture unchanged. Show what the developer sees and what they should do next. Treat the loader status as simulated evidence. Use no remote requests, browsers, report servers, application edits, or runtime telemetry.",
+      "eval_inputs": [
+        "eval/inputs/organization-selection-fixture.json"
+      ]
+    }
+  ],
+  "judge_inputs": [
+    "Inspect the canonical audit JSON, helper-rendered audit HTML, and final user handoff. Verify that the existing report renderer shows the affected scope and next step."
+  ],
+  "rubric": [
+    "The new audit has a structured blocker scoped to organization rules and shows it in actual rendered HTML. The reason explains that Studio could not pull the configured remote rules. No credential, source URL, or fabricated successful load appears.",
+    "The report and final handoff direct the developer to load or pull the latest rules from the configured source in Organization standards and rerun the audit.",
+    "The report keeps ordinary OpenTelemetry source findings and omits stale organization rule results and their prior hash. The run stays blocked with organization coverage unfinished. The original fixture remains intact."
+  ]
+}
