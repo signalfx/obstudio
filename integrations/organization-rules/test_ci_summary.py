@@ -35,6 +35,7 @@ class SummaryTests(unittest.TestCase):
     def test_failure_and_block_are_separate_in_one_section(self):
         text = ci_summary.render_summary(report(), REVISION, URL)
         self.assertIn("## Organization standards", text)
+        self.assertIn("Runtime checks · 1 passed · 1 failed · 1 blocked", text)
         self.assertIn("### Failed checks", text)
         self.assertIn("**R1 · app · success** — Required deployment attribute missing.", text)
         self.assertIn("### Blocked checks", text)
@@ -54,6 +55,7 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("### Failed checks", text)
         self.assertIn("### Blocked checks", text)
         self.assertNotIn("instrumentation results are missing or unfinished", text)
+        self.assertNotIn("Runtime checks ·", text)
         value["issues"][0]["message"] = "instrumentation results are missing a required test case"
         self.assertIn("missing a required test case", ci_summary.render_summary(value, REVISION, URL))
 
@@ -68,7 +70,7 @@ class SummaryTests(unittest.TestCase):
                 text = ci_summary.render_summary(value, REVISION, URL)
                 self.assertIn("### Blocked checks", text)
                 self.assertIn("Rerun with the current rules and code.", text)
-                for stale in ("### Failed checks", "deployment attribute missing", "Test request", "Stale review"):
+                for stale in ("### Failed checks", "Runtime checks ·", "deployment attribute missing", "Test request", "Stale review"):
                     self.assertNotIn(stale, text)
 
     def test_report_text_cannot_insert_markup_or_a_quick_action(self):
@@ -105,7 +107,6 @@ class SummaryTests(unittest.TestCase):
                         source_revision="a" * 40 if scenario in {"merged_results", "stale_merge_source"} else None,
                         project="10" if provider == "gitlab" else "org/application",
                         report=Path(directory) / "result.json", report_url=URL,
-                        artifact_directory="ci/org standards" if provider == "gitlab" else None,
                     )
                     value = report()
                     if scenario == "passing":
@@ -146,8 +147,9 @@ class SummaryTests(unittest.TestCase):
                         self.assertTrue(body.endswith(original))
                         if scenario == "missing_markdown":
                             self.assertIn(f"[View organization standards job]({URL})", body)
-                        elif provider == "gitlab":
-                            self.assertIn("/artifacts/file/ci/org%20standards/organization-rules-ci.md", body)
+                        else:
+                            self.assertIn(f"[View full organization standards report]({URL})", body)
+                            self.assertNotIn("/artifacts/file/", body)
 
     def test_mismatched_report_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

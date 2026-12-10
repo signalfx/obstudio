@@ -167,9 +167,10 @@ version, mismatched files, and agent decisions when applicable.
 ### Organization standards on PRs and MRs
 
 The protected workflows can add an **Organization standards** section to the
-PR or MR description. It shows failed and blocked organization checks for the
-tested commit and links to the full CI report. When the checks pass, Studio
-removes its section. The job result still controls the merge check.
+PR or MR description. It shows runtime totals when available and lists failed
+and blocked organization checks. The full report opens in the GitHub Actions
+summary or the GitLab job log. When the checks pass, Studio removes its section.
+The job result still controls the merge check.
 
 - In the protected GitHub workflow, set `ORG_RULES_PUBLISH_SUMMARY` to `true`.
   Give the existing GitHub App Pull requests write access in addition to its

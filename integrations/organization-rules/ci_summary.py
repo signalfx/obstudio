@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 from urllib.error import URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 START = "<!-- obstudio-organization-standards:start -->"
@@ -80,6 +80,14 @@ def render_summary(report, revision, report_url, report_available=True):
         add(status, "", message)
 
     lines = ["## Organization standards", "", f"Commit `{revision[:12]}`"]
+    if runtime:
+        outcomes = ("PASS", "FAIL", "BLOCKED")
+        counts = {status: 0 for status in outcomes}
+        for check in runtime:
+            if check["status"] in counts:
+                counts[check["status"]] += 1
+        totals = (f"{counts[status]} {label}" for status, label in zip(outcomes, ("passed", "failed", "blocked")))
+        lines.extend(("", "Runtime checks · " + " · ".join(totals)))
     for status, heading in (("FAIL", "Failed checks"), ("BLOCKED", "Blocked checks")):
         if not rows[status]:
             continue
@@ -140,9 +148,6 @@ def publish(args, call):
     report = read_report(args.report, args.revision)
     link = validate_url(args.report_url)
     report_available = args.report.with_suffix(".md").is_file()
-    if args.artifact_directory and report_available:
-        location = quote(args.artifact_directory.strip("/"), safe="/")
-        link += f"/artifacts/file/{location}/organization-rules-ci.md"
     summary = render_summary(report, args.revision, link, report_available)
 
     change = call("GET", path)
@@ -177,7 +182,6 @@ def main():
     parser.add_argument("--source-revision")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--report-url", required=True)
-    parser.add_argument("--artifact-directory")
     args = parser.parse_args()
 
     try:

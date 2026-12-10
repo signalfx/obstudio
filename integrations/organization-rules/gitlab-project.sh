@@ -13,7 +13,7 @@ publish_summary() {
       --api "$CI_API_V4_URL" --project "$APPROVED_PROJECT_ID" --number "${CI_MERGE_REQUEST_IID:-0}" \
       --revision "$CI_COMMIT_SHA" --source-revision "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" \
       --pipeline "$CI_PIPELINE_ID" --report "$artifacts/organization-rules-ci.json" \
-      --report-url "${CI_JOB_URL:-}" --artifact-directory "$report_directory" || \
+      --report-url "${CI_JOB_URL:-}" || \
       printf 'Organization standards section could not be updated. See the verifier job report.\n' >&2
   fi
 }
