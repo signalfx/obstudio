@@ -2,6 +2,22 @@
 # Run only from organization-owned CI configuration on its dedicated runner.
 set -euo pipefail
 
+summary_token="${ORG_RULES_SUMMARY_TOKEN:-}"
+export -n summary_token
+unset ORG_RULES_SUMMARY_TOKEN
+summary_ready=no
+
+publish_summary() {
+  if [[ -n "$summary_token" && "$summary_ready" = yes ]]; then
+    ORG_RULES_SUMMARY_TOKEN="$summary_token" python3 "$install_root/ci_summary.py" gitlab \
+      --api "$CI_API_V4_URL" --project "$APPROVED_PROJECT_ID" --number "${CI_MERGE_REQUEST_IID:-0}" \
+      --revision "$CI_COMMIT_SHA" --source-revision "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" \
+      --pipeline "$CI_PIPELINE_ID" --report "$artifacts/organization-rules-ci.json" \
+      --report-url "${CI_JOB_URL:-}" --artifact-directory "$report_directory" || \
+      printf 'Organization standards section could not be updated. See the verifier job report.\n' >&2
+  fi
+}
+
 fail() {
   printf '%s\n' "$1" >&2
   if [[ -d "${artifacts:-}" ]]; then
@@ -9,6 +25,7 @@ fail() {
     printf '# Organization rules CI\n\nResult: BLOCKED\n\n%s\n' "$1" > "$artifacts/organization-rules-ci.md"
     jq -n --arg message "$1" --arg revision "${CI_COMMIT_SHA:-}" \
       '{mode:"configuration",status:"BLOCKED",revision:$revision,issues:[{code:"ci_configuration",message:$message}]}' > "$artifacts/organization-rules-ci.json"
+    publish_summary
   fi
   exit 1
 }
@@ -49,6 +66,7 @@ pipeline=$(curl --fail --silent --show-error \
 [[ "$(printf '%s' "$pipeline" | jq -r .project_id)" = "$APPROVED_PROJECT_ID" ]] || fail "Pipeline belongs to another project"
 [[ "$(printf '%s' "$pipeline" | jq -r .sha)" = "$CI_COMMIT_SHA" ]] || fail "Pipeline commit differs from the candidate"
 [[ "$(printf '%s' "$pipeline" | jq -r .source)" = merge_request_event ]] || fail "Pipeline is not a merge-request pipeline"
+summary_ready=yes
 
 export CANDIDATE_SHA="$CI_COMMIT_SHA"
 export GIT_ASKPASS="$install_root/git-askpass"
@@ -110,5 +128,6 @@ for file in "$PROTECTED_ROOT"/console.txt "$PROTECTED_ROOT"/organization-rules-c
 done
 artifacts=$(python3 "$report_helper" publish --project "$CI_PROJECT_DIR" --directory "$report_directory" --source "$artifacts")
 if [[ -f "$artifacts/organization-rules-ci.md" ]]; then cat "$artifacts/organization-rules-ci.md"; fi
+publish_summary
 printf 'Organization rules verification exit: %s\n' "$result"
 exit "$result"

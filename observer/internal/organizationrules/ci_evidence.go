@@ -123,6 +123,7 @@ type CIGateReport struct {
 	CodeHash     string               `json:"codeHash,omitempty"`
 	Bindings     *Bindings            `json:"bindings,omitempty"`
 	Runtime      *CIRuntimeSummary    `json:"runtime,omitempty"`
+	Submitted    []CIRuntimeCheck     `json:"submittedChecks,omitempty"`
 	Issues       []CIIssue            `json:"issues"`
 	Reviews      []GuidanceAssessment `json:"reviews,omitempty"`
 }
@@ -385,7 +386,40 @@ func CheckEvidence(ctx context.Context, directory, revision string, file *File) 
 		reportCode = evidence.ReportCodeHash
 	}
 	if err := submittedReport(ctx, directory, data, file, reportCode); err != nil {
+		if len(report.Issues) == 0 {
+			report.Submitted = submittedProblems(data, file, reportCode)
+		}
 		issue("report_invalid", err.Error(), InstrumentationPath, "", "")
 	}
 	return report
+}
+
+// Submitted results explain a rejection. They never substitute for a fresh
+// capture. Show these diagnostics only for evidence bound to current inputs.
+func submittedProblems(data []byte, file *File, code string) []CIRuntimeCheck {
+	var document struct {
+		Rules Verification `json:"organization_rules"`
+	}
+	if json.Unmarshal(data, &document) != nil ||
+		document.Rules.Bindings.Code != code || document.Rules.Bindings.Rules != file.Hash {
+		return nil
+	}
+	approved := map[string][]string{}
+	for _, rule := range file.Rules {
+		approved[rule.ID] = rule.Cases
+	}
+	var problems []CIRuntimeCheck
+	for _, check := range document.Rules.Checks {
+		if !slices.Contains(approved[check.Rule.ID], check.Case) {
+			continue
+		}
+		status, reason := check.result(document.Rules.Bindings)
+		if status == "FAIL" || status == "BLOCKED" {
+			problems = append(problems, CIRuntimeCheck{
+				ID: check.ID, RuleID: check.Rule.ID, Target: check.Target,
+				Case: check.Case, Status: status, Reason: reason,
+			})
+		}
+	}
+	return problems
 }

@@ -164,6 +164,29 @@ report in the job summary and required check and uploads the files as artifacts.
 Reports identify the exact source revision, approved rules checksum and format
 version, mismatched files, and agent decisions when applicable.
 
+### Organization standards on PRs and MRs
+
+The protected workflows can add an **Organization standards** section to the
+PR or MR description. It shows failed and blocked organization checks for the
+tested commit and links to the full CI report. When the checks pass, Studio
+removes its section. The job result still controls the merge check.
+
+- In the protected GitHub workflow, set `ORG_RULES_PUBLISH_SUMMARY` to `true`.
+  Give the existing GitHub App Pull requests write access in addition to its
+  check permissions. Include `ci_summary.py` in the protected control checkout.
+- In the protected GitLab project job, set `ORG_RULES_SUMMARY_TOKEN` to a
+  masked project credential with API access that can edit the application's
+  merge requests. Make it available to the dedicated MR job in the
+  organization-controlled pipeline. The runner bundle includes `ci_summary.py`.
+  The script removes this credential from the environment before starting verification.
+
+If a write fails, the job logs where to find the report. The verifier still
+returns its original result. The publisher skips a closed change, a changed
+commit, or a GitLab pipeline superseded by a newer MR pipeline. GitLab 19.7
+and later also rejects a concurrent description edit. GitHub and older GitLab
+versions can replace an edit saved between the publisher's read and write.
+Keep publishing disabled if the description must support simultaneous edits.
+
 ## Prepare the runner files
 
 Build Studio from a reviewed checkout on a trusted Linux build machine:
@@ -187,6 +210,7 @@ organization-rules/
   gitlab-project.sh
   git-askpass
   report_directory.py
+  ci_summary.py
   policy/
     rules.yaml
     audit-application
@@ -194,7 +218,7 @@ organization-rules/
     configuration.json
 ```
 
-The shell files and `report_directory.py` come from this directory. `rules.yaml` and
+The shell and Python files come from this directory. `rules.yaml` and
 `configuration.json` are required for every mode. Set `OBSTUDIO_CI_ROOT` in the
 protected runner configuration when the installed directory differs from
 `/opt/organization-rules`. The GitLab job uses this path to locate the scripts,
@@ -257,7 +281,7 @@ sudo install -m 755 build/obstudio /opt/organization-rules/bin/obstudio
 sudo install -m 755 integrations/organization-rules/run.sh \
   integrations/organization-rules/gitlab-project.sh \
   integrations/organization-rules/git-askpass /opt/organization-rules/
-sudo install -m 644 integrations/organization-rules/report_directory.py /opt/organization-rules/
+sudo install -m 644 integrations/organization-rules/{report_directory,ci_summary}.py /opt/organization-rules/
 sudo install -m 755 "$AUDIT_ADAPTER" /opt/organization-rules/policy/audit-application
 sudo install -m 644 "$RULES_FILE" /opt/organization-rules/policy/rules.yaml
 sudo install -m 644 "$TEST_INPUTS_FILE" /opt/organization-rules/policy/test-inputs.json

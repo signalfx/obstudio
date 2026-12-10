@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parent
@@ -304,6 +305,23 @@ fi
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(json.loads((reports / "organization-rules-ci.json").read_text()), config)
                     self.assertEqual(json.loads((destination / "policy/configuration.json").read_text()), config)
+
+    def test_install_extracts_the_same_bytes_it_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, digest = self.build(root)
+            expected = (root / "binary").read_bytes()
+            make_directory = installer.make_install_directory
+
+            def replace_archive(path):
+                if path == root:
+                    archive.write_bytes(b"replaced after checksum")
+                make_directory(path)
+
+            with patch.object(installer, "make_install_directory", side_effect=replace_archive):
+                installer.install(archive, digest, root / "installed")
+            self.assertEqual((root / "installed/bin/obstudio").read_bytes(), expected)
+            self.assertTrue((root / "installed/ci_summary.py").is_file())
 
     def test_checksum_failure_preserves_existing_installation(self):
         with tempfile.TemporaryDirectory() as directory:

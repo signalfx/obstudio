@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import io
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -29,14 +30,15 @@ def make_install_directory(path):
 def install(archive, digest, destination):
     if not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
         raise ValueError("Provide the bundle's SHA-256 checksum")
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest.lower():
+    package_bytes = archive.read_bytes()
+    if hashlib.sha256(package_bytes).hexdigest() != digest.lower():
         raise ValueError("Bundle checksum does not match")
     if destination.exists() or destination.is_symlink():
         raise ValueError("Choose a new installation directory for this version")
     make_install_directory(destination.parent)
     staging = Path(tempfile.mkdtemp(prefix=".obstudio-ci-", dir=destination.parent))
     try:
-        with tarfile.open(archive, "r:gz") as package:
+        with tarfile.open(fileobj=io.BytesIO(package_bytes), mode="r:gz") as package:
             names = set()
             for member in package.getmembers():
                 path = PurePosixPath(member.name)

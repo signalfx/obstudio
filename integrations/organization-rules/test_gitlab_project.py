@@ -16,7 +16,7 @@ RUN = Path(__file__).with_name("run.sh").resolve()
 
 
 class ProjectWorkflowTests(unittest.TestCase):
-    def run_failure(self, changed, expect_api, failed_allocation=0, complete_local=False, directory="organization-rules-artifacts"):
+    def run_failure(self, changed, expect_api, failed_allocation=0, complete_local=False, directory="organization-rules-artifacts", publish=False):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             project, jobs, commands = (root / name for name in ("project", "jobs", "bin"))
@@ -39,10 +39,27 @@ class ProjectWorkflowTests(unittest.TestCase):
             installation = root / "installation"
             installation.mkdir()
             shutil.copyfile(SCRIPT.with_name("report_directory.py"), installation / "report_directory.py")
+            if publish:
+                (installation / "ci_summary.py").write_text(textwrap.dedent("""
+                    import json, os, sys
+                    from pathlib import Path
+                    assert os.environ["ORG_RULES_SUMMARY_TOKEN"] == "summary-test-token"
+                    assert sys.argv[1] == "gitlab"
+                    report = Path(sys.argv[sys.argv.index("--report") + 1])
+                    assert json.loads(report.read_text())["status"] == "FAIL"
+                    Path(os.environ["TEST_SUMMARY_CALLED"]).touch()
+                    sys.exit(75)
+                """))
             if complete_local:
                 (installation / "policy").mkdir(parents=True)
                 (installation / "policy/rules.yaml").write_text("approved fixture")
-                (installation / "run.sh").write_text("#!/bin/sh\nprintf '%s' '{\"status\":\"PASS\"}' > \"$PROTECTED_ROOT/organization-rules-ci.json\"\nprintf 'PASS' > \"$PROTECTED_ROOT/organization-rules-ci.md\"\n")
+                verifier_status, verifier_exit = ("FAIL", 9) if publish else ("PASS", 0)
+                (installation / "run.sh").write_text("#!/bin/sh\n" + textwrap.dedent(f"""
+                    test "${{ORG_RULES_SUMMARY_TOKEN+x}}" != x || exit 91
+                    printf '%s' '{{"status":"{verifier_status}"}}' > "$PROTECTED_ROOT/organization-rules-ci.json"
+                    printf '%s' '{verifier_status}' > "$PROTECTED_ROOT/organization-rules-ci.md"
+                    exit {verifier_exit}
+                """))
                 git = commands / "git"
                 git.write_text("#!/bin/sh\ncase \" $* \" in *' fetch '*|*' checkout '*) exit 0;; esac\nexec " + shlex.quote(shutil.which("git")) + " \"$@\"\n")
                 git.chmod(0o755)
@@ -66,22 +83,29 @@ class ProjectWorkflowTests(unittest.TestCase):
                 "OBSTUDIO_CI_ROOT": str(installation),
                 "ORG_RULES_REPORT_DIRECTORY": directory,
                 "APPROVED_RULES_MODE": "local",
+                "TEST_SUMMARY_CALLED": str(root / "summary-called"),
+                "ORG_RULES_SUMMARY_TOKEN": "summary-test-token" if publish else "",
+                "CI_MERGE_REQUEST_IID": "8",
+                "CI_JOB_URL": "https://example.invalid/application/-/jobs/11",
                 "TEST_FAILED_ALLOCATION": str(failed_allocation),
                 "TEST_ALLOCATION_COUNT": str(root / "allocation-count"),
                 **changed,
             }
             result = subprocess.run(["bash", str(SCRIPT)], env=environment, capture_output=True, timeout=10)
             if complete_local:
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.returncode, verifier_exit, result.stdout + result.stderr)
             else:
                 self.assertNotEqual(result.returncode, 0)
             self.assertFalse((artifacts / "otel-verify.json").exists())
             if not failed_allocation:
                 report = json.loads((artifacts / "organization-rules-ci.json").read_text())
-                self.assertEqual(report["status"], "PASS" if complete_local else "BLOCKED")
+                self.assertEqual(report["status"], verifier_status if complete_local else "BLOCKED")
                 if not complete_local:
                     self.assertEqual(report["issues"][0]["code"], "ci_configuration")
                 self.assertTrue((artifacts / "organization-rules-ci.md").is_file())
+            self.assertEqual((root / "summary-called").exists(), publish and complete_local)
+            if publish and complete_local:
+                self.assertIn(b"Organization standards section could not be updated", result.stderr)
             self.assertEqual(list(jobs.iterdir()), [])
             for path in (inherited_source, inherited_policy):
                 self.assertEqual((path / "keep").read_text(), "runner-owned state")
@@ -168,6 +192,10 @@ class ProjectWorkflowTests(unittest.TestCase):
     def test_custom_report_directory_publishes_success_and_configuration_failure(self):
         self.run_failure({}, True, complete_local=True, directory="ci/reports")
         self.run_failure({}, True, directory="ci/reports")
+
+    def test_summary_credential_stays_with_publisher_and_preserves_verifier_failure(self):
+        self.run_failure({}, True, complete_local=True, publish=True)
+        self.run_failure({"CI_PROJECT_ID": "99", "summary_ready": "yes"}, False, publish=True)
 
     def test_missing_policy_does_not_retain_a_previous_verification_report(self):
         with tempfile.TemporaryDirectory() as temporary:

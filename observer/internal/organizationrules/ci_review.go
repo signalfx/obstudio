@@ -173,6 +173,13 @@ func WriteCIGateReport(path string, report CIGateReport) error {
 			fmt.Fprintf(&text, "| %s | %s | %s | %s | %s |\n", escape(check.RuleID), escape(check.Target.ID), escape(check.Case), escape(check.Status), escape(check.Reason))
 		}
 	}
+	if len(report.Submitted) > 0 {
+		literal := strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "*", "\\*", "_", "\\_", "~", "\\~", "@", "@\u200b")
+		fmt.Fprintln(&text, "\n## Submitted checks\n\n| Rule | Target | Case | Result | Reason |\n|---|---|---|---|---|")
+		for _, check := range report.Submitted {
+			fmt.Fprintf(&text, "| %s | %s | %s | %s | %s |\n", escape(check.RuleID), escape(literal.Replace(check.Target.ID)), escape(check.Case), escape(check.Status), escape(literal.Replace(check.Reason)))
+		}
+	}
 	if report.Bindings != nil {
 		fmt.Fprintf(&text, "\nInput hashes\n\n- Code: `%s`\n- Audit: `%s`\n- Test inputs: `%s`\n- Configuration: `%s`\n- Verifier: `%s`\n", escape(report.Bindings.Code), escape(report.Bindings.Audit), escape(report.Bindings.TestInputs), escape(report.Bindings.Configuration), escape(report.Bindings.Verifier))
 	}

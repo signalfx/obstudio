@@ -101,6 +101,35 @@ class GitHubReportTests(unittest.TestCase):
                 subprocess.run(["bash","-euo","pipefail","-c",step_script("Complete independently owned check")],env=env,check=True,capture_output=True)
                 self.assertEqual(json.loads(state.read_text())["conclusion"],"failure")
 
+    def test_description_publisher_uses_protected_code_and_preserves_job_result(self):
+        workflow = WORKFLOW.read_text()
+        title = "Update organization standards section"
+        step = workflow.split("- name: " + title, 1)[1]
+        self.assertIn("vars.ORG_RULES_PUBLISH_SUMMARY == 'true'", step)
+        self.assertNotIn("ORG_RULES_SUMMARY_TOKEN", workflow.split("- name: " + title, 1)[0])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "protected").mkdir()
+            (root / "protected/ci_summary.py").write_text(textwrap.dedent("""
+                import json, os, sys
+                assert os.environ["ORG_RULES_SUMMARY_TOKEN"] == "summary-test-token"
+                print(json.dumps(sys.argv[1:]))
+                sys.exit(75)
+            """))
+            result = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", step_script(title)],
+                env={**os.environ, "GITHUB_WORKSPACE": str(root), "GITHUB_REPOSITORY": "org/app",
+                     "GITHUB_API_URL": "https://api.github.com", "GITHUB_SERVER_URL": "https://github.com",
+                     "GITHUB_RUN_ID": "31", "PR_NUMBER": "8", "CANDIDATE_SHA": "b" * 40,
+                     "ORG_RULES_SUMMARY_TOKEN": "summary-test-token"},
+                check=True, text=True, capture_output=True, timeout=10,
+            )
+            args = json.loads(result.stdout)
+            self.assertEqual(args[0], "github")
+            self.assertEqual(args[args.index("--revision") + 1], "b" * 40)
+            self.assertEqual(args[args.index("--report-url") + 1], "https://github.com/org/app/actions/runs/31")
+            self.assertIn("Organization standards section could not be updated", result.stderr)
+
     def test_missing_report_has_failure_guidance(self):
         script = step_script("Complete independently owned check")
         self.assertIn("See the verifier job and its artifacts", script)

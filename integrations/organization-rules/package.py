@@ -22,7 +22,7 @@ def main():
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     files = {"bin/obstudio": args.binary}
-    for name in ("run.sh", "run-package.sh", "gitlab-project.sh", "git-askpass", "report_directory.py"):
+    for name in ("run.sh", "run-package.sh", "gitlab-project.sh", "git-askpass", "report_directory.py", "ci_summary.py"):
         files[name] = source / name
     for name in ("rules.yaml", "configuration.json"):
         path = args.policy / name

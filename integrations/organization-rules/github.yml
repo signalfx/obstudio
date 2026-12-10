@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: organization-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
@@ -97,3 +101,15 @@ jobs:
             protected/policy/organization-rules-ci.json
             protected/policy/organization-rules-ci.md
           if-no-files-found: warn
+      - name: Update organization standards section
+        if: ${{ !cancelled() && vars.ORG_RULES_PUBLISH_SUMMARY == 'true' && steps.check.outputs.id }}
+        env:
+          ORG_RULES_SUMMARY_TOKEN: ${{ steps.check-app.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 "$GITHUB_WORKSPACE/protected/ci_summary.py" github \
+            --api "$GITHUB_API_URL" --project "$GITHUB_REPOSITORY" --number "$PR_NUMBER" \
+            --revision "$CANDIDATE_SHA" --report "$GITHUB_WORKSPACE/protected/policy/organization-rules-ci.json" \
+            --report-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || \
+            printf 'Organization standards section could not be updated. See the verifier job summary.\n' >&2

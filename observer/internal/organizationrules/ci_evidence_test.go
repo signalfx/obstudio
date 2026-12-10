@@ -147,6 +147,37 @@ func writeCIJSON(t *testing.T, path string, value any) {
 	}
 }
 
+func TestBasicEvidenceReportsFailedAndBlockedSubmittedChecksOnlyForCurrentInputs(t *testing.T) {
+	root, file, revision := ciEvidenceFixture(t)
+	path := filepath.Join(root, InstrumentationPath)
+	var document struct {
+		Rules Verification `json:"organization_rules"`
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	document.Rules.Status = "BLOCKED"
+	document.Rules.Checks[0].Attempts[0].Status = "FAIL"
+	document.Rules.Checks[0].Attempts[0].Reason = "Required identity is missing"
+	document.Rules.Checks[1].Attempts = nil
+	writeCIJSON(t, path, document)
+	report := CheckEvidence(context.Background(), root, revision, file)
+	if report.Status != "BLOCKED" || len(report.Submitted) != 2 ||
+		report.Submitted[0].Status != "FAIL" || report.Submitted[1].Status != "BLOCKED" {
+		t.Fatalf("expected both issues in the submitted report: %+v", report)
+	}
+	document.Rules.Bindings.Code = "old code"
+	writeCIJSON(t, path, document)
+	report = CheckEvidence(context.Background(), root, revision, file)
+	if report.Status != "BLOCKED" || len(report.Submitted) != 0 {
+		t.Fatalf("unexpected stale submitted results: %+v", report)
+	}
+}
+
 func TestCIBasicEvidenceDetectsMissingStaleAndChangedInputs(t *testing.T) {
 	for _, scenario := range []struct {
 		name, code string
