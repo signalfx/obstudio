@@ -253,6 +253,16 @@ the inventory and coverage when this file is missing. Agent mode with the
 explicit runtime gate obtains fresh inventory through `otel-audit`. Studio
 validates the audit's code binding before runtime checks.
 
+Local process verification starts a fresh application process and gives it a
+dedicated telemetry receiver. The process has the developer's filesystem and
+network access. CI jobs that execute the application require container
+isolation.
+
+Local Go builds keep dependency settings such as `GOPROXY` and `GOPRIVATE`,
+plus standard proxy, certificate, Git, and SSH configuration. Use these
+settings for private modules. Studio excludes unrelated shell environment
+variables from the build.
+
 Application discovery and test inputs need to be prepared for each supported
 application. The current local demo discovers literal Go/chi routes in its
 fixture application. Additional application patterns need their own adapter

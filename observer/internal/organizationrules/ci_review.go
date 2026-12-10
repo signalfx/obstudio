@@ -52,23 +52,23 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 		summary.Status = "NOT_RUN"
 	}
 	if inputsBlocked {
-		summary.Status = "BLOCKED"
+		if summary.Status != "FAIL" {
+			summary.Status = "BLOCKED"
+		}
 		report.Issues = append(report.Issues, CIIssue{Code: "runtime_inputs_unavailable", Message: verification.ChecksReason})
 	}
 	seen := map[string]bool{}
 	for _, check := range machine.Checks {
-		row := CIRuntimeCheck{ID: check.ID, RuleID: check.Rule.ID, Target: check.Target, Case: check.Case, Status: "BLOCKED", Reason: "Runtime check did not finish"}
-		if len(check.Attempts) > 0 {
+		status, reason := check.result(bindings)
+		row := CIRuntimeCheck{ID: check.ID, RuleID: check.Rule.ID, Target: check.Target, Case: check.Case, Status: status, Reason: reason}
+		if check.Blocked == "" && len(check.Attempts) > 0 {
 			last := check.Attempts[len(check.Attempts)-1]
-			row.Status, row.Reason = last.Status, last.Reason
-			if last.Capture != nil {
+			if last.Bindings == bindings && last.Capture != nil {
 				row.CaptureComplete, row.RequestStarted = last.Capture.Complete, last.Capture.RequestStarted
 			}
-			if last.Bindings != bindings {
-				row.Status, row.Reason = "BLOCKED", "Runtime check describes different inputs"
-			} else if row.Status == "PASS" && (!row.CaptureComplete || row.RequestStarted == 0) {
-				row.Status, row.Reason = "BLOCKED", "Runtime check has no completed capture from this run"
-			}
+		}
+		if row.Status == "PASS" && (!row.CaptureComplete || row.RequestStarted == 0) {
+			row.Status, row.Reason = "BLOCKED", "Runtime check has no completed capture from this run"
 		}
 		if row.Status == "FAIL" {
 			summary.Status = "FAIL"

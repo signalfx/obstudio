@@ -1,6 +1,7 @@
 package organizationrules
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -395,6 +396,48 @@ func TestCheckSemanticsUseDeclaredFieldsAcrossApplications(t *testing.T) {
 				t.Fatalf("custom attribute on helper resource: %s %s", status, reason)
 			}
 		})
+	}
+}
+
+func TestVerificationKeepsCurrentFailuresVisibleAlongsideBlockers(t *testing.T) {
+	file, inventory, bindings, _ := verificationFixture(t)
+	for _, failureFirst := range []bool{true, false} {
+		report := Plan(file, inventory, bindings)
+		failed, blocked := &report.Checks[0], &report.Checks[1]
+		if !failureFirst {
+			failed, blocked = blocked, failed
+		}
+		failed.Attempts = []Attempt{{Status: "FAIL", Bindings: bindings, Reason: "Required telemetry was missing"}}
+		blocked.Blocked = "Test inputs are missing"
+		blocked.Attempts = []Attempt{{Status: "FAIL", Bindings: bindings, Reason: "Prior result for a removed target"}}
+		report.Guidance = []GuidanceAssessment{{ID: "R1", Status: "not_assessed"}}
+		report.Finish(bindings)
+		if report.Status != "FAIL" || report.ChecksStatus != "FAIL" || report.GuidanceStatus != "not_assessed" {
+			t.Fatalf("known failure was obscured: %+v", report)
+		}
+		summary := CheckRuntimeCI(context.Background(), t.TempDir(), bindings.Commit, file, &report).Runtime
+		if summary.Status != "FAIL" {
+			t.Fatalf("CI lost the confirmed failure: %+v", summary)
+		}
+		found := map[string]bool{}
+		for _, row := range summary.Checks {
+			found[row.Status+":"+row.Reason] = true
+		}
+		if !found["FAIL:Required telemetry was missing"] || !found["BLOCKED:Test inputs are missing"] || found["FAIL:Prior result for a removed target"] {
+			t.Fatalf("missing blocker or incorrect history: %+v", summary.Checks)
+		}
+		report.Finish(Bindings{})
+		if report.Status != "BLOCKED" {
+			t.Fatalf("stale failure became current: %s", report.Status)
+		}
+		for _, saved := range []string{"", "UNKNOWN"} {
+			failed.Attempts[0].Status = saved
+			report.Finish(bindings)
+			summary := CheckRuntimeCI(context.Background(), t.TempDir(), bindings.Commit, file, &report).Runtime
+			if report.Status != "BLOCKED" || summary.Status != "BLOCKED" {
+				t.Fatalf("unrecognized attempt status %q counted as a known failure", saved)
+			}
+		}
 	}
 }
 

@@ -69,7 +69,12 @@ func (check RequiredCheck) result(current Bindings) (string, string) {
 	if last.Bindings != current {
 		return "BLOCKED", "Verification inputs changed; rerun this check"
 	}
-	return last.Status, last.Reason
+	switch last.Status {
+	case "PASS", "FAIL", "BLOCKED":
+		return last.Status, last.Reason
+	default:
+		return "BLOCKED", "Saved verification status is unrecognized; rerun this check"
+	}
 }
 
 type Verification struct {
@@ -187,11 +192,12 @@ type Observation struct {
 }
 
 type Capture struct {
-	Artifact       string        `json:"artifact"`
-	Complete       bool          `json:"complete"`
-	Sampling       string        `json:"sampling"`
-	Dropped        uint64        `json:"dropped"`
-	Rejected       uint64        `json:"rejected"`
+	Artifact string `json:"artifact"`
+	Complete bool   `json:"complete"`
+	Sampling string `json:"sampling"`
+	Dropped  uint64 `json:"dropped"`
+	Rejected uint64 `json:"rejected"`
+	// Isolated describes a fresh process and dedicated telemetry capture.
 	Isolated       bool          `json:"isolated"`
 	Started        uint64        `json:"started"`
 	RequestStarted uint64        `json:"requestStarted"`
@@ -217,7 +223,7 @@ func Evaluate(check RequiredCheck, capture Capture) (string, string) {
 		return "BLOCKED", fmt.Sprintf("capture rejected %d OTLP payloads or unsupported streams", capture.Rejected)
 	}
 	if !capture.Isolated {
-		return "BLOCKED", "application traffic was not isolated"
+		return "BLOCKED", "verification did not use a dedicated telemetry capture"
 	}
 	if capture.Started == 0 || capture.RequestStarted < capture.Started {
 		return "BLOCKED", "capture lacks a valid fresh request window"
@@ -308,7 +314,7 @@ func Evaluate(check RequiredCheck, capture Capture) (string, string) {
 		return "PASS", "required resource attributes observed in every selected signal"
 	}
 	if len(selected) == 0 {
-		return "FAIL", "required signal missing from completed isolated capture"
+		return "FAIL", "required signal missing from completed dedicated capture"
 	}
 	for _, row := range selected {
 		if reason := assertAttributes(check.Rule.Check["attributes"], row.Attributes, row.AttributeTypes); reason != "" {
@@ -482,8 +488,10 @@ func (report *Verification) Finish(current Bindings) {
 			return
 		}
 		if report.GuidanceStatus != "agent_reviewed" || current != report.Bindings {
-			report.Status = "BLOCKED"
-			report.Reason = "Written rules need a current review with evidence"
+			if report.Status != "FAIL" {
+				report.Status = "BLOCKED"
+				report.Reason = "Written rules need a current review with evidence"
+			}
 			return
 		}
 		if report.ChecksStatus == "PASS" || report.ChecksStatus == "NOT_RUN" {
@@ -500,10 +508,13 @@ func (report *Verification) Finish(current Bindings) {
 	}
 	for _, check := range report.Checks {
 		status, _ := check.result(current)
-		if status == "BLOCKED" {
-			report.Status = "BLOCKED"
-		} else if status != "PASS" && report.Status != "BLOCKED" {
+		switch status {
+		case "FAIL":
 			report.Status = "FAIL"
+		case "BLOCKED":
+			if report.Status != "FAIL" {
+				report.Status = "BLOCKED"
+			}
 		}
 	}
 }

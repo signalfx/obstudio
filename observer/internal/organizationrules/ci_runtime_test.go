@@ -125,7 +125,7 @@ func TestCIRuntimeFailureSurvivesOtherBlockedChecks(t *testing.T) {
 	for _, failIndex := range []int{0, 1} {
 		root, bindings, _ := guidanceFixture(t)
 		file := &File{APIVersion: "obstudio.rules/v1alpha5", Hash: bindings.Rules, Rules: []Rule{{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}}
-		plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "one", Service: "orders", Code: []string{"app.py:1"}}, {ID: "two", Service: "orders", Code: []string{"app.py:1"}}}}, bindings)
+		plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "one", Service: "orders", Code: []string{"app.py:1"}}, {ID: "two", Service: "checkout", Code: []string{"app.py:1"}}}}, bindings)
 		for i := range plan.Checks {
 			status := "BLOCKED"
 			if i == failIndex {
