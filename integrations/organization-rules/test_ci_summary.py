@@ -32,18 +32,42 @@ def report():
 
 
 class SummaryTests(unittest.TestCase):
-    def test_failure_and_block_are_separate_in_one_section(self):
+    def test_totals_and_problems_are_visible_and_passing_checks_are_collapsed(self):
         text = ci_summary.render_summary(report(), REVISION, URL)
         self.assertIn("## Organization standards", text)
         self.assertIn("Runtime checks · 1 passed · 1 failed · 1 blocked", text)
-        self.assertIn("### Failed checks", text)
-        self.assertIn("**R1 · app · success** — Required deployment attribute missing.", text)
-        self.assertIn("### Blocked checks", text)
-        self.assertIn("**R2 · GET /orders · server\\_error** — Test request is missing.", text)
-        self.assertIn("Written instruction needs review", text)
+        visible, details = text.split("<details>", 1)
+        self.assertIn("| Check | Result | Reason |", visible)
+        self.assertIn("| R1 · app · success | Failed | Required deployment attribute missing. |", visible)
+        self.assertIn("| R2 · GET /orders · server\\_error | Blocked | Test request is missing. |", visible)
+        self.assertIn("Written instruction needs review", visible)
+        self.assertNotIn("passing rows", visible)
+        self.assertIn("<summary>More organization checks</summary>\n\n", details)
+        self.assertIn("| R3 | Passed | Do not display passing rows. |", details)
+        self.assertNotIn("| R1 · app", details)
+        self.assertNotIn("| R2 · GET /orders", details)
         self.assertIn(f"[View full organization standards report]({URL})", text)
-        self.assertNotIn("passing rows", text)
         self.assertNotIn("Duplicated", text)
+
+    def test_large_reports_keep_failed_and_blocked_rows_visible_and_bound_details(self):
+        value = report()
+        value["issues"] = []
+        value["runtime"]["checks"] = [
+            {"ruleId": f"R-{status}-{index:02}", "status": status, "reason": "See the job output."}
+            for status, count in (("FAIL", 20), ("BLOCKED", 20), ("PASS", 20))
+            for index in range(count)
+        ]
+        visible, details = ci_summary.render_summary(value, REVISION, URL).split("<details>", 1)
+        self.assertIn("Runtime checks · 20 passed · 20 failed · 20 blocked", visible)
+        self.assertEqual(visible.count("| Failed |"), ci_summary.SUMMARY_LIMIT)
+        self.assertEqual(visible.count("| Blocked |"), ci_summary.SUMMARY_LIMIT)
+        self.assertNotIn("| Passed |", visible)
+        self.assertIn("<summary>More organization checks</summary>", details)
+        self.assertEqual(details.count("| Failed |"), 14)
+        self.assertEqual(details.count("| Blocked |"), 14)
+        self.assertEqual(details.count("| Passed |"), 2)
+        self.assertIn("18 more checks in the full report.", details)
+        self.assertIn(f"[View full organization standards report]({URL})", details)
 
     def test_submitted_failures_and_blocks_have_details(self):
         value = report()
@@ -52,8 +76,8 @@ class SummaryTests(unittest.TestCase):
         value["mode"] = "basic"
         value["issues"] = [{"code": "report_invalid", "message": "instrumentation results are missing or unfinished"}]
         text = ci_summary.render_summary(value, REVISION, URL)
-        self.assertIn("### Failed checks", text)
-        self.assertIn("### Blocked checks", text)
+        self.assertIn("| Failed |", text)
+        self.assertIn("| Blocked |", text)
         self.assertNotIn("instrumentation results are missing or unfinished", text)
         self.assertNotIn("Runtime checks ·", text)
         value["issues"][0]["message"] = "instrumentation results are missing a required test case"
@@ -68,19 +92,25 @@ class SummaryTests(unittest.TestCase):
                 value["reviews"] = [{"id": "R7", "status": "concern", "reason": "Stale review"}]
                 value["issues"].append({"code": code, "message": "Rerun with the current rules and code."})
                 text = ci_summary.render_summary(value, REVISION, URL)
-                self.assertIn("### Blocked checks", text)
+                self.assertIn("| Blocked |", text)
                 self.assertIn("Rerun with the current rules and code.", text)
-                for stale in ("### Failed checks", "Runtime checks ·", "deployment attribute missing", "Test request", "Stale review"):
+                for stale in ("| Failed |", "<details>", "Runtime checks ·", "deployment attribute missing", "Test request", "Stale review"):
                     self.assertNotIn(stale, text)
 
     def test_report_text_cannot_insert_markup_or_a_quick_action(self):
         value = report()
-        value["runtime"]["checks"][0]["reason"] = "<details>\\n/assign @someone [link](bad)"
+        value["runtime"]["checks"][0]["reason"] = "<details>\n/assign @someone [link](bad) | column"
+        value["runtime"]["checks"][2]["reason"] = "</details>\n/label @outside | column"
         text = ci_summary.render_summary(value, REVISION, URL)
         self.assertIn("&lt;details&gt;", text)
         self.assertNotIn("\n/assign", text)
         self.assertNotIn("@someone", text)
         self.assertNotIn("[link](bad)", text)
+        self.assertNotIn("\n/label", text)
+        self.assertNotIn("@outside", text)
+        self.assertIn("&lt;/details&gt;", text)
+        self.assertIn("\\| column", text)
+        self.assertEqual(text.count("</details>"), 1)
 
     def test_preserves_existing_description_and_removes_section_on_pass(self):
         body = "# Overview\n\nOriginal description.\n"
@@ -142,8 +172,8 @@ class SummaryTests(unittest.TestCase):
                     if scenario == "passing":
                         self.assertEqual(body, original)
                     else:
-                        self.assertIn("### Failed checks", body)
-                        self.assertIn("### Blocked checks", body)
+                        self.assertIn("| Failed |", body)
+                        self.assertIn("| Blocked |", body)
                         self.assertTrue(body.endswith(original))
                         if scenario == "missing_markdown":
                             self.assertIn(f"[View organization standards job]({URL})", body)

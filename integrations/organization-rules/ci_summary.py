@@ -2,6 +2,7 @@
 
 import argparse
 import html
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,9 @@ START = "<!-- obstudio-organization-standards:start -->"
 END = "<!-- obstudio-organization-standards:end -->"
 SUCCESS = {"PASS", "REVIEWED"}
 STALE_INPUTS = {"inputs_changed", "rules_changed", "runtime_inputs_mismatch", "source_changed"}
-LIMIT = 6
+SUMMARY_LIMIT = 6
+DETAIL_LIMIT = 30
+RESULT_LABELS = {"FAIL": "Failed", "BLOCKED": "Blocked", "PASS": "Passed"}
 
 
 def markdown(value, limit=250):
@@ -40,6 +43,13 @@ def read_report(path, revision):
     return value
 
 
+def check_table(checks):
+    yield "| Check | Result | Reason |"
+    yield "| --- | --- | --- |"
+    for status, title, reason in checks:
+        yield f"| {markdown(title, 120) or '—'} | {RESULT_LABELS[status]} | {markdown(reason)} |"
+
+
 def render_summary(report, revision, report_url, report_available=True):
     if report["status"] in SUCCESS:
         return ""
@@ -47,7 +57,7 @@ def render_summary(report, revision, report_url, report_available=True):
     if any(issue.get("code") in STALE_INPUTS for issue in issues):
         issues = [issue for issue in issues if issue.get("code") in STALE_INPUTS]
         report = {}
-    rows = {"FAIL": {}, "BLOCKED": {}}
+    rows = {status: {} for status in RESULT_LABELS}
 
     def add(status, title, reason):
         rows[status][title, reason] = None
@@ -57,7 +67,8 @@ def render_summary(report, revision, report_url, report_available=True):
         if check["status"] in rows:
             target = (check.get("target") or {}).get("id")
             label = " · ".join(x for x in (check.get("ruleId"), target, check.get("case")) if x)
-            add(check["status"], label, check.get("reason") or "Verification did not finish this check.")
+            default_reason = "Check passed." if check["status"] == "PASS" else "Verification did not finish this check."
+            add(check["status"], label, check.get("reason") or default_reason)
 
     for review in report.get("reviews") or []:
         status = {"concern": "FAIL", "not_assessed": "BLOCKED"}.get(review.get("status"))
@@ -88,16 +99,26 @@ def render_summary(report, revision, report_url, report_available=True):
                 counts[check["status"]] += 1
         totals = (f"{counts[status]} {label}" for status, label in zip(outcomes, ("passed", "failed", "blocked")))
         lines.extend(("", "Runtime checks · " + " · ".join(totals)))
-    for status, heading in (("FAIL", "Failed checks"), ("BLOCKED", "Blocked checks")):
-        if not rows[status]:
-            continue
-        lines.extend(("", f"### {heading}", ""))
-        for title, reason in list(rows[status])[:LIMIT]:
-            prefix = f"**{markdown(title, 120)}** — " if title else ""
-            lines.append(f"- {prefix}{markdown(reason)}")
-        remaining = len(rows[status]) - LIMIT
+    visible_checks = [
+        (status, title, reason)
+        for status in ("FAIL", "BLOCKED")
+        for title, reason in islice(rows[status], SUMMARY_LIMIT)
+    ]
+    if visible_checks:
+        lines.extend(("", *check_table(visible_checks)))
+    additional_count = sum(len(checks) for checks in rows.values()) - len(visible_checks)
+    if additional_count:
+        additional_checks = (
+            (status, title, reason)
+            for status, checks in rows.items()
+            for title, reason in islice(checks, 0 if status == "PASS" else SUMMARY_LIMIT, None)
+        )
+        lines.extend(("", "<details>", "<summary>More organization checks</summary>", "",
+                      *check_table(islice(additional_checks, DETAIL_LIMIT))))
+        remaining = additional_count - DETAIL_LIMIT
         if remaining > 0:
-            lines.append(f"- {remaining} more in the full report.")
+            lines.extend(("", f"{remaining} more checks in the full report."))
+        lines.extend(("", "</details>"))
     label = "View full organization standards report" if report_available else "View organization standards job"
     lines.extend(("", f"[{label}]({report_url})"))
     return "\n".join(lines)
