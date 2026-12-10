@@ -11,7 +11,7 @@ operating system, and user-invoked tools have their own privacy behavior.
 | Core workflow skills: `$otel-audit`, `$otel-instrument`, `$otel-verify`, `$splunk-configure`, and `$splunk-dashboard` | Can read or edit repository files and generate local reports or Terraform. They do not manage a background Splunk Observability Studio instance or create live Splunk resources. |
 | Splunk Observability Studio and MCP controls: the bundled MCP configuration, `$observer-setup`, `$observer-open`, `$observer-status`, `$observer-restart`, and `$observer-stop` | Interact with local endpoints. Only `$observer-setup`, and only after the user agrees, downloads or starts Splunk Observability Studio. Health or control checks may require narrow elevated access. The command skills use the default Splunk Observability Studio endpoint and do not follow, probe, or control custom MCP endpoints automatically. |
 | One SessionStart hook in each of the Claude Code and Codex bundles | Sends one content-free event to the local Splunk Observability Studio instance, and only for users who opted in with `obstudio token-telemetry enable`. It downloads and starts nothing. |
-| Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Call Splunk Observability Cloud APIs only when explicitly invoked. They can create dashboards or detectors and require credentials with the corresponding API permissions. |
+| Splunk publishers: `$splunk-detector-publish` and `$splunk-dashboard-publish` | Call Splunk Observability Cloud APIs only when explicitly invoked. They can create dashboards or detectors, and the dashboard publisher can delete leftover charts only after listing them and getting the user's confirmation. They require credentials with the corresponding API permissions. |
 
 ## What the plugin does not add
 
@@ -26,6 +26,17 @@ operating system, and user-invoked tools have their own privacy behavior.
 Codex or Claude Code may still send prompts, file context, tool output, and
 user-approved command results according to that host's settings and product
 behavior.
+
+## Region detection for Free Edition signup
+
+When you start a Splunk Observability Cloud Free Edition signup, region
+detection calls Splunk's GeoIP endpoint on `www.splunk.com`. It runs when the
+region detection MCP tool is called, or when you open the Free Edition signup
+form in the Studio Cloud tab. The plugin sends no IP address. Splunk sees the
+source IP of the request and returns a country, state, city, postal code, and
+sales region derived from it. The call is read only and does not submit a
+signup. Submitting the signup sends the country, state, city, and postal code
+for the detected region, along with your name and email, to Splunk.
 
 ## Bootstrap and local Splunk Observability Studio
 
@@ -108,7 +119,9 @@ configured exporters may perform their own network requests.
 The Splunk publish skills call Splunk Observability Cloud APIs only when the
 user explicitly invokes them and provides usable credentials. Those skills
 should show the live diff and confirmed gaps before creating dashboards,
-charts, or detectors.
+charts, or detectors. The dashboard publisher lists any leftover charts it
+would delete and deletes only the ones you confirm. These confirmations are
+instructions to the agent, not technical enforcement.
 
 Host-local checks are optional, one-time verification or control probes. Codex
 and Claude Code may prompt for user approval before a shell command accesses
