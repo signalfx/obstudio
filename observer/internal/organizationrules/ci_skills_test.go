@@ -444,6 +444,20 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			return value["result"].(map[string]any)
 		}
+		if request.SourceRulesHash != "" {
+			if request.SkillPath != "" || strings.Contains(string(prompt), "SKILL.md") {
+				t.Fatal("tool-based source assessment exposed a skill")
+			}
+			if !strings.Contains(string(prompt), "Set each route serviceId to the exact id of its owning application") {
+				t.Fatal("tool-based source assessment did not describe how routes refer to applications")
+			}
+			for _, path := range []string{"skills/otel-audit/SKILL.md", "configuration", "testInputs"} {
+				denied := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
+				if denied["isError"] != true {
+					t.Fatal("unneeded input exposed", path, denied)
+				}
+			}
+		}
 		if len(call("tools/list", map[string]any{})["tools"].([]any)) != 2 {
 			t.Fatal("extra tools exposed")
 		}
@@ -466,6 +480,9 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 		}
 		response := map[string]any{"report": "Read approved source without edits", "inventory": Inventory{Complete: true, CodeHash: request.CodeHash, Applications: []Target{}, Routes: []Target{}}}
+		if request.SourceRulesHash != "" {
+			response["sourceReview"] = map[string]any{"codeHash": request.CodeHash, "rulesHash": request.SourceRulesHash, "items": []any{}}
+		}
 		raw, _ := json.Marshal(response)
 		if agent == "codex" {
 			filename := ""
@@ -489,8 +506,16 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX helper wrapper; gateway and response tests remain portable")
 	}
-	for _, agent := range []string{"codex", "claude-code"} {
-		t.Run(agent, func(t *testing.T) {
+	for _, test := range []struct {
+		agent, workflow string
+	}{
+		{agent: "codex", workflow: "skill"},
+		{agent: "claude-code", workflow: "skill"},
+		{agent: "codex", workflow: "tools"},
+		{agent: "claude-code", workflow: "tools"},
+	} {
+		agent := test.agent
+		t.Run(agent+"/"+test.workflow, func(t *testing.T) {
 			project := runtimeBuildFixture(t, map[string]string{"app.go": "package main // readonly fixture\n"})
 			outside := filepath.Join(t.TempDir(), "outside")
 			if err := os.WriteFile(outside, []byte("outside scope"), 0600); err != nil {
@@ -545,6 +570,9 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
 			t.Setenv("CODEX_HOME", t.TempDir())
 			request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+			if test.workflow == "tools" {
+				request.SourceRulesHash = Digest([]byte("approved rules"))
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			result, err := RunCISkill(ctx, workspace, agent, nil, request)

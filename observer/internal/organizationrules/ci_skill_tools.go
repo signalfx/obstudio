@@ -36,12 +36,21 @@ func startCISkillTools(request CISkillRequest) (string, func(), error) {
 			root.root.Close()
 		}
 	}
-	for _, name := range []string{request.Project, request.SkillPath, request.Rules} {
+	paths := []string{request.Project, request.Rules}
+	if request.SourceRulesHash == "" {
+		paths = append(paths, request.SkillPath)
+	}
+	for _, name := range paths {
 		if name == "" || !filepath.IsAbs(name) {
 			return "", func() {}, errors.New("CI project, skill, and rules inputs require absolute paths")
 		}
 	}
-	inputs := map[string]string{"project": request.Project, "skills": filepath.Dir(filepath.Dir(request.SkillPath)), "rules": request.Rules, "testInputs": request.TestInputs, "configuration": request.Configuration}
+	inputs := map[string]string{"project": request.Project, "rules": request.Rules}
+	if request.SourceRulesHash == "" {
+		inputs["skills"] = filepath.Dir(filepath.Dir(request.SkillPath))
+		inputs["testInputs"] = request.TestInputs
+		inputs["configuration"] = request.Configuration
+	}
 	if request.Skill == "otel-verify" {
 		inputs["audit"] = request.Audit
 		inputs["runtime"] = request.Runtime

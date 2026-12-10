@@ -38,13 +38,18 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 		report.Issues = append(report.Issues, organizationrules.CIIssue{Code: code, Message: message})
 	}
 	audit := filepath.Join(candidate, ".observe", "otel-audit.json")
-	if mode == "agent" {
+	_, auditErr := os.Lstat(audit)
+	if mode == "agent" && os.IsNotExist(auditErr) {
 		report.ReviewAgent = config.ReviewAgent
-		_, report.Skills, err = runAuditCISkill(cmd, candidate, protected, revision, config, file.Hash)
+		_, executions, assessmentErr := runAuditCISkill(cmd, candidate, protected, revision, config, file.Hash)
+		err = assessmentErr
+		if len(executions) > 0 {
+			report.SourceAssessment = &executions[0]
+		}
 		audit = filepath.Join(protected, "audit.json")
 	}
 	if err != nil {
-		block("audit_skill_incomplete", err.Error())
+		block("source_assessment_incomplete", err.Error())
 		report.Runtime.Reason = "Runtime verification could not start without a completed audit"
 	} else {
 		report.CodeHash, report.Instrumentation, err = assessCIInstrumentation(ctx, candidate, audit, revision, file)
@@ -94,6 +99,9 @@ func assessCIInstrumentation(ctx context.Context, candidate, audit, revision str
 		bound[source.Path] = true
 	}
 	raw, err := organizationrules.ReadReportBounded(audit, organizationrules.ReportRoot(candidate, audit), 8<<20)
+	if os.IsNotExist(err) {
+		return code, result, errors.New("Submit .observe/otel-audit.json for the current code and approved rules")
+	}
 	if err != nil {
 		return code, result, fmt.Errorf("read current source audit: %w", err)
 	}

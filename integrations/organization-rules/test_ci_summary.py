@@ -121,12 +121,29 @@ class SummaryTests(unittest.TestCase):
         value["issues"] = []
         text = ci_summary.render_summary(value, REVISION, URL)
         instrumentation, runtime = text.split("### Runtime verification", 1)
-        self.assertIn("### Instrumentation gate\n\nPassed", instrumentation)
+        self.assertIn("### Instrumentation gate\n\n🟢 Passed", instrumentation)
+        self.assertIn("| 🟢 Passed |", instrumentation)
         self.assertNotIn("| Failed |", instrumentation)
         self.assertIn("Informational", runtime)
         self.assertIn("| Failed |", runtime)
         self.assertIn("| Blocked |", runtime)
         self.assertIn(f"[View full organization standards report]({URL})", runtime)
+
+    def test_instrumentation_failure_and_blocker_have_distinct_icons(self):
+        value = report()
+        value["issues"] = []
+        value["instrumentation"] = {"status": "FAIL", "checks": [
+            {"ruleId": "R1", "status": "FAIL", "reason": "Required attribute is missing."},
+            {"ruleId": "R2", "status": "BLOCKED", "reason": "Source coverage is incomplete."},
+        ]}
+        instrumentation, runtime = ci_summary.render_summary(value, REVISION, URL).split("### Runtime verification", 1)
+        self.assertIn("### Instrumentation gate\n\n🔴 Failed", instrumentation)
+        self.assertIn("| R1 | 🔴 Failed |", instrumentation)
+        self.assertIn("| R2 | 🟡 Blocked |", instrumentation)
+        self.assertNotIn("🔴", runtime)
+        self.assertNotIn("🟡", runtime)
+        value["instrumentation"]["status"] = "BLOCKED"
+        self.assertIn("### Instrumentation gate\n\n🟡 Blocked", ci_summary.render_summary(value, REVISION, URL))
 
     def test_preserves_existing_description_and_removes_section_on_pass(self):
         body = "# Overview\n\nOriginal description.\n"

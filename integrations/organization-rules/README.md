@@ -43,7 +43,7 @@ Set `ciMode` in protected `policy/configuration.json`:
 | Mode | Instrumentation evidence | Runtime evidence |
 |---|---|---|
 | `basic` | Revalidates a submitted source audit against the candidate and approved rules | Shows current submitted results when available |
-| `agent` | Runs the Studio audit skill against current source and validates its rule coverage | Runs native checks when container setup and test inputs are available |
+| `agent` | Validates submitted source evidence or uses an agent with read and search tools to assess current source | Runs native checks when container setup and test inputs are available |
 | `auto` | Chooses agent mode when a reviewer is configured and basic mode otherwise | Uses the selected mode |
 | `runtime` | Uses a submitted source audit when the instrumentation gate is explicitly selected | Runs native checks when supported; an explicitly configured agent selects agent mode |
 
@@ -63,24 +63,27 @@ verification in basic mode still submit the instrumentation report and
 
 ### Audit with LLM on
 
-Use `{"ciMode":"agent","reviewAgent":"codex"}` or select `claude-code`. Studio
-runs the existing `otel-audit` skill with read and search tools. It validates
-the returned source assessments for every required rule before deciding whether
-the gate passes. A failed or unavailable audit leaves the gate blocked.
+Use `{"ciMode":"agent","reviewAgent":"codex"}` or select `claude-code`.
+Studio validates a submitted source audit with the same checks as basic mode.
+If the audit file is missing, the coding agent uses Studio's read and search
+tools to assess the current source. Studio validates the returned evidence
+before deciding whether the gate passes. A job with a current submitted audit
+can run without an LLM, including when CI fetches approved rules YAML from a
+remote repository.
 
 To collect optional runtime evidence, supply the Linux container settings
 and reviewed `test-inputs.json` described in the runner setup. Studio limits
 that runtime phase to two minutes after the source check.
 
 A protected `skillCommand` adapter reads the `obstudio.ci-skill/v2` manifest
-and returns JSON. For the instrumentation gate, the audit request includes
-`sourceRulesHash`. Its response contains `report`, `inventory`, and
+and returns JSON. For a tool-assisted instrumentation assessment, the request includes
+`sourceRulesHash` and omits `skillPath`. Its response contains `report`, `inventory`, and
 `sourceReview`. The latter records the input code and rules hashes and the
 per-rule source evidence using the ordinary Studio audit shape. The
 explicit runtime gate keeps the audit response with `report` and `inventory`,
 then invokes `otel-verify` with the native runtime results. Replace the older
-prompt-only `reviewCommand` with a structured skill adapter or a supported
-coding agent.
+prompt-only `reviewCommand` with a structured adapter or a supported coding
+agent.
 
 ### Agent authentication
 
@@ -244,9 +247,11 @@ inputs:
 - `configuration.json` selects container isolation, capture timeout, sampling,
   and the coding agent for written-rule review when needed.
 
-Agent mode obtains fresh inventory from `otel-audit`. Without an agent or an
-audit adapter, submit a complete `.observe/otel-audit.json` with current source
-coverage. Studio validates its code binding before runtime checks.
+For the instrumentation gate, submit a complete `.observe/otel-audit.json`
+with current source coverage. An agent can use read and search tools to obtain
+the inventory and coverage when this file is missing. Agent mode with the
+explicit runtime gate obtains fresh inventory through `otel-audit`. Studio
+validates the audit's code binding before runtime checks.
 
 Application discovery and test inputs need to be prepared for each supported
 application. The current local demo discovers literal Go/chi routes in its
@@ -454,7 +459,8 @@ enforcement has not been exercised by the local GitLab test.
 
 The source audit assesses each written instruction against its scope and
 cites source evidence. Basic mode validates the assessment in the submitted
-audit. Agent mode performs a fresh audit. Legacy `review: human` items stay
+audit. Agent mode can assess source through read and search tools when a
+submitted audit is missing. Legacy `review: human` items stay
 blocked until a supported owner approval record is available.
 
 ## Roll out updated rules

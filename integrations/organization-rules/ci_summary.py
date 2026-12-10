@@ -19,6 +19,7 @@ STALE_INPUTS = {"inputs_changed", "rules_changed", "runtime_inputs_mismatch", "s
 SUMMARY_LIMIT = 6
 DETAIL_LIMIT = 30
 RESULT_LABELS = {"FAIL": "Failed", "BLOCKED": "Blocked", "PASS": "Passed"}
+INSTRUMENTATION_LABELS = {"FAIL": "🔴 Failed", "BLOCKED": "🟡 Blocked", "PASS": "🟢 Passed"}
 
 
 def markdown(value, limit=250):
@@ -43,21 +44,21 @@ def read_report(path, revision):
     return value
 
 
-def check_table(checks):
+def check_table(checks, labels):
     yield "| Check | Result | Reason |"
     yield "| --- | --- | --- |"
     for status, title, reason in checks:
-        yield f"| {markdown(title, 120) or '—'} | {RESULT_LABELS[status]} | {markdown(reason)} |"
+        yield f"| {markdown(title, 120) or '—'} | {labels[status]} | {markdown(reason)} |"
 
 
-def append_check_tables(lines, rows, detail_label):
+def append_check_tables(lines, rows, detail_label, labels=RESULT_LABELS):
     visible_checks = [
         (status, title, reason)
         for status in ("FAIL", "BLOCKED")
         for title, reason in islice(rows[status], SUMMARY_LIMIT)
     ]
     if visible_checks:
-        lines.extend(("", *check_table(visible_checks)))
+        lines.extend(("", *check_table(visible_checks, labels)))
     additional_count = sum(len(checks) for checks in rows.values()) - len(visible_checks)
     if additional_count:
         additional_checks = (
@@ -66,7 +67,7 @@ def append_check_tables(lines, rows, detail_label):
             for title, reason in islice(checks, 0 if status == "PASS" else SUMMARY_LIMIT, None)
         )
         lines.extend(("", "<details>", f"<summary>{detail_label}</summary>", "",
-                      *check_table(islice(additional_checks, DETAIL_LIMIT))))
+                      *check_table(islice(additional_checks, DETAIL_LIMIT), labels)))
         remaining = additional_count - DETAIL_LIMIT
         if remaining > 0:
             lines.extend(("", f"{remaining} more checks in the full report."))
@@ -87,7 +88,8 @@ def render_instrumentation_gate(report, revision, report_url, report_available):
         status = section.get("status", "NOT_RUN")
         if stale:
             status = "BLOCKED"
-        lines.extend(("", f"### {heading}", "", RESULT_LABELS.get(status, "Not run")))
+        labels = INSTRUMENTATION_LABELS if key == "instrumentation" else RESULT_LABELS
+        lines.extend(("", f"### {heading}", "", labels.get(status, "Not run")))
         if key == "runtime":
             lines.append("Informational")
         if section.get("reason") and not stale:
@@ -102,7 +104,7 @@ def render_instrumentation_gate(report, revision, report_url, report_available):
         if key == "instrumentation":
             for issue in issues:
                 rows["BLOCKED"]["", issue["message"]] = None
-        append_check_tables(lines, rows, f"More {key} checks")
+        append_check_tables(lines, rows, f"More {key} checks", labels)
     label = "View full organization standards report" if report_available else "View organization standards job"
     lines.extend(("", f"[{label}]({report_url})"))
     return "\n".join(lines)

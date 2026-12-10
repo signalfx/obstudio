@@ -17,9 +17,10 @@ import (
 
 func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEvidence(t *testing.T) {
 	for _, test := range []struct {
-		name, sourceStatus, want, wantRuntime string
-		stale, ignored, runtimeIncomplete     bool
+		name, sourceStatus, want, wantRuntime, mode string
+		stale, ignored, runtimeIncomplete           bool
 	}{
+		{name: "agent mode uses submitted audit without an agent", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", mode: "agent"},
 		{name: "instrumented, runtime failed", sourceStatus: "covered", want: "PASS", wantRuntime: "FAIL"},
 		{name: "instrumented, complete runtime", sourceStatus: "covered", want: "PASS", wantRuntime: "PASS"},
 		{name: "incomplete runtime", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", runtimeIncomplete: true},
@@ -110,6 +111,11 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 				t.Fatalf("report commit: code=%q revision=%q error=%v", newCode, currentRevision, err)
 			}
 			revision = currentRevision
+			if test.mode == "agent" {
+				write(filepath.Join(protected, "configuration.json"), organizationrules.RuntimeConfig{
+					CIMode: "agent", SkillCommand: []string{filepath.Join(protected, "must-not-run")},
+				})
+			}
 			command := newRulesCICmd()
 			command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", revision, "--gate", "instrumentation"})
 			command.SetOut(&bytes.Buffer{})
@@ -125,6 +131,9 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 			}
 			if result.Status != test.want || result.Instrumentation.Status != test.want || (runErr == nil) != (test.want == "PASS") {
 				t.Fatalf("status=%s want=%s error=%v report=%s", result.Status, test.want, runErr, data)
+			}
+			if result.SourceAssessment != nil || len(result.Skills) != 0 {
+				t.Fatalf("submitted evidence should not need an agent or skill: %s", data)
 			}
 			if result.Runtime.Status != test.wantRuntime {
 				t.Fatalf("runtime=%s want=%s report=%s", result.Runtime.Status, test.wantRuntime, data)
@@ -191,8 +200,16 @@ func testCIAuditAgentInstrumentation(t *testing.T, complete bool) {
 	if err := os.WriteFile(filepath.Join(protected, "configuration.json"), config, 0600); err != nil {
 		t.Fatal(err)
 	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relativePolicy, err := filepath.Rel(cwd, protected)
+	if err != nil {
+		t.Fatal(err)
+	}
 	command := newRulesCICmd()
-	command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", revision})
+	command.SetArgs([]string{"--candidate", candidate, "--protected-root", relativePolicy, "--revision", revision})
 	command.SetOut(&bytes.Buffer{})
 	command.SetErr(&bytes.Buffer{})
 	runErr := command.Execute()
@@ -216,7 +233,10 @@ func testCIAuditAgentInstrumentation(t *testing.T, complete bool) {
 			t.Fatalf("known failure and discovery blocker must both be visible: %s", raw)
 		}
 	}
-	if result.Status != want || result.Instrumentation.Status != want || result.Runtime.Status != "BLOCKED" || len(result.Skills) != 1 || result.Skills[0].Name != "otel-audit" {
+	if result.SourceAssessment != nil && !filepath.IsAbs(result.SourceAssessment.Transcript) {
+		t.Fatalf("the agent launches from the workspace and requires absolute paths: %s", raw)
+	}
+	if result.Status != want || result.Instrumentation.Status != want || result.Runtime.Status != "BLOCKED" || len(result.Skills) != 0 || result.SourceAssessment == nil || result.SourceAssessment.Status != "COMPLETE" || result.SourceAssessment.Name != "organization-source-assessment" {
 		t.Fatal(string(raw))
 	}
 }

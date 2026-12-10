@@ -1,8 +1,8 @@
 # Reusable CI packages
 
 The GitHub Action and GitLab component run the same Studio CI bundle. Choose
-`basic` to validate submitted source evidence or `agent` to run Studio's audit
-skill on the runner. Both gate on required organization instrumentation and
+`basic` to validate submitted source evidence or `agent` to let a coding agent
+assess the source with read and search tools when a submitted audit is missing. Both gate on required organization instrumentation and
 report runtime evidence separately. Set `"ciGate":"runtime"` to require
 runtime verification on the protected runner.
 
@@ -41,10 +41,10 @@ For LLM-on jobs, use:
 {"ciMode":"agent","reviewAgent":"codex","isolation":"container","sampling":"always_on","timeoutSeconds":120}
 ```
 
-Use `claude-code` for Claude Code. Install the selected agent on the runner and
-follow [Agent authentication](README.md#agent-authentication) to configure its
-API key. Runtime checks also need Docker, an application image or supported
-startup configuration, and requests in `test-inputs.json`.
+Use `claude-code` for Claude Code. Install and [authenticate the agent](README.md#agent-authentication)
+to assess code when the submitted audit is missing or when an agent runs the
+explicit runtime gate. Runtime checks need Docker, an application image or
+supported startup configuration, and requests in `test-inputs.json`.
 The [runner guide](README.md#prepare-the-runner-files) explains these inputs.
 
 The command writes an archive and a `.sha256` file. Store both in the
@@ -53,8 +53,8 @@ the release.
 
 ## Install a runner bundle
 
-The runner needs Bash, Git, jq, and Python 3. Agent mode needs the selected
-coding agent. Runtime verification also needs the runtime dependencies above. Install into a new directory for each release:
+The runner needs Bash, Git, jq, and Python 3. Install into a new directory
+for each release:
 
 ```sh
 sudo python3 integrations/organization-rules/install.py \
@@ -116,7 +116,8 @@ consumers on their selected commit until they choose to update.
 2. Configure its `organization-rules` environment with the control repository,
    approved commit, read credentials, and check-app credentials named in that
    workflow. The check app needs permission to write checks on the application
-   repository. Prepare the coding agent for agent mode and Docker for runtime verification.
+   repository. Use the agent and runtime dependencies only for the checks that
+   need them.
 3. In an organization ruleset, require the approved verifier workflow to pass
    before merging, and require the check App's `Organization rules` check for
    the target branch. The workflow requirement covers App authentication and
@@ -138,16 +139,17 @@ Action for its verification step:
 
 Keep the protected workflow requirement and its App check creation and completion
 around this step. The Action defaults to `github.sha` for a normal checkout.
-Supply `commit` as above when the workflow explicitly checks out the PR head. Set `mode: agent` to run the packaged audit and verification skills.
+Supply `commit` as above when the workflow explicitly checks out the PR head.
+Set `mode: agent` to let a coding agent assess source through read and search
+tools when the submitted audit is missing. The explicit runtime gate keeps
+the packaged audit and verification skills.
 The Action adds a job summary and returns its report directory through
 `steps.rules.outputs.reports`, including on verification failure. Publish that
 directory as the job's artifacts. A failed verification fails the step.
 
 For a hosted runner, download the approved bundle to `$RUNNER_TEMP` before the
 Action step. Supply `bundle` with its archive path and `bundle-sha256` with the
-reviewed checksum. The Action installs it in a separate job directory. Agent
-mode still needs the agent, authentication, Docker, and application inputs on
-that runner.
+reviewed checksum. The Action installs it in a separate job directory.
 
 ## GitLab installation and configuration
 
@@ -158,8 +160,8 @@ Keep its verifier runner available only to organization-controlled pipelines,
 and require successful pipelines with skipped-pipeline merging disabled.
 
 For project-managed checks and integration tests, install the bundle on an
-isolated Linux runner tagged `organization-rules-project-demo`. Configure the
-agent there when using agent mode. Give project members read access to the
+isolated Linux runner tagged `organization-rules-project-demo`. Give project
+members read access to the
 component repository and add this include to `.gitlab-ci.yml`:
 
 ```yaml

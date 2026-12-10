@@ -112,21 +112,22 @@ type CIIssue struct {
 }
 
 type CIGateReport struct {
-	RulesSource     *RulesSource              `json:"rulesSource,omitempty"`
-	Skills          []CISkillExecution        `json:"skills,omitempty"`
-	Mode            string                    `json:"mode"`
-	ReviewAgent     string                    `json:"reviewAgent,omitempty"`
-	Status          string                    `json:"status"`
-	Revision        string                    `json:"revision"`
-	RulesHash       string                    `json:"rulesHash"`
-	RulesVersion    string                    `json:"rulesVersion"`
-	CodeHash        string                    `json:"codeHash,omitempty"`
-	Bindings        *Bindings                 `json:"bindings,omitempty"`
-	Instrumentation *CIInstrumentationSummary `json:"instrumentation,omitempty"`
-	Runtime         *CIRuntimeSummary         `json:"runtime,omitempty"`
-	Submitted       []CIRuntimeCheck          `json:"submittedChecks,omitempty"`
-	Issues          []CIIssue                 `json:"issues"`
-	Reviews         []GuidanceAssessment      `json:"reviews,omitempty"`
+	RulesSource      *RulesSource              `json:"rulesSource,omitempty"`
+	SourceAssessment *CISkillExecution         `json:"sourceAssessment,omitempty"`
+	Skills           []CISkillExecution        `json:"skills,omitempty"`
+	Mode             string                    `json:"mode"`
+	ReviewAgent      string                    `json:"reviewAgent,omitempty"`
+	Status           string                    `json:"status"`
+	Revision         string                    `json:"revision"`
+	RulesHash        string                    `json:"rulesHash"`
+	RulesVersion     string                    `json:"rulesVersion"`
+	CodeHash         string                    `json:"codeHash,omitempty"`
+	Bindings         *Bindings                 `json:"bindings,omitempty"`
+	Instrumentation  *CIInstrumentationSummary `json:"instrumentation,omitempty"`
+	Runtime          *CIRuntimeSummary         `json:"runtime,omitempty"`
+	Submitted        []CIRuntimeCheck          `json:"submittedChecks,omitempty"`
+	Issues           []CIIssue                 `json:"issues"`
+	Reviews          []GuidanceAssessment      `json:"reviews,omitempty"`
 }
 
 func evidenceContentHash(files []EvidenceFile) string {

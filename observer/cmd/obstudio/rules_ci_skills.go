@@ -57,7 +57,16 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 			return "", nil, errors.New("skillCommand must be installed outside the candidate")
 		}
 	}
-	workspace, err := prepareCISkills(protected)
+	var workspace string
+	var err error
+	if sourceRulesHash == "" {
+		workspace, err = prepareCISkills(protected)
+	} else {
+		workspace, err = filepath.Abs(protected)
+		if err == nil {
+			workspace, err = os.MkdirTemp(workspace, "skill-workspace-*")
+		}
+	}
 	if err != nil {
 		return "", nil, err
 	}
@@ -68,9 +77,8 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 	request.Rules = ciRulesPath(cmd.Context(), protected)
 	request.SourceRulesHash = sourceRulesHash
 	if sourceRulesHash != "" {
-		if _, err := os.Stat(request.TestInputs); os.IsNotExist(err) {
-			request.TestInputs = ""
-		}
+		request.SkillPath = ""
+		request.TestInputs = ""
 	}
 	// Discovery always comes from this skill run, never a submitted audit.
 	for _, path := range []string{request.Audit, request.Report} {
@@ -99,7 +107,7 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 	}
 	code, _, err := organizationrules.CodeIdentity(cmd.Context(), candidate)
 	if err != nil || (!audit.Inventory.Complete && sourceRulesHash == "") || audit.Inventory.CodeHash != code {
-		return workspace, []organizationrules.CISkillExecution{result}, errors.New("audit skill inventory is incomplete or describes different code")
+		return workspace, []organizationrules.CISkillExecution{result}, errors.New("audit inventory is incomplete or describes different code")
 	}
 	return workspace, []organizationrules.CISkillExecution{result}, nil
 }

@@ -177,6 +177,9 @@ func WriteCIGateReport(path string, report CIGateReport) error {
 	if report.ReviewAgent != "" {
 		fmt.Fprintf(&text, "\nReview agent: %s\n", escape(report.ReviewAgent))
 	}
+	if report.SourceAssessment != nil {
+		fmt.Fprintf(&text, "\nSource assessment using read and search tools: %s\n", escape(report.SourceAssessment.Status))
+	}
 	if len(report.Skills) > 0 {
 		fmt.Fprintln(&text, "\n## Skills executed\n\n| Skill | Execution | Report |\n|---|---|---|")
 		for _, skill := range report.Skills {
