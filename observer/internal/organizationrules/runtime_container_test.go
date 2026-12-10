@@ -312,12 +312,11 @@ func TestContainerGoBuildBoundsParallelism(t *testing.T) {
 	tools := t.TempDir()
 	record := filepath.Join(tools, "docker-arguments")
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("OBSTUDIO_TEST_DOCKER_ARGUMENTS", record)
 	t.Setenv("GOMAXPROCS", "128")
 	docker := `#!/bin/sh
 case "$1" in
 image) printf 'linux arm64\n' ;;
-run) printf '%s\n' "$@" > "$OBSTUDIO_TEST_DOCKER_ARGUMENTS"; exit 1 ;;
+run) printf '%s\n' "$@" > "${0%/*}/docker-arguments"; exit 1 ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(tools, "docker"), []byte(docker), 0755); err != nil {
