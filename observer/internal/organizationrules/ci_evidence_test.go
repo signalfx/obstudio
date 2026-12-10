@@ -27,7 +27,9 @@ func ciEvidenceFixture(t *testing.T) (string, *File, string) {
 	bindings := Bindings{Code: code, Rules: file.Hash}
 	report := Verification{Status: "PASS", Bindings: bindings}
 	for _, rule := range file.Rules {
-		report.Checks = append(report.Checks, RequiredCheck{Rule: rule, Attempts: []Attempt{{Status: "PASS", Bindings: bindings}}})
+		for _, testCase := range rule.Cases {
+			report.Checks = append(report.Checks, RequiredCheck{Rule: rule, Target: Target{ID: "target"}, Case: testCase, Attempts: []Attempt{{Status: "PASS", Bindings: bindings}}})
+		}
 	}
 	if err := os.Mkdir(filepath.Join(root, ".observe"), 0755); err != nil {
 		t.Fatal(err)
@@ -41,6 +43,97 @@ func ciEvidenceFixture(t *testing.T) (string, *File, string) {
 		t.Fatal(err)
 	}
 	return root, file, revision
+}
+
+func TestBasicEvidenceRequiresEveryDeclaredCaseForEachReportedTarget(t *testing.T) {
+	root, _, revision := ciEvidenceFixture(t)
+	file, err := Validate([]byte(`apiVersion: obstudio.rules/v1alpha3
+scope: organization
+rules:
+  - id: APP
+    description: Every application identifies its telemetry.
+    appliesTo: all_applications
+    cases: [success]
+    check: {type: resource.attributes, signals: [traces], attributes: {service.name: {type: string, nonEmpty: true}}}
+  - id: HTTP-SPAN
+    description: Every route emits an entry span on success and failure.
+    appliesTo: all_http_routes
+    cases: [success, server_error]
+    check: {type: span.required, select: {role: entry}, kind: SERVER}
+  - id: HTTP-DURATION
+    description: Every route records request duration.
+    appliesTo: all_http_routes
+    cases: [success]
+    check: {type: metric.required, name: http.server.request.duration, dataType: histogram, unit: s, temporality: cumulative}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	code, _, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := Bindings{Code: code, Rules: file.Hash}
+	inventory := Inventory{
+		Complete: true, CodeHash: code,
+		Applications: []Target{{ID: "app", Service: "app", Code: []string{"app.py:1"}}},
+		Routes: []Target{
+			{ID: "first", ServiceID: "app", Service: "app", Method: "GET", Route: "/first", Code: []string{"app.py:1"}},
+			{ID: "second", ServiceID: "app", Service: "app", Method: "GET", Route: "/second", Code: []string{"app.py:1"}},
+		},
+	}
+	complete := Plan(file, inventory, bindings)
+	for i := range complete.Checks {
+		complete.Checks[i].Attempts = []Attempt{{Bindings: bindings, Status: "PASS"}}
+	}
+	complete.Finish(bindings)
+	path := filepath.Join(root, InstrumentationPath)
+	writeCIJSON(t, path, map[string]any{"organization_rules": complete})
+	evidence, err := CreateEvidence(ctx, root, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEvidence(root, evidence); err != nil {
+		t.Fatal(err)
+	}
+	if got := CheckEvidence(ctx, root, revision, file); got.Status != "PASS" {
+		t.Fatal(got)
+	}
+	for _, scenario := range []string{"omitted", "unnamed", "other_case", "all_cases_for_one_rule"} {
+		t.Run(scenario, func(t *testing.T) {
+			incomplete := complete
+			incomplete.Checks = nil
+			for _, check := range complete.Checks {
+				if check.Rule.ID == "HTTP-SPAN" && check.Target.ID == "second" && scenario == "all_cases_for_one_rule" {
+					continue
+				}
+				if check.Rule.ID == "HTTP-SPAN" && check.Target.ID == "second" && check.Case == "server_error" {
+					switch scenario {
+					case "omitted":
+						continue
+					case "unnamed":
+						check.Case = ""
+					case "other_case":
+						check.Case = "success"
+					}
+				}
+				incomplete.Checks = append(incomplete.Checks, check)
+			}
+			writeCIJSON(t, path, map[string]any{"organization_rules": incomplete})
+			want := "missing required test case server_error for rule HTTP-SPAN on target second"
+			if scenario == "all_cases_for_one_rule" {
+				want = "missing required test case success for rule HTTP-SPAN on target second"
+			}
+			if _, err := CreateEvidence(ctx, root, file); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("evidence creation accepted incomplete cases: %v", err)
+			}
+			got := CheckEvidence(ctx, root, revision, file)
+			if got.Status != "BLOCKED" || len(got.Issues) != 1 || got.Issues[0].Code != "report_invalid" || !strings.Contains(got.Issues[0].Message, want) {
+				t.Fatalf("unexpected CI result: %+v", got)
+			}
+		})
+	}
 }
 
 func writeCIJSON(t *testing.T, path string, value any) {

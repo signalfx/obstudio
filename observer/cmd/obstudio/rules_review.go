@@ -92,7 +92,7 @@ func newRulesReviewCmd() *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&project, "project", ".", "Application checkout")
+	cmd.Flags().StringVar(&project, "project", ".", "Application checkout (review uses Git-tracked files)")
 	cmd.Flags().StringVar(&rules, "rules", "", "Organization rules file")
 	cmd.Flags().StringVar(&agent, "agent", "", "Independent read-only coding agent: codex or claude-code")
 	return cmd

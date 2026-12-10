@@ -166,12 +166,86 @@ func guidanceFixture(t *testing.T) (string, Bindings, []GuidanceAssessment) {
 	if err := os.WriteFile(filepath.Join(root, "app.py"), []byte("def log_request(request):\n    logger.info(request.headers['Authorization'])\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	cmd := exec.Command("git", "add", "app.py")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
 	code, commit, err := CodeIdentity(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bindings := Bindings{Rules: "rules", Code: code, Commit: commit}
 	return root, bindings, []GuidanceAssessment{{ID: "G-PRIVACY", Text: "Never log Authorization header values", Review: "agent"}}
+}
+
+func TestLocalGuidanceReviewOnlySendsTrackedSource(t *testing.T) {
+	for _, scenario := range []string{"untracked_file", "linked_file", "linked_directory"} {
+		t.Run(scenario, func(t *testing.T) {
+			root, bindings, items := guidanceFixture(t)
+			write := func(name, content string) {
+				t.Helper()
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stage := func(name string) {
+				t.Helper()
+				cmd := exec.Command("git", "add", "--", name)
+				cmd.Dir = root
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatal(err, string(out))
+				}
+			}
+			link := func(target, name string) {
+				t.Helper()
+				if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+			}
+			write("app.py", "def current_tracked_source():\n    return 1\n")
+			write("local-config/settings.txt", "local-only test configuration\n")
+			switch scenario {
+			case "linked_file":
+				link("local-config/settings.txt", "settings.txt")
+				stage("settings.txt")
+				link("app.py", "tracked-alias.py")
+				stage("tracked-alias.py")
+			case "linked_directory":
+				write("config/settings.txt", "tracked config\n")
+				stage("config")
+				if err := os.Rename(filepath.Join(root, "config"), filepath.Join(root, "previous-config")); err != nil {
+					t.Fatal(err)
+				}
+				link("local-config", "config")
+			}
+			var err error
+			bindings.Code, _, err = CodeIdentity(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			model := func(_ context.Context, _, prompt string) ([]byte, error) {
+				if strings.Contains(prompt, "local-only test configuration") || strings.Contains(prompt, "local-config/") {
+					t.Error("untracked source entered the model request")
+				}
+				if scenario == "linked_file" && !strings.Contains(prompt, "tracked-alias.py") {
+					t.Error("an alias to another tracked file was excluded")
+				}
+				if !strings.Contains(prompt, "def current_tracked_source():") {
+					t.Error("review omitted the current contents of a tracked file")
+				}
+				return []byte(`{"reviews":[{"id":"G-PRIVACY","status":"agent_reviewed","reason":"Source was reviewed","evidence":[{"path":"app.py","line":1,"quote":"def current_tracked_source():"}]}]}`), nil
+			}
+			got := ReviewGuidance(context.Background(), root, items, bindings, "codex", model)
+			if got[0].Status != "agent_reviewed" {
+				t.Fatal(got)
+			}
+		})
+	}
 }
 
 func TestGuidanceReviewRequiresRealCitationsAndKeepsHistory(t *testing.T) {

@@ -175,6 +175,9 @@ func TestCISkillCitationsUseOnlyCitedSource(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if output, err := gitSourceCommand(context.Background(), project, "add", "--", "asset*.dat").CombinedOutput(); err != nil {
+				t.Fatal(err, string(output))
+			}
 			var err error
 			bindings.Code, bindings.Commit, err = CodeIdentity(context.Background(), project)
 			if err != nil {
