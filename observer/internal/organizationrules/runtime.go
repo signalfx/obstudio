@@ -386,6 +386,7 @@ type RuntimeConfig struct {
 	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
 	ReviewAgent           string   `json:"reviewAgent,omitempty"`
 	CIMode                string   `json:"ciMode,omitempty"`
+	CIGate                string   `json:"ciGate,omitempty"`
 	ReviewCommand         []string `json:"reviewCommand,omitempty"`
 	SkillCommand          []string `json:"skillCommand,omitempty"`
 }

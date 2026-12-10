@@ -26,8 +26,13 @@ application and a separate protected policy directory, then exercise both modes:
 
 | Mode | Passing case | Failing cases |
 |---|---|---|
-| `basic` | Current reports cover every applicable requirement and match the application revision, `codeHash`, and `rulesHash` | Change application code or rules while keeping old reports; omit a required result |
-| `agent` | Audit, runtime checks, and verification finish with the required telemetry | Emit a wrong metric unit; omit a required attribute; interrupt a skill; remove runtime inputs |
+| `basic` | The submitted audit covers every applicable source requirement and matches the revision, `codeHash`, and `rulesHash` | Change code or rules while keeping an old audit, or omit a required assessment |
+| `agent` | Source instrumentation is verified even when a runtime request is unavailable | Omit required instrumentation or interrupt the audit |
+
+For either mode, confirm that runtime failures and blockers stay visible in
+their own section. A missing runtime input should leave a passing
+instrumentation gate green. With `ciGate` set to `runtime`, verify that the
+same missing input blocks the job.
 
 Inspect each job's report, exit result, and published status. A failed run must
 remove results left by an earlier run. Reuse a job directory to check that cleanup

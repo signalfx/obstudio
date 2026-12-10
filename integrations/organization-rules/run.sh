@@ -35,6 +35,11 @@ if [[ "$source_mode" = local ]]; then
   [[ -s "$PROTECTED_ROOT/rules.yaml" ]] || exit 1
   "$OBSTUDIO_BIN" rules validate "$PROTECTED_ROOT/rules.yaml"
 fi
+gate=$(jq -er '.ciGate // (if .ciMode == "runtime" then "runtime" else "instrumentation" end) | select(type == "string")' "$PROTECTED_ROOT/configuration.json")
+case "$gate" in
+  instrumentation|runtime) ;;
+  *) printf 'Unsupported CI gate: %s\n' "$gate" >&2; exit 1 ;;
+esac
 mode=$(jq -er '.ciMode // "auto" | select(type == "string")' "$PROTECTED_ROOT/configuration.json")
 case "$mode" in
   basic|agent|auto|runtime) ;;
@@ -47,16 +52,19 @@ if [[ "$mode" = runtime ]] && jq -e '(.reviewAgent // "") != "" or ((.reviewComm
   mode=agent
 fi
 
-if [[ "$mode" != basic ]]; then
-  [[ -s "$PROTECTED_ROOT/test-inputs.json" ]] || { printf 'Runtime test inputs are required for runtime verification\n' >&2; exit 1; }
-  if [[ "$mode" = agent ]]; then
-    : # The audit skill creates fresh inventory inside rules ci.
-  elif [[ -x "$PROTECTED_ROOT/audit-application" ]]; then
+if [[ "$gate" = runtime && "$mode" != basic && ! -s "$PROTECTED_ROOT/test-inputs.json" ]]; then
+  printf 'Runtime test inputs are required for runtime verification\n' >&2
+  exit 1
+fi
+if [[ "$mode" = runtime && "$gate" = runtime ]]; then
+  audit="$CANDIDATE/.observe/otel-audit.json"
+  if [[ -x "$PROTECTED_ROOT/audit-application" ]]; then
     env -u OBSTUDIO_RULES_TOKEN -u CI_JOB_TOKEN -u RULES_READ_TOKEN "$PROTECTED_ROOT/audit-application" "$CANDIDATE" "$revision" > "$PROTECTED_ROOT/audit.json"
-  else
-    audit="$CANDIDATE/.observe/otel-audit.json"
-    [[ -f "$audit" && ! -L "$audit" && ! -L "$CANDIDATE/.observe" ]] || { printf 'Provide an application audit adapter or the current .observe/otel-audit.json inventory\n' >&2; exit 1; }
+  elif [[ -f "$audit" && ! -L "$audit" && ! -L "$CANDIDATE/.observe" ]]; then
     cp "$audit" "$PROTECTED_ROOT/audit.json"
+  else
+    printf 'Provide an application audit adapter or the current .observe/otel-audit.json inventory\n' >&2
+    exit 1
   fi
 fi
-"$OBSTUDIO_BIN" rules ci --candidate "$CANDIDATE" "$revision_flag" "$revision" --protected-root "$PROTECTED_ROOT"
+"$OBSTUDIO_BIN" rules ci --candidate "$CANDIDATE" "$revision_flag" "$revision" --protected-root "$PROTECTED_ROOT" --gate "$gate"

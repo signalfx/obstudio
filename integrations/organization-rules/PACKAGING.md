@@ -1,8 +1,10 @@
 # Reusable CI packages
 
 The GitHub Action and GitLab component run the same Studio CI bundle. Choose
-`basic` for report validation with LLM off or `agent` for audit, runtime checks,
-and verification with LLM on. Both check organization rules only.
+`basic` to validate submitted source evidence or `agent` to run Studio's audit
+skill on the runner. Both gate on required organization instrumentation and
+report runtime evidence separately. Set `"ciGate":"runtime"` to require
+runtime verification on the protected runner.
 
 An omitted `mode` input keeps the bundle's `configuration.json` unchanged.
 Set `mode` to `basic`, `agent`, `auto`, or `runtime` to override it for a job.
@@ -21,9 +23,9 @@ python3 integrations/organization-rules/package.py \
 ```
 
 Use a binary built for the runner's operating system and CPU. The policy
-directory contains `rules.yaml` and `configuration.json`. For agent mode, also
-include `test-inputs.json`. The bundle includes these files and the shared
-runner scripts. An optional `audit-application` executable supports existing
+directory contains `rules.yaml` and `configuration.json`. Include
+`test-inputs.json` when the runner can exercise the application. The bundle
+includes these files and the shared runner scripts. An optional `audit-application` executable supports existing
 runtime-only installations. Other files, including local credentials, stay out
 of the bundle.
 
@@ -51,8 +53,8 @@ the release.
 
 ## Install a runner bundle
 
-The runner needs Bash, Git, jq, and Python 3. Agent mode also needs the runtime
-dependencies described above. Install into a new directory for each release:
+The runner needs Bash, Git, jq, and Python 3. Agent mode needs the selected
+coding agent. Runtime verification also needs the runtime dependencies above. Install into a new directory for each release:
 
 ```sh
 sudo python3 integrations/organization-rules/install.py \
@@ -114,7 +116,7 @@ consumers on their selected commit until they choose to update.
 2. Configure its `organization-rules` environment with the control repository,
    approved commit, read credentials, and check-app credentials named in that
    workflow. The check app needs permission to write checks on the application
-   repository. Prepare Docker and the coding agent when using agent mode.
+   repository. Prepare the coding agent for agent mode and Docker for runtime verification.
 3. In an organization ruleset, require the approved verifier workflow to pass
    before merging, and require the check App's `Organization rules` check for
    the target branch. The workflow requirement covers App authentication and

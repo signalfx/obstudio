@@ -112,6 +112,22 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("\\| column", text)
         self.assertEqual(text.count("</details>"), 1)
 
+    def test_passing_instrumentation_gate_can_report_failed_and_blocked_runtime(self):
+        value = report()
+        value["status"] = "PASS"
+        value["instrumentation"] = {"status": "PASS", "checks": [
+            {"ruleId": "R1", "status": "PASS", "reason": "Required attribute is configured in source."},
+        ]}
+        value["issues"] = []
+        text = ci_summary.render_summary(value, REVISION, URL)
+        instrumentation, runtime = text.split("### Runtime verification", 1)
+        self.assertIn("### Instrumentation gate\n\nPassed", instrumentation)
+        self.assertNotIn("| Failed |", instrumentation)
+        self.assertIn("Informational", runtime)
+        self.assertIn("| Failed |", runtime)
+        self.assertIn("| Blocked |", runtime)
+        self.assertIn(f"[View full organization standards report]({URL})", runtime)
+
     def test_preserves_existing_description_and_removes_section_on_pass(self):
         body = "# Overview\n\nOriginal description.\n"
         first = ci_summary.update_description(body, "## Organization standards")

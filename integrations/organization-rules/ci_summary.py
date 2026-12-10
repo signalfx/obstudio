@@ -50,7 +50,67 @@ def check_table(checks):
         yield f"| {markdown(title, 120) or '—'} | {RESULT_LABELS[status]} | {markdown(reason)} |"
 
 
+def append_check_tables(lines, rows, detail_label):
+    visible_checks = [
+        (status, title, reason)
+        for status in ("FAIL", "BLOCKED")
+        for title, reason in islice(rows[status], SUMMARY_LIMIT)
+    ]
+    if visible_checks:
+        lines.extend(("", *check_table(visible_checks)))
+    additional_count = sum(len(checks) for checks in rows.values()) - len(visible_checks)
+    if additional_count:
+        additional_checks = (
+            (status, title, reason)
+            for status, checks in rows.items()
+            for title, reason in islice(checks, 0 if status == "PASS" else SUMMARY_LIMIT, None)
+        )
+        lines.extend(("", "<details>", f"<summary>{detail_label}</summary>", "",
+                      *check_table(islice(additional_checks, DETAIL_LIMIT))))
+        remaining = additional_count - DETAIL_LIMIT
+        if remaining > 0:
+            lines.extend(("", f"{remaining} more checks in the full report."))
+        lines.extend(("", "</details>"))
+
+
+def check_title(check):
+    target = (check.get("target") or {}).get("id")
+    return " · ".join(value for value in (check.get("ruleId"), target, check.get("case")) if value)
+
+
+def render_instrumentation_gate(report, revision, report_url, report_available):
+    issues = report.get("issues") or []
+    stale = any(issue.get("code") in STALE_INPUTS for issue in issues)
+    lines = ["## Organization standards", "", f"Commit `{revision[:12]}`"]
+    for key, heading in (("instrumentation", "Instrumentation gate"), ("runtime", "Runtime verification")):
+        section = report.get(key) or {}
+        status = section.get("status", "NOT_RUN")
+        if stale:
+            status = "BLOCKED"
+        lines.extend(("", f"### {heading}", "", RESULT_LABELS.get(status, "Not run")))
+        if key == "runtime":
+            lines.append("Informational")
+        if section.get("reason") and not stale:
+            lines.extend(("", markdown(section["reason"])))
+        rows = {outcome: {} for outcome in RESULT_LABELS}
+        for check in [] if stale else section.get("checks") or []:
+            if check["status"] in rows:
+                rows[check["status"]][check_title(check), check.get("reason") or ""] = None
+        if any(rows.values()):
+            counts = (f"{len(rows[outcome])} {RESULT_LABELS[outcome].lower()}" for outcome in ("PASS", "FAIL", "BLOCKED"))
+            lines.extend(("", " · ".join(counts)))
+        if key == "instrumentation":
+            for issue in issues:
+                rows["BLOCKED"]["", issue["message"]] = None
+        append_check_tables(lines, rows, f"More {key} checks")
+    label = "View full organization standards report" if report_available else "View organization standards job"
+    lines.extend(("", f"[{label}]({report_url})"))
+    return "\n".join(lines)
+
+
 def render_summary(report, revision, report_url, report_available=True):
+    if report.get("instrumentation") is not None:
+        return render_instrumentation_gate(report, revision, report_url, report_available)
     if report["status"] in SUCCESS:
         return ""
     issues = report.get("issues") or []
@@ -65,8 +125,7 @@ def render_summary(report, revision, report_url, report_available=True):
     runtime = (report.get("runtime") or {}).get("checks") or []
     for check in runtime + (report.get("submittedChecks") or []):
         if check["status"] in rows:
-            target = (check.get("target") or {}).get("id")
-            label = " · ".join(x for x in (check.get("ruleId"), target, check.get("case")) if x)
+            label = check_title(check)
             default_reason = "Check passed." if check["status"] == "PASS" else "Verification did not finish this check."
             add(check["status"], label, check.get("reason") or default_reason)
 
@@ -99,26 +158,7 @@ def render_summary(report, revision, report_url, report_available=True):
                 counts[check["status"]] += 1
         totals = (f"{counts[status]} {label}" for status, label in zip(outcomes, ("passed", "failed", "blocked")))
         lines.extend(("", "Runtime checks · " + " · ".join(totals)))
-    visible_checks = [
-        (status, title, reason)
-        for status in ("FAIL", "BLOCKED")
-        for title, reason in islice(rows[status], SUMMARY_LIMIT)
-    ]
-    if visible_checks:
-        lines.extend(("", *check_table(visible_checks)))
-    additional_count = sum(len(checks) for checks in rows.values()) - len(visible_checks)
-    if additional_count:
-        additional_checks = (
-            (status, title, reason)
-            for status, checks in rows.items()
-            for title, reason in islice(checks, 0 if status == "PASS" else SUMMARY_LIMIT, None)
-        )
-        lines.extend(("", "<details>", "<summary>More organization checks</summary>", "",
-                      *check_table(islice(additional_checks, DETAIL_LIMIT))))
-        remaining = additional_count - DETAIL_LIMIT
-        if remaining > 0:
-            lines.extend(("", f"{remaining} more checks in the full report."))
-        lines.extend(("", "</details>"))
+    append_check_tables(lines, rows, "More organization checks")
     label = "View full organization standards report" if report_available else "View organization standards job"
     lines.extend(("", f"[{label}]({report_url})"))
     return "\n".join(lines)

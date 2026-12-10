@@ -170,7 +170,8 @@ elif args[:2] == ['rules','ci']:
                     "PROTECTED_ROOT": str(policy), "CANDIDATE_SHA": "a" * 40, "CALLS": str(root / "calls"),
                 }, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("ci", (root / "calls").read_text().splitlines())
+                gate = "runtime" if config.get("ciMode") == "runtime" else "instrumentation"
+                self.assertIn(f"--gate\n{gate}", (root / "calls").read_text())
                 self.assertFalse((policy / "audit.json").exists())
 
     def test_agent_modes_require_runtime_inputs(self):
@@ -180,7 +181,7 @@ elif args[:2] == ['rules','ci']:
                 policy = root / "policy"
                 policy.mkdir()
                 (policy / "rules.yaml").write_text("{}")
-                (policy / "configuration.json").write_text(json.dumps(config))
+                (policy / "configuration.json").write_text(json.dumps({**config, "ciGate": "runtime"}))
                 binary = root / "obstudio"
                 binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$CALLS"\n')
                 binary.chmod(0o755)
@@ -193,14 +194,21 @@ elif args[:2] == ['rules','ci']:
                 self.assertNotIn("ci", (root / "calls").read_text().splitlines())
 
     def test_runtime_uses_prepared_inventory_when_no_adapter_is_installed(self):
-        for available in [True, False]:
-            with self.subTest(available=available), tempfile.TemporaryDirectory() as directory:
+        for available, gate in [(True, "runtime"), (False, "runtime"), (True, "instrumentation")]:
+            with self.subTest(available=available, gate=gate), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 policy = root / "policy"
                 policy.mkdir()
                 for name in ["rules.yaml", "test-inputs.json", "configuration.json"]:
                     (policy / name).write_text("{}")
-                (policy / "configuration.json").write_text('{"ciMode":"runtime"}')
+                config = {"ciMode": "runtime"}
+                if gate == "instrumentation":
+                    config["ciGate"] = gate
+                    (policy / "test-inputs.json").unlink()
+                    auditor = policy / "audit-application"
+                    auditor.write_text("#!/bin/sh\nexit 99\n")
+                    auditor.chmod(0o755)
+                (policy / "configuration.json").write_text(json.dumps(config))
                 candidate = root / "candidate"
                 (candidate / ".observe").mkdir(parents=True)
                 inventory = '{"inventory":{"complete":true,"codeHash":"prepared-code"}}'
@@ -214,9 +222,12 @@ elif args[:2] == ['rules','ci']:
                     "PROTECTED_ROOT": str(policy), "CANDIDATE_SHA": "a" * 40, "CALLS": str(root / "calls"),
                 }, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode == 0, available, result.stderr)
-                if available:
+                if gate == "instrumentation":
+                    self.assertFalse((policy / "audit.json").exists())
+                    self.assertIn("--gate\ninstrumentation", (root / "calls").read_text())
+                elif available:
                     self.assertEqual((policy / "audit.json").read_text(), inventory)
-                    self.assertIn("ci", (root / "calls").read_text().splitlines())
+                    self.assertIn("--gate\nruntime", (root / "calls").read_text())
                 else:
                     self.assertIn("Provide an application audit adapter", result.stderr)
                     self.assertNotIn("ci", (root / "calls").read_text().splitlines())
@@ -237,7 +248,7 @@ elif args[:2] == ['rules','ci']:
                     "PROTECTED_ROOT": str(policy), "CANDIDATE_SHA": "a" * 40, "CALLS": str(root / "calls"),
                 }, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("ci", (root / "calls").read_text().splitlines())
+                self.assertIn("--gate\ninstrumentation", (root / "calls").read_text())
                 self.assertFalse((policy / "audit.json").exists())
 
     def test_legacy_and_general_revision_inputs_use_the_same_runner(self):

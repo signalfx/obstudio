@@ -19,69 +19,68 @@ separate deployment option for centrally required jobs across projects.
 
 ## Choose what blocks a merge
 
-The supplied jobs run `obstudio rules ci`, which checks only the organization's
-`rules.yaml`. Put required telemetry checks in `rules` and written organization
-instructions in `guidance`. LLM-enabled jobs invoke the audit and verification skills in organization-only mode. Application code stays read-only; Studio default recommendations remain outside the required checks.
+The supplied jobs gate merges on the instrumentation required by the
+organization's `rules.yaml`. They check every applicable application, route,
+and case. Missing instrumentation fails the gate. An incomplete source
+inventory, stale evidence, or an unassessed required rule blocks it.
 
-For example, a file that requires `service.name` can pass while Studio's audit
-still recommends different metrics. Adding a metric requirement to the file
-makes that metric part of this job. Missing evidence for an organization rule
-keeps the job unfinished.
+Runtime verification appears separately in the report. When the runner can
+start the application, Studio records the checks it executed and the telemetry
+it received. Missing runtime inputs, a failed assertion, or an application
+that cannot start does not change the instrumentation gate. Jobs with both
+checks and blockers show the two outcomes separately in the PR or MR.
 
-Runtime verification uses a current application inventory and reviewed test inputs. Agent mode creates that inventory with `otel-audit`. Runtime-only mode uses an installed audit adapter or a prepared `.observe/otel-audit.json` tied to current code. Incomplete discovery keeps affected checks unfinished. Developers repair organization gaps locally and push another commit.
+Use `"ciGate":"runtime"` in the protected configuration for an installation
+that deliberately requires runtime results. That setting keeps the older
+runtime gate, including its submitted-evidence contract for basic mode. An
+existing `"ciMode":"runtime"` configuration keeps that gate unless the
+organization explicitly chooses `"ciGate":"instrumentation"`.
 
 ## Select a CI mode
 
 Set `ciMode` in protected `policy/configuration.json`:
 
-| Mode | What CI does | Runner inputs |
+| Mode | Instrumentation evidence | Runtime evidence |
 |---|---|---|
-| `basic` | Validates submitted reports with LLM off | Studio binary, approved rules, and configuration |
-| `agent` | Runs audit skill, native runtime checks, and verification skill | Runtime setup and an authenticated coding agent |
-| `auto` | Selects agent mode when a reviewer is configured and basic mode otherwise | Inputs for the selected mode |
-| `runtime` | Runs native telemetry checks; a configured agent selects the skill workflow | Linux Docker, inventory, test inputs, and application startup support |
-
-An omitted mode uses `auto`: a configured coding agent selects the skill workflow; otherwise CI validates submitted reports. A failed coding agent leaves agent mode unfinished. Use [TESTING.md](TESTING.md) to check both modes in the target CI installation.
+| `basic` | Revalidates a submitted source audit against the candidate and approved rules | Shows current submitted results when available |
+| `agent` | Runs the Studio audit skill against current source and validates its rule coverage | Runs native checks when container setup and test inputs are available |
+| `auto` | Chooses agent mode when a reviewer is configured and basic mode otherwise | Uses the selected mode |
+| `runtime` | Uses a submitted source audit when the instrumentation gate is explicitly selected | Runs native checks when supported; an explicitly configured agent selects agent mode |
 
 ### Report validation with LLM off
 
-After generating successful instrumentation results, record their source and rules:
+Submit `.observe/otel-audit.json` from the Studio audit with its source
+assessments. If instrumentation changed the code, refresh the audit or its
+current-source section after the changes. CI checks the exact revision,
+`codeHash`, `rulesHash`, complete rule coverage, and the cited source lines.
+Committing generated reports does not change `codeHash`. A submitted
+`.observe/otel-instrumentation.json` can supply current runtime results for
+the report.
 
-```sh
-obstudio rules evidence create --project ./application --rules ./approved/rules.yaml
-```
+Use `{"ciMode":"basic"}`. Installations that explicitly require runtime
+verification in basic mode still submit the instrumentation report and
+`.observe/organization-rules-evidence.json` created by `obstudio rules evidence create`.
 
-Submit `.observe/otel-instrumentation.json` and `.observe/organization-rules-evidence.json` with the application change. Evidence records `codeHash`, `rulesHash`, the rules format version, and source files with their paths and content hashes. Generated `.observe` files and `.obstudio` configuration are excluded from `codeHash`, so committing reports keeps the application hash stable. Studio hashes each included file with SHA-256, sorts the paths and hashes, then hashes that list in a consistent JSON format. Executable permission changes leave `codeHash` unchanged.
+### Audit with LLM on
 
-The runner fetches the source revision selected for the job and creates a local checkout. Studio compares its revision with the requested revision, recalculates `codeHash` and `rulesHash`, checks the format version, and validates report results. Each application and route identified in the report needs a passing result for every test case required by its approved rules. Each written instruction needs a completed review result. Missing or unfinished results and changed inputs block merging. If a required test case is missing, rerun verification and create new evidence. A report formatting change preserves valid results. New evidence files omit `reportHash`; the reader accepts and ignores that field in older evidence files. Older report/evidence pairs with `reportCodeHash` also remain readable. Generate fresh runtime reports and evidence together when moving to the shared `codeHash` format.
+Use `{"ciMode":"agent","reviewAgent":"codex"}` or select `claude-code`. Studio
+runs the existing `otel-audit` skill with read and search tools. It validates
+the returned source assessments for every required rule before deciding whether
+the gate passes. A failed or unavailable audit leaves the gate blocked.
 
-New evidence uses `obstudio.evidence/v2` for the calculation based on paths and contents. CI also reads existing `v1` report and evidence pairs. When returning to an older Studio build, regenerate reports and evidence with that build.
+To collect optional runtime evidence, supply the Linux container settings
+and reviewed `test-inputs.json` described in the runner setup. Studio limits
+that runtime phase to two minutes after the source check.
 
-Use this configuration:
-
-```json
-{"ciMode":"basic"}
-```
-
-### Audit and verification skills with LLM on
-
-Use a Linux runner with the approved Studio binary, Docker, application startup support, and reviewed test inputs. The binary contains the canonical skills and references. CI extracts them for each job. Install the selected coding agent on the runner and follow [Agent authentication](#agent-authentication). Check that the runner meets the agent's sandbox requirements.
-
-```json
-{"ciMode":"agent","reviewAgent":"codex","isolation":"container","sampling":"always_on","timeoutSeconds":120}
-```
-
-Use `claude-code` for Claude Code. Studio invokes `otel-audit` first. That skill inspects source, creates current inventory, and writes organization findings. Studio then builds and runs the app, sends reviewed requests, and captures telemetry. Finally, `otel-verify` inspects source and the native results and writes its rule assessments and report. CI uploads the skill reports and execution transcripts with the combined result. A failed audit, unavailable agent, missing artifact, invalid assessment, or runtime failure blocks the check.
-
-Another coding agent can use a tool-enabled command adapter:
-
-```json
-{"ciMode":"agent","reviewAgent":"command","skillCommand":["/approved/bin/run-studio-skill"],"isolation":"container","sampling":"always_on","timeoutSeconds":120}
-```
-
-The command reads an `obstudio.ci-skill/v2` request from stdin, loads the skill and references, and returns structured JSON on stdout. Audit responses contain `report` and `inventory`; verification responses contain `report` and `reviews`. Studio validates the response and writes report files. Update adapters that wrote output files directly. Native Codex and Claude Code runs receive only Studio's approved read/search tools; Studio computes code identity and runs the verifier. Follow `skills/references/organization-rules-ci.md` in the extracted package for stage behavior and output fields.
-
-The earlier `reviewCommand` adapter accepted only a review prompt. Migrate it to `skillCommand` with actual skill execution, or select a native agent. Agent CI rejects the old contract instead of silently using the separate reviewer. An older runtime configuration containing an agent also selects the skill workflow.
+A protected `skillCommand` adapter reads the `obstudio.ci-skill/v2` manifest
+and returns JSON. For the instrumentation gate, the audit request includes
+`sourceRulesHash`. Its response contains `report`, `inventory`, and
+`sourceReview`. The latter records the input code and rules hashes and the
+per-rule source evidence using the ordinary Studio audit shape. The
+explicit runtime gate keeps the audit response with `report` and `inventory`,
+then invokes `otel-verify` with the native runtime results. Replace the older
+prompt-only `reviewCommand` with a structured skill adapter or a supported
+coding agent.
 
 ### Agent authentication
 
@@ -126,7 +125,7 @@ CI supports installed local rules or a remote rules-file link. For GitLab, set
 `APPROVED_RULES_MODE=remote` and `APPROVED_RULES_URL` to download from a link.
 The wrapper passes its read token only to retrieval and reuses that copy for
 the whole job. Other providers can save the same URL profile in their
-protected policy directory and use `obstudio rules ci`. The provider supplies
+protected policy directory and use `obstudio rules ci --gate instrumentation`. The provider supplies
 Git checkout and result publishing. Earlier repository/branch/path and fixed
 commit settings remain readable for compatibility.
 
@@ -167,12 +166,11 @@ version, mismatched files, and agent decisions when applicable.
 ### Organization standards on PRs and MRs
 
 The protected workflows can add an **Organization standards** section to the
-PR or MR description. The Markdown report shows runtime totals when available,
-with failed and blocked checks visible in a table. Expand the details to see
-other checks from this run. For long reports, the description shows a limited
-number of rows and links to the full report in GitHub Actions or the GitLab
-job log. When the checks pass, Studio removes its section. The job result
-still controls the merge check.
+PR or MR description. The Markdown report shows the instrumentation gate and
+runtime verification separately, with failed and blocked checks visible.
+Expand the details for other checks, or open the full report in GitHub Actions
+or the GitLab job log. The job result controls merging. The explicit runtime
+gate clears its description section on a pass.
 
 - In the protected GitHub workflow, set `ORG_RULES_PUBLISH_SUMMARY` to `true`.
   Give the existing GitHub App Pull requests write access in addition to its
@@ -246,7 +244,9 @@ inputs:
 - `configuration.json` selects container isolation, capture timeout, sampling,
   and the coding agent for written-rule review when needed.
 
-Agent mode obtains fresh inventory from `otel-audit`. For runtime-only mode without an audit adapter, submit a complete `.observe/otel-audit.json` inventory for current `codeHash`. Studio validates that binding before runtime checks. The current verifier requires at least one planned telemetry check; a guidance-only file stays blocked in runtime CI until executable checks are available.
+Agent mode obtains fresh inventory from `otel-audit`. Without an agent or an
+audit adapter, submit a complete `.observe/otel-audit.json` with current source
+coverage. Studio validates its code binding before runtime checks.
 
 Application discovery and test inputs need to be prepared for each supported
 application. The current local demo discovers literal Go/chi routes in its
@@ -452,9 +452,10 @@ enforcement has not been exercised by the local GitLab test.
 
 ## Written instructions in CI
 
-In agent mode, `otel-audit` includes written requirements in its source inspection, and `otel-verify` assesses them using current source and available runtime evidence. Missing evidence or an unavailable skill runner keeps the requirement unfinished. External approval requirements need actual approval evidence. Legacy `review: human` items remain unfinished until a supported approval record is available.
-
-LLM-off CI validates the completed written-rule results in the submitted instrumentation report along with code and rules bindings. It performs no fresh agent review.
+The source audit assesses each written instruction against its scope and
+cites source evidence. Basic mode validates the assessment in the submitted
+audit. Agent mode performs a fresh audit. Legacy `review: human` items stay
+blocked until a supported owner approval record is available.
 
 ## Roll out updated rules
 

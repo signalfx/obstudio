@@ -18,7 +18,7 @@ import (
 )
 
 func newRulesCICmd() *cobra.Command {
-	var candidate, protected, commit, mode string
+	var candidate, protected, commit, mode, gate string
 	cmd := &cobra.Command{Use: "ci", SilenceUsage: true, Short: "Check an exact source revision against approved organization rules", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		previous := cmd.Context()
 		ctx, stop := signal.NotifyContext(previous, os.Interrupt, syscall.SIGTERM)
@@ -51,6 +51,12 @@ func newRulesCICmd() *cobra.Command {
 		if err := decodeRulesInput(filepath.Join(protected, "configuration.json"), &config); err != nil {
 			return err
 		}
+		if gate == "" {
+			gate = config.CIGate
+		}
+		if gate != "" && gate != "instrumentation" && gate != "runtime" {
+			return errors.New("CI gate must be instrumentation or runtime")
+		}
 		if mode == "" {
 			mode = config.CIMode
 		}
@@ -82,6 +88,17 @@ func newRulesCICmd() *cobra.Command {
 			return selected, err
 		}
 
+		if gate == "instrumentation" {
+			if mode != "agent" && mode != "basic" && mode != "runtime" {
+				return errors.New("CI mode must be runtime, basic, agent, or auto")
+			}
+			selected, err := resolve()
+			if err != nil {
+				return err
+			}
+			cmd.SetContext(context.WithValue(cmd.Context(), ciSourceKey{}, selected))
+			return runInstrumentationRulesCI(cmd, candidate, protected, commit, mode, config)
+		}
 		if mode == "basic" {
 			selected, err := resolve()
 			if err != nil {
@@ -120,6 +137,7 @@ func newRulesCICmd() *cobra.Command {
 	cmd.Flags().StringVar(&commit, "commit", "", "Exact commit for the required check")
 	cmd.Flags().StringVar(&commit, "revision", "", "Exact source revision (--commit remains supported)")
 	cmd.Flags().StringVar(&mode, "mode", "", "basic validates submitted reports; agent invokes audit and verification skills; auto selects from reviewer configuration; runtime remains available")
+	cmd.Flags().StringVar(&gate, "gate", "", "Choose instrumentation or runtime enforcement")
 	return cmd
 }
 
@@ -168,7 +186,7 @@ func runRuntimeRulesCI(cmd *cobra.Command, candidate, protected, revision, mode 
 	var skillWorkspace string
 	var skillRuns []organizationrules.CISkillExecution
 	if mode == "agent" {
-		skillWorkspace, skillRuns, err = runAuditCISkill(cmd, candidate, protected, revision, config)
+		skillWorkspace, skillRuns, err = runAuditCISkill(cmd, candidate, protected, revision, config, "")
 		if err != nil {
 			report := organizationrules.CIGateReport{Mode: "agent", ReviewAgent: config.ReviewAgent, Revision: revision, RulesHash: file.Hash, RulesVersion: file.APIVersion, Status: "BLOCKED", Skills: skillRuns, Issues: []organizationrules.CIIssue{{Code: "audit_skill_incomplete", Message: err.Error()}}}
 			path := filepath.Join(protected, "organization-rules-ci.json")
