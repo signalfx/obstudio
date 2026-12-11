@@ -58,7 +58,7 @@ func newRulesExecutionCommands() []*cobra.Command {
 func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 	var project, rulesPath, auditPath, inputPath, configPath, output, instrumentationOutput string
 	var codeOnly bool
-	root := &cobra.Command{Use: "verify", SilenceUsage: true, Short: "Check every organization rule against isolated application telemetry", Args: cobra.NoArgs,
+	root := &cobra.Command{Use: "verify", SilenceUsage: true, Short: "Check organization rules against telemetry from a dedicated verification run", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

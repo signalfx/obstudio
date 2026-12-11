@@ -125,17 +125,26 @@ func TestCIRuntimeFailureSurvivesOtherBlockedChecks(t *testing.T) {
 	for _, failIndex := range []int{0, 1} {
 		root, bindings, _ := guidanceFixture(t)
 		file := &File{APIVersion: "obstudio.rules/v1alpha5", Hash: bindings.Rules, Rules: []Rule{{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}}
-		plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "one", Service: "orders", Code: []string{"app.py:1"}}, {ID: "two", Service: "orders", Code: []string{"app.py:1"}}}}, bindings)
-		for i := range plan.Checks {
-			status := "BLOCKED"
-			if i == failIndex {
-				status = "FAIL"
-			}
-			plan.Checks[i].Attempts = []Attempt{{Status: status, Bindings: bindings, Capture: &Capture{Complete: true, RequestStarted: 123}}}
-		}
+		plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "one", Service: "orders", Code: []string{"app.py:1"}}, {ID: "two", Service: "checkout", Code: []string{"app.py:1"}}}}, bindings)
+		failed, blocked := &plan.Checks[failIndex], &plan.Checks[1-failIndex]
+		failed.Attempts = []Attempt{{Status: "FAIL", Bindings: bindings, Reason: "Required telemetry was missing"}}
+		blocked.Blocked = "Test inputs are missing"
+		blocked.Attempts = []Attempt{{Status: "FAIL", Bindings: bindings, Reason: "Prior result for a removed target"}}
 		report := CheckRuntimeCI(context.Background(), root, bindings.Commit, file, &plan)
 		if report.Status != "FAIL" || report.Runtime == nil || report.Runtime.Status != "FAIL" {
 			t.Fatalf("failure was hidden by blocked check: %+v", report)
+		}
+		rows := report.Runtime.Checks
+		if rows[failIndex].Status != "FAIL" || rows[failIndex].Reason != "Required telemetry was missing" ||
+			rows[1-failIndex].Status != "BLOCKED" || rows[1-failIndex].Reason != "Test inputs are missing" {
+			t.Fatalf("report did not keep the distinct outcomes: %+v", rows)
+		}
+		for _, saved := range []string{"", "UNKNOWN"} {
+			failed.Attempts[0].Status = saved
+			report = CheckRuntimeCI(context.Background(), root, bindings.Commit, file, &plan)
+			if report.Runtime.Status != "BLOCKED" || report.Runtime.Checks[failIndex].Status != "BLOCKED" {
+				t.Fatalf("unrecognized attempt status %q counted as a known failure", saved)
+			}
 		}
 	}
 }
