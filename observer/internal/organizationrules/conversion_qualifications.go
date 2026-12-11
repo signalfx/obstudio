@@ -105,16 +105,7 @@ func loadConversionQualifications(ctx context.Context, agent string, result *Con
 		return nil
 	})
 	if err != nil {
-		for i := range result.Requirements {
-			o := &result.Requirements[i]
-			if len(o.Rules)+len(o.Guidance) > 0 {
-				o.Outcome = "not_processed"
-				o.Rules = nil
-				o.Guidance = nil
-				o.Failure = "review_failed"
-				o.Reason = "Studio could not finish identifying this requirement's governing conditions; the source text is preserved. Retry conversion."
-			}
-		}
+		markConversionQualificationFailure(result)
 		return ctx, false
 	}
 	if len(failures) > 0 {
@@ -150,6 +141,19 @@ func loadConversionQualifications(ctx context.Context, agent string, result *Con
 	}
 	ctx = context.WithValue(ctx, conversionQualificationsKey{}, qualifications)
 	return context.WithValue(ctx, conversionQualificationFailuresKey{}, failures), true
+}
+
+func markConversionQualificationFailure(result *Conversion) {
+	for i := range result.Requirements {
+		o := &result.Requirements[i]
+		if len(o.Rules)+len(o.Guidance) > 0 {
+			o.Outcome = "not_processed"
+			o.Rules = nil
+			o.Guidance = nil
+			o.Failure = "review_failed"
+			o.Reason = "Studio could not finish identifying this requirement's governing conditions; the source text is preserved. Retry conversion."
+		}
+	}
 }
 
 func qualifiedConversionInstruction(text string, conditions []conversionEvidence) string {

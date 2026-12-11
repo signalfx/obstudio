@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestConversionMixedActionOutcomesRetainRequirementsInEitherOrder(t *testing.T) {
@@ -311,28 +313,51 @@ func TestConversionRefinementBatchesRewritesAndReviewsWholeSource(t *testing.T) 
 		result.Requirements = append(result.Requirements, RequirementOutcome{Unit: id, Outcome: "guidance", Guidance: []string{id}, GuidanceSources: map[string]SourceExcerpt{id: {}}})
 		guidance = append(guidance, Guidance{ID: id, Text: text})
 	}
-	chunks := []int{}
+	var started atomic.Int32
+	allStarted := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	reviews := 0
-	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+	model := func(ctx context.Context, _, prompt string) ([]byte, error) {
 		if strings.HasPrefix(prompt, conversionRewriteContract) {
 			var input struct {
-				Source   []SourceUnit `json:"source"`
-				Guidance []Guidance   `json:"guidance"`
+				Source   []SourceUnit      `json:"source"`
+				Owners   map[string]string `json:"guidanceOwners"`
+				Guidance []Guidance        `json:"guidance"`
 			}
-			_ = json.Unmarshal([]byte(strings.TrimPrefix(prompt, conversionRewriteContract)), &input)
-			if len(input.Source) != 13 {
-				t.Fatal("chunk lost whole-document context")
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(prompt, conversionRewriteContract)), &input); err != nil {
+				return nil, err
 			}
-			chunks = append(chunks, len(input.Guidance))
+			if len(input.Source) != 13 || len(input.Owners) != len(input.Guidance) {
+				return nil, errors.New("rewrite request lost its source or included owners from another batch")
+			}
+			if started.Add(1) == 3 {
+				close(allStarted)
+			}
+			select {
+			case <-allStarted:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		} else {
 			reviews++
 		}
 		raw, _ := identityConversionRefinement(prompt)
 		return raw, nil
 	}
-	_, next := refineConversionRules(context.Background(), "codex", &result, nil, guidance, model)
-	if len(chunks) != 3 || chunks[0] != 6 || chunks[1] != 6 || chunks[2] != 1 || reviews != 1 || len(next) != 13 {
-		t.Fatal(chunks, reviews, next)
+	_, next := refineConversionRules(ctx, "codex", &result, nil, guidance, model)
+	if len(result.Attempts) != 4 || reviews != 1 || len(next) != 13 {
+		t.Fatal(result.Attempts, reviews, next)
+	}
+	for index, want := range []int{6, 6, 1} {
+		if attempt := result.Attempts[index]; attempt.Batch != index+1 || attempt.Units != want || attempt.Status != "completed" {
+			t.Fatalf("rewrite attempts are not in source order: %+v", result.Attempts)
+		}
+	}
+	for index, g := range next {
+		if g.Text != guidance[index].Text {
+			t.Fatalf("rewrite output order changed: got %q want %q", g.Text, guidance[index].Text)
+		}
 	}
 }
 

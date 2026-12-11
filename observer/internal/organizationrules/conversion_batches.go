@@ -468,6 +468,8 @@ Respect conditions, exceptions, table headers and lead-ins across related source
 When the source adopts a metric table, use the exact name, type and unit from the same metricRows entry. An Instrument Type column describes the SDK instrument, not its choice of exported data type. Keep the instrument requirement in guidance and omit dataType unless the source specifies how that same metric is exported. In prose, a named metric recorded in seconds, milliseconds, microseconds or nanoseconds uses UCUM s, ms, us or ns respectively. Do not derive a unit from a threshold, an alternative, or another metric. Rows only describe metric definitions; they do not establish adoption or scope. A metric can apply to all_http_routes when the source requires every HTTP route to emit it. Keep exact span selectors and attribute keys where the obligation defines them, even when another part of the source needs guidance. Use partial for that combination. Only use attribute keys, names, units and assertion values explicitly supplied in the cited unit or its same-line context. Unrelated clauses cannot supply signal applicability. Do not invent semconv names from general prose. Signal applicability must be explicit; "across signals" does not require all applications to emit all three. Presence cannot prove stability, uniqueness, correlation across signals, provenance, redaction, propagation or cost bounds. Retain those parts as guidance. Query, dashboard, detector, SLO, approval and workflow policies become written guidance. Omit the review field from generated guidance; Studio uses agent review by default. An instruction requiring owner approval or consent must remain intact, and agent review cannot grant that approval or permission. Named log correlation is checkable once eventName is supplied; missing keys/names/values/signals mean needs_input, retaining the broader written intent as guidance. Reference-template editing notes and skill-routing remain informational, not agent instructions. Optional external references are informational. Missing mandatory linked requirements stay unreadable and need input. Never claim policy compliance. This is an author-review draft.
 `
 
+const conversionWorkerLimit = 3
+
 func convertBatches(ctx context.Context, agent string, result Conversion, model DraftModel) Conversion {
 	result.Units = conversionUnits(result.Original)
 	for _, unit := range result.Units {
@@ -498,8 +500,16 @@ func convertBatches(ctx context.Context, agent string, result Conversion, model 
 	}
 	completed := make([]batchResult, len(batches))
 	var wg sync.WaitGroup
+	// Source and condition analysis reads only the original units. Run it
+	// alongside drafting and merge its results before the final review.
+	sourceAnalysis := Conversion{Units: result.Units}
+	var qualified context.Context
+	var qualifiedOK bool
+	wg.Go(func() {
+		qualified, qualifiedOK = loadConversionQualifications(WithConversionProgress(ctx, nil), agent, &sourceAnalysis, model)
+	})
 	jobs := make(chan int)
-	for worker := 0; worker < 2; worker++ {
+	for range min(conversionWorkerLimit, len(batches)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -662,9 +672,12 @@ func convertBatches(ctx context.Context, agent string, result Conversion, model 
 		}
 		allGuidance = append(allGuidance, batch.draft.Guidance...)
 	}
-	if qualified, ok := loadConversionQualifications(ctx, agent, &result, model); ok {
-		allRules, allGuidance = refineConversionRules(qualified, agent, &result, allRules, allGuidance, model)
+	result.Attempts = append(result.Attempts, sourceAnalysis.Attempts...)
+	if qualifiedOK {
+		progress, _ := ctx.Value(conversionProgressKey{}).(func(ConversionProgress))
+		allRules, allGuidance = refineConversionRules(WithConversionProgress(qualified, progress), agent, &result, allRules, allGuidance, model)
 	} else {
+		markConversionQualificationFailure(&result)
 		allRules, allGuidance = nil, nil
 	}
 	renameConversionIDs(&result, allRules, allGuidance)
