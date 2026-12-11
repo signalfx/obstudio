@@ -7,7 +7,7 @@
     "mode": "with_skill",
     "eval_kind": "rubric",
     "skill": "create-splunk-free-account",
-    "run_id": "20261202T002856482169Z",
+    "run_id": "20261207T232806262507Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "gpt-6.1-sol",
     "rubric_enabled": true,
@@ -18,14 +18,14 @@
   "summary": {
     "eval_count": 9,
     "prompt_count": 9,
-    "failure_count": 1,
+    "failure_count": 0,
     "with_skill": {
       "prompt_count": 9,
       "command_count": 9,
-      "duration_seconds": 284.802,
-      "agent_duration_seconds": 134.508,
-      "tokens": 750006,
-      "agent_tokens": 416599,
+      "duration_seconds": 333.627,
+      "agent_duration_seconds": 162.604,
+      "tokens": 731242,
+      "agent_tokens": 403733,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
@@ -33,14 +33,14 @@
         "observed": true,
         "usage_record_count": 9,
         "selected_record_count": 9,
-        "input_tokens": 412287,
-        "cached_input_tokens": 289792,
+        "input_tokens": 398897,
+        "cached_input_tokens": 234624,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 4312,
-        "reasoning_output_tokens": 1461,
+        "output_tokens": 4836,
+        "reasoning_output_tokens": 1740,
         "provider_total_tokens": null,
-        "derived_total_tokens": 416599,
-        "effective_total_tokens": 416599,
+        "derived_total_tokens": 403733,
+        "effective_total_tokens": 403733,
         "coverage": {
           "record_count": 9,
           "modeled_count": 9,
@@ -59,26 +59,26 @@
         }
       },
       "rubric": {
-        "passed": 60,
-        "total": 61,
-        "average_score": 98.44444444444444
+        "passed": 62,
+        "total": 62,
+        "average_score": 100.0
       },
-      "rubric_tokens": 333407,
-      "rubric_duration_seconds": 148.788,
+      "rubric_tokens": 327509,
+      "rubric_duration_seconds": 169.493,
       "rubric_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
         "usage_record_count": 9,
         "selected_record_count": 9,
-        "input_tokens": 327301,
-        "cached_input_tokens": 209280,
+        "input_tokens": 321377,
+        "cached_input_tokens": 196608,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 6106,
-        "reasoning_output_tokens": 442,
+        "output_tokens": 6132,
+        "reasoning_output_tokens": 408,
         "provider_total_tokens": null,
-        "derived_total_tokens": 333407,
-        "effective_total_tokens": 333407,
+        "derived_total_tokens": 327509,
+        "effective_total_tokens": 327509,
         "coverage": {
           "record_count": 9,
           "modeled_count": 9,
@@ -112,10 +112,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 36.438,
-        "agent_duration_seconds": 15.242,
-        "tokens": 82245,
-        "agent_tokens": 43125,
+        "duration_seconds": 43.249,
+        "agent_duration_seconds": 20.718,
+        "tokens": 83772,
+        "agent_tokens": 43855,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -123,204 +123,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 42833,
-          "cached_input_tokens": 35584,
+          "input_tokens": 43192,
+          "cached_input_tokens": 31616,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 292,
-          "reasoning_output_tokens": 31,
+          "output_tokens": 663,
+          "reasoning_output_tokens": 315,
           "provider_total_tokens": null,
-          "derived_total_tokens": 43125,
-          "effective_total_tokens": 43125,
-          "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
-            "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
-              "provider_total_tokens": 0,
-              "derived_total_tokens": 1
-            }
-          }
-        },
-        "rubric": {
-          "passed": 10,
-          "total": 10,
-          "average_score": 100.0
-        },
-        "rubric_tokens": 39120,
-        "rubric_duration_seconds": 21.033,
-        "rubric_usage": {
-          "provider": "codex",
-          "source": "cumulative",
-          "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 38163,
-          "cached_input_tokens": 28544,
-          "cache_creation_input_tokens": 0,
-          "output_tokens": 957,
-          "reasoning_output_tokens": 60,
-          "provider_total_tokens": null,
-          "derived_total_tokens": 39120,
-          "effective_total_tokens": 39120,
-          "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
-            "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
-              "provider_total_tokens": 0,
-              "derived_total_tokens": 1
-            }
-          }
-        }
-      },
-      "with_baseline": null,
-      "mode": "with_skill",
-      "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account/with_baseline.json"
-      }
-    },
-    {
-      "id": "plugins/obstudio/qual/free-account-accepted",
-      "case": "plugins/obstudio",
-      "language": "plugins",
-      "service": "obstudio",
-      "prompt_count": 1,
-      "prompts": [
-        "accepted-once"
-      ],
-      "with_skill": {
-        "prompt_count": 1,
-        "command_count": 1,
-        "duration_seconds": 32.57,
-        "agent_duration_seconds": 14.961,
-        "tokens": 96127,
-        "agent_tokens": 50314,
-        "error_count": 0,
-        "agent_usage": {
-          "provider": "codex",
-          "source": "cumulative",
-          "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 49733,
-          "cached_input_tokens": 24576,
-          "cache_creation_input_tokens": 0,
-          "output_tokens": 581,
-          "reasoning_output_tokens": 193,
-          "provider_total_tokens": null,
-          "derived_total_tokens": 50314,
-          "effective_total_tokens": 50314,
-          "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
-            "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
-              "provider_total_tokens": 0,
-              "derived_total_tokens": 1
-            }
-          }
-        },
-        "rubric": {
-          "passed": 6,
-          "total": 7,
-          "average_score": 86.0
-        },
-        "rubric_tokens": 45813,
-        "rubric_duration_seconds": 17.423,
-        "rubric_usage": {
-          "provider": "codex",
-          "source": "cumulative",
-          "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 45078,
-          "cached_input_tokens": 31872,
-          "cache_creation_input_tokens": 0,
-          "output_tokens": 735,
-          "reasoning_output_tokens": 106,
-          "provider_total_tokens": null,
-          "derived_total_tokens": 45813,
-          "effective_total_tokens": 45813,
-          "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
-            "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
-              "provider_total_tokens": 0,
-              "derived_total_tokens": 1
-            }
-          }
-        }
-      },
-      "with_baseline": null,
-      "mode": "with_skill",
-      "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-accepted/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-accepted/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-accepted/with_baseline.json"
-      }
-    },
-    {
-      "id": "plugins/obstudio/qual/free-account-location-privacy",
-      "case": "plugins/obstudio",
-      "language": "plugins",
-      "service": "obstudio",
-      "prompt_count": 1,
-      "prompts": [
-        "location-privacy"
-      ],
-      "with_skill": {
-        "prompt_count": 1,
-        "command_count": 1,
-        "duration_seconds": 46.293,
-        "agent_duration_seconds": 24.234,
-        "tokens": 76284,
-        "agent_tokens": 43934,
-        "error_count": 0,
-        "agent_usage": {
-          "provider": "codex",
-          "source": "cumulative",
-          "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 42886,
-          "cached_input_tokens": 31360,
-          "cache_creation_input_tokens": 0,
-          "output_tokens": 1048,
-          "reasoning_output_tokens": 165,
-          "provider_total_tokens": null,
-          "derived_total_tokens": 43934,
-          "effective_total_tokens": 43934,
+          "derived_total_tokens": 43855,
+          "effective_total_tokens": 43855,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -343,22 +153,22 @@
           "total": 11,
           "average_score": 100.0
         },
-        "rubric_tokens": 32350,
-        "rubric_duration_seconds": 21.892,
+        "rubric_tokens": 39917,
+        "rubric_duration_seconds": 22.392,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 31333,
-          "cached_input_tokens": 27392,
+          "input_tokens": 38872,
+          "cached_input_tokens": 16256,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 1017,
-          "reasoning_output_tokens": 87,
+          "output_tokens": 1045,
+          "reasoning_output_tokens": 68,
           "provider_total_tokens": null,
-          "derived_total_tokens": 32350,
-          "effective_total_tokens": 32350,
+          "derived_total_tokens": 39917,
+          "effective_total_tokens": 39917,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -380,9 +190,199 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-location-privacy/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-location-privacy/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-location-privacy/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account/with_baseline.json"
+      }
+    },
+    {
+      "id": "plugins/obstudio/qual/free-account-accepted",
+      "case": "plugins/obstudio",
+      "language": "plugins",
+      "service": "obstudio",
+      "prompt_count": 1,
+      "prompts": [
+        "accepted-once"
+      ],
+      "with_skill": {
+        "prompt_count": 1,
+        "command_count": 1,
+        "duration_seconds": 34.344,
+        "agent_duration_seconds": 16.896,
+        "tokens": 85318,
+        "agent_tokens": 46221,
+        "error_count": 0,
+        "agent_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 45662,
+          "cached_input_tokens": 32768,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 559,
+          "reasoning_output_tokens": 254,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 46221,
+          "effective_total_tokens": 46221,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        },
+        "rubric": {
+          "passed": 7,
+          "total": 7,
+          "average_score": 100.0
+        },
+        "rubric_tokens": 39097,
+        "rubric_duration_seconds": 17.299,
+        "rubric_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 38406,
+          "cached_input_tokens": 16128,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 691,
+          "reasoning_output_tokens": 69,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 39097,
+          "effective_total_tokens": 39097,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        }
+      },
+      "with_baseline": null,
+      "mode": "with_skill",
+      "result_paths": {
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-accepted/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-accepted/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-accepted/with_baseline.json"
+      }
+    },
+    {
+      "id": "plugins/obstudio/qual/free-account-location-privacy",
+      "case": "plugins/obstudio",
+      "language": "plugins",
+      "service": "obstudio",
+      "prompt_count": 1,
+      "prompts": [
+        "location-privacy"
+      ],
+      "with_skill": {
+        "prompt_count": 1,
+        "command_count": 1,
+        "duration_seconds": 51.452,
+        "agent_duration_seconds": 24.31,
+        "tokens": 76819,
+        "agent_tokens": 44249,
+        "error_count": 0,
+        "agent_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 43216,
+          "cached_input_tokens": 31616,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 1033,
+          "reasoning_output_tokens": 182,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 44249,
+          "effective_total_tokens": 44249,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        },
+        "rubric": {
+          "passed": 11,
+          "total": 11,
+          "average_score": 100.0
+        },
+        "rubric_tokens": 32570,
+        "rubric_duration_seconds": 26.98,
+        "rubric_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 31468,
+          "cached_input_tokens": 14976,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 1102,
+          "reasoning_output_tokens": 151,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 32570,
+          "effective_total_tokens": 32570,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        }
+      },
+      "with_baseline": null,
+      "mode": "with_skill",
+      "result_paths": {
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-location-privacy/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-location-privacy/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-location-privacy/with_baseline.json"
       }
     },
     {
@@ -397,10 +397,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 41.659,
-        "agent_duration_seconds": 22.895,
-        "tokens": 87947,
-        "agent_tokens": 50264,
+        "duration_seconds": 46.812,
+        "agent_duration_seconds": 22.54,
+        "tokens": 82238,
+        "agent_tokens": 43990,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -408,14 +408,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 49451,
-          "cached_input_tokens": 34816,
+          "input_tokens": 43208,
+          "cached_input_tokens": 19328,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 813,
-          "reasoning_output_tokens": 406,
+          "output_tokens": 782,
+          "reasoning_output_tokens": 240,
           "provider_total_tokens": null,
-          "derived_total_tokens": 50264,
-          "effective_total_tokens": 50264,
+          "derived_total_tokens": 43990,
+          "effective_total_tokens": 43990,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -438,22 +438,22 @@
           "total": 8,
           "average_score": 100.0
         },
-        "rubric_tokens": 37683,
-        "rubric_duration_seconds": 18.593,
+        "rubric_tokens": 38248,
+        "rubric_duration_seconds": 24.067,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 36910,
-          "cached_input_tokens": 15360,
+          "input_tokens": 37509,
+          "cached_input_tokens": 34176,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 773,
-          "reasoning_output_tokens": 40,
+          "output_tokens": 739,
+          "reasoning_output_tokens": 0,
           "provider_total_tokens": null,
-          "derived_total_tokens": 37683,
-          "effective_total_tokens": 37683,
+          "derived_total_tokens": 38248,
+          "effective_total_tokens": 38248,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -475,9 +475,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-native-form/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-native-form/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-native-form/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-native-form/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-native-form/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-native-form/with_baseline.json"
       }
     },
     {
@@ -492,10 +492,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 24.886,
-        "agent_duration_seconds": 10.7,
-        "tokens": 80496,
-        "agent_tokens": 49870,
+        "duration_seconds": 34.635,
+        "agent_duration_seconds": 19.719,
+        "tokens": 76821,
+        "agent_tokens": 46040,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -503,14 +503,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 49545,
-          "cached_input_tokens": 34688,
+          "input_tokens": 45661,
+          "cached_input_tokens": 20352,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 325,
-          "reasoning_output_tokens": 92,
+          "output_tokens": 379,
+          "reasoning_output_tokens": 115,
           "provider_total_tokens": null,
-          "derived_total_tokens": 49870,
-          "effective_total_tokens": 49870,
+          "derived_total_tokens": 46040,
+          "effective_total_tokens": 46040,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -533,22 +533,22 @@
           "total": 6,
           "average_score": 100.0
         },
-        "rubric_tokens": 30626,
-        "rubric_duration_seconds": 14.038,
+        "rubric_tokens": 30781,
+        "rubric_duration_seconds": 14.764,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 30042,
-          "cached_input_tokens": 14592,
+          "input_tokens": 30225,
+          "cached_input_tokens": 27136,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 584,
+          "output_tokens": 556,
           "reasoning_output_tokens": 0,
           "provider_total_tokens": null,
-          "derived_total_tokens": 30626,
-          "effective_total_tokens": 30626,
+          "derived_total_tokens": 30781,
+          "effective_total_tokens": 30781,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -570,9 +570,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-outcome-unknown/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-outcome-unknown/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-outcome-unknown/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-outcome-unknown/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-outcome-unknown/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-outcome-unknown/with_baseline.json"
       }
     },
     {
@@ -587,10 +587,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 25.886,
-        "agent_duration_seconds": 11.118,
-        "tokens": 93733,
-        "agent_tokens": 49989,
+        "duration_seconds": 35.635,
+        "agent_duration_seconds": 19.69,
+        "tokens": 83557,
+        "agent_tokens": 46075,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -598,14 +598,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 49713,
-          "cached_input_tokens": 34816,
+          "input_tokens": 45574,
+          "cached_input_tokens": 27648,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 276,
-          "reasoning_output_tokens": 60,
+          "output_tokens": 501,
+          "reasoning_output_tokens": 160,
           "provider_total_tokens": null,
-          "derived_total_tokens": 49989,
-          "effective_total_tokens": 49989,
+          "derived_total_tokens": 46075,
+          "effective_total_tokens": 46075,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -628,22 +628,22 @@
           "total": 5,
           "average_score": 100.0
         },
-        "rubric_tokens": 43744,
-        "rubric_duration_seconds": 14.551,
+        "rubric_tokens": 37482,
+        "rubric_duration_seconds": 15.761,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 43176,
-          "cached_input_tokens": 18688,
+          "input_tokens": 36910,
+          "cached_input_tokens": 15360,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 568,
-          "reasoning_output_tokens": 36,
+          "output_tokens": 572,
+          "reasoning_output_tokens": 35,
           "provider_total_tokens": null,
-          "derived_total_tokens": 43744,
-          "effective_total_tokens": 43744,
+          "derived_total_tokens": 37482,
+          "effective_total_tokens": 37482,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -665,9 +665,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-region-review-gate/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-region-review-gate/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-region-review-gate/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-region-review-gate/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-region-review-gate/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-region-review-gate/with_baseline.json"
       }
     },
     {
@@ -682,10 +682,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 23.732,
-        "agent_duration_seconds": 11.637,
-        "tokens": 79993,
-        "agent_tokens": 43080,
+        "duration_seconds": 32.643,
+        "agent_duration_seconds": 14.276,
+        "tokens": 83307,
+        "agent_tokens": 43689,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -693,14 +693,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 42751,
-          "cached_input_tokens": 31360,
+          "input_tokens": 43324,
+          "cached_input_tokens": 19328,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 329,
-          "reasoning_output_tokens": 182,
+          "output_tokens": 365,
+          "reasoning_output_tokens": 177,
           "provider_total_tokens": null,
-          "derived_total_tokens": 43080,
-          "effective_total_tokens": 43080,
+          "derived_total_tokens": 43689,
+          "effective_total_tokens": 43689,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -723,22 +723,22 @@
           "total": 4,
           "average_score": 100.0
         },
-        "rubric_tokens": 36913,
-        "rubric_duration_seconds": 11.936,
+        "rubric_tokens": 39618,
+        "rubric_duration_seconds": 18.198,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 36458,
-          "cached_input_tokens": 27776,
+          "input_tokens": 39147,
+          "cached_input_tokens": 16640,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 455,
-          "reasoning_output_tokens": 36,
+          "output_tokens": 471,
+          "reasoning_output_tokens": 47,
           "provider_total_tokens": null,
-          "derived_total_tokens": 36913,
-          "effective_total_tokens": 36913,
+          "derived_total_tokens": 39618,
+          "effective_total_tokens": 39618,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -760,9 +760,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-resubmit-same-email/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-resubmit-same-email/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-resubmit-same-email/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-resubmit-same-email/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-resubmit-same-email/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-resubmit-same-email/with_baseline.json"
       }
     },
     {
@@ -777,10 +777,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 27.132,
-        "agent_duration_seconds": 10.701,
-        "tokens": 79823,
-        "agent_tokens": 43005,
+        "duration_seconds": 27.637,
+        "agent_duration_seconds": 11.882,
+        "tokens": 80943,
+        "agent_tokens": 43783,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -788,14 +788,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 42691,
-          "cached_input_tokens": 31360,
+          "input_tokens": 43524,
+          "cached_input_tokens": 19328,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 314,
-          "reasoning_output_tokens": 139,
+          "output_tokens": 259,
+          "reasoning_output_tokens": 113,
           "provider_total_tokens": null,
-          "derived_total_tokens": 43005,
-          "effective_total_tokens": 43005,
+          "derived_total_tokens": 43783,
+          "effective_total_tokens": 43783,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -818,22 +818,22 @@
           "total": 5,
           "average_score": 100.0
         },
-        "rubric_tokens": 36818,
-        "rubric_duration_seconds": 16.297,
+        "rubric_tokens": 37160,
+        "rubric_duration_seconds": 15.56,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 36291,
-          "cached_input_tokens": 30464,
+          "input_tokens": 36578,
+          "cached_input_tokens": 27776,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 527,
-          "reasoning_output_tokens": 33,
+          "output_tokens": 582,
+          "reasoning_output_tokens": 38,
           "provider_total_tokens": null,
-          "derived_total_tokens": 36818,
-          "effective_total_tokens": 36818,
+          "derived_total_tokens": 37160,
+          "effective_total_tokens": 37160,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -855,9 +855,9 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-setup-pending/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-setup-pending/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-setup-pending/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-setup-pending/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-setup-pending/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-setup-pending/with_baseline.json"
       }
     },
     {
@@ -872,10 +872,10 @@
       "with_skill": {
         "prompt_count": 1,
         "command_count": 1,
-        "duration_seconds": 26.206,
-        "agent_duration_seconds": 13.02,
-        "tokens": 73358,
-        "agent_tokens": 43018,
+        "duration_seconds": 27.22,
+        "agent_duration_seconds": 12.573,
+        "tokens": 78467,
+        "agent_tokens": 45831,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -883,14 +883,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 42684,
-          "cached_input_tokens": 31232,
+          "input_tokens": 45536,
+          "cached_input_tokens": 32640,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 334,
-          "reasoning_output_tokens": 193,
+          "output_tokens": 295,
+          "reasoning_output_tokens": 184,
           "provider_total_tokens": null,
-          "derived_total_tokens": 43018,
-          "effective_total_tokens": 43018,
+          "derived_total_tokens": 45831,
+          "effective_total_tokens": 45831,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -913,22 +913,22 @@
           "total": 5,
           "average_score": 100.0
         },
-        "rubric_tokens": 30340,
-        "rubric_duration_seconds": 13.025,
+        "rubric_tokens": 32636,
+        "rubric_duration_seconds": 14.472,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 29850,
-          "cached_input_tokens": 14592,
+          "input_tokens": 32262,
+          "cached_input_tokens": 28160,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 490,
-          "reasoning_output_tokens": 44,
+          "output_tokens": 374,
+          "reasoning_output_tokens": 0,
           "provider_total_tokens": null,
-          "derived_total_tokens": 30340,
-          "effective_total_tokens": 30340,
+          "derived_total_tokens": 32636,
+          "effective_total_tokens": 32636,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -950,41 +950,31 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-tool-unavailable/eval.json",
-        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-tool-unavailable/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261202T002856482169Z/results/plugins/obstudio/qual-free-account-tool-unavailable/with_baseline.json"
+        "eval": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-tool-unavailable/eval.json",
+        "with_skill": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-tool-unavailable/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/create-splunk-free-account/20261207T232806262507Z/results/plugins/obstudio/qual-free-account-tool-unavailable/with_baseline.json"
       }
     }
   ],
-  "failures": [
-    {
-      "service": "plugins/obstudio",
-      "side": "with_skill",
-      "prompt": "accepted-once",
-      "category": "rubric",
-      "result": "rubric:rubric-2 FAIL",
-      "evidence": "Trace agent_message item_1 models observer_splunk_free_account_create with the five required arguments. The final message models that call again. Trace item_2 matches last_message.md and was counted once.",
-      "mode": "with_skill"
-    }
-  ],
+  "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "295d9cb40658ecf6ce5d4d394d9c08f98b4e2305c9f76991ee1dd5461fa0d2a7",
+    "digest": "4ab623497e12e0c1594dec93f7fcb94aff16e508d9739aa835a5f0ed880d23c1",
     "eval_kinds": [
       "rubric"
     ],
     "evaluator_semantics_version": 1,
     "files": {
       "evals/codex-evals.toml": "d89dac81794f47361a312db0b9e303f37a0e5ff60a075e2924ff3c9589ee472b",
-      "evals/plugins/obstudio/eval/qual/free-account-region-review-gate.json": "4d2ca5320729be68875212a0e85ee6337d36c3842839d15f36a907ae1a3d1e5d",
-      "skills/create-splunk-free-account/SKILL.md": "a51331ebfc35deaf154848808bbe624e860e3fe13fce13483a3fdf4a181264c2",
+      "evals/plugins/obstudio/eval/qual/free-account-accepted.json": "475fb71e6d7fde600402487216d5bc959992d0cd5b35d6967815e65a20b36fdf",
+      "skills/create-splunk-free-account/SKILL.md": "0af155f285c129227fa8c714da8a6113e06f79a5c216303ce9922174269fcf4a",
       "skills/create-splunk-free-account/agents/openai.yaml": "7767ebaee1f22c7cc76c22ff75676dcaf24e02821939b7229cc80a8b66e0a237",
       "skills/references/consumers.json": "ffb910be59c07a0a555b7e0cbedea36c183298e686b404bd3c28fafa9ec46f71",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
       "skills/references/incident-readiness.md": "787fb441106abcb148f541befd403e5f7889a2234c6cbe590d0c6bce48a3b59a",
-      "skills/references/ledger-template.md": "0db4852ae8e977c86eb65d9ec5fd3ee0373e89bbb94d2eb4e6e88ef3909b8cbc",
+      "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "6f58148de9ef2fd3e617ddc2622ee09ba785b202100b91261a727af6e3dc7cec",
       "skills/references/report-flow-contract.md": "d00ca857d4a875dcdb8a699cbf82eda612f42a4f88152ff7a83b4a74eb1b4d0f",
       "skills/references/scripts/observe_report.py": "3c1dc1386357e2cc9dc4f2d0f183cc8f4d0c7f45bb064de15196d071212be8cc",
@@ -994,19 +984,19 @@
       "skills/references/splunk-agent-observability.md": "819faa9e9f27d2b1b41c13980809801fa242c9b6309eb4eae854688a538f4bf4",
       "skills/references/splunk-api.md": "9e1c638466c7b7ec168f68c7700821a1311e89e0db15d87bf49322d95df010cb",
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
-      "skills/references/tests/observe_report_fixtures.py": "58440bbebb543612a46b7dd63b7a35db7c530e6ea5cb20eb8bda109a3dfe08ed",
+      "skills/references/tests/observe_report_fixtures.py": "8ccd71d395b44d0d64c77607c19ede63bb275b153dbab4766450b7be990ef493",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
       "skills/references/tests/test_observe_report_flow.py": "a895ca4165a196ff8ab0ffb73a1c6dcf859d27cf59cd5f335ce4fe1c9ca7392e",
       "skills/references/tests/test_observe_report_html.py": "32183996d90eb073b9ece7bcd05613ea3552512af7f6f8acfc7171d45eaf2382",
-      "skills/references/tests/test_observe_report_selection.py": "c2a441002d8392b9ea5cfdb52cee7e0b75000542334c2a3eb3bc8cff48a0d7c7",
-      "evals/plugins/obstudio/eval/qual/free-account-accepted.json": "07660f3b890fdb2c600d5c6ef9b25be064c0f9d9bc3a1a4ef8127bc55367924d",
-      "evals/plugins/obstudio/eval/qual/free-account-setup-pending.json": "7f4c1ba60b6431b46cf0df6e37b05f5fb170bfd41addb4c0e9d80877d4ed8097",
-      "evals/plugins/obstudio/eval/qual/free-account.json": "435432006cea3f3f775a8c8ad14d2a1afff411075274bf37fda709edb9d55d06",
-      "evals/plugins/obstudio/eval/qual/free-account-native-form.json": "806fcbda6de8156763dd1a1f255fbff0b48bfa652991af5596cb72668f190612",
-      "evals/plugins/obstudio/eval/qual/free-account-resubmit-same-email.json": "12b1eff2680ccf41bb2591b045e2837ad8770e94b36825065f2e6b1a5fbe8756",
+      "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/plugins/obstudio/eval/qual/free-account-location-privacy.json": "01b0c3ed0e74502feb3547a1ff2ea9a6b0a411d4d0efeb71468d7bba0f3eb5d1",
+      "evals/plugins/obstudio/eval/qual/free-account-native-form.json": "806fcbda6de8156763dd1a1f255fbff0b48bfa652991af5596cb72668f190612",
+      "evals/plugins/obstudio/eval/qual/free-account-outcome-unknown.json": "20714434e57d7f963e0f06b8948cc963dafc4137457aa51c0b9bb40af1efcfd8",
+      "evals/plugins/obstudio/eval/qual/free-account-region-review-gate.json": "4d2ca5320729be68875212a0e85ee6337d36c3842839d15f36a907ae1a3d1e5d",
+      "evals/plugins/obstudio/eval/qual/free-account-resubmit-same-email.json": "12b1eff2680ccf41bb2591b045e2837ad8770e94b36825065f2e6b1a5fbe8756",
+      "evals/plugins/obstudio/eval/qual/free-account-setup-pending.json": "21dba06b4a2a49b426b818b92c367237fbeb0aa0e76cc37db8e1341031169e81",
       "evals/plugins/obstudio/eval/qual/free-account-tool-unavailable.json": "c97524967460b17e7632fa5750aaf9880ec8f42cdd80d39f47752e0688589e09",
-      "evals/plugins/obstudio/eval/qual/free-account-outcome-unknown.json": "20714434e57d7f963e0f06b8948cc963dafc4137457aa51c0b9bb40af1efcfd8"
+      "evals/plugins/obstudio/eval/qual/free-account.json": "4508d9e234820a2454c67d122f2e56ae1d66c0f43acc160077b15bda25430a5b"
     },
     "skill_path": "skills/create-splunk-free-account",
     "shared_reference_consumers": [],
