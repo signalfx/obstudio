@@ -5,9 +5,10 @@ import "slices"
 // RouteFilter matches exact method tokens and audited route templates.
 // Exclusions take precedence. An omitted field matches any value.
 type RouteFilter struct {
-	Methods []string `json:"methods,omitempty"`
-	Include []string `json:"include,omitempty"`
-	Exclude []string `json:"exclude,omitempty"`
+	Methods     []string `json:"methods,omitempty"`
+	Include     []string `json:"include,omitempty"`
+	Exclude     []string `json:"exclude,omitempty"`
+	WhenPresent bool     `json:"whenPresent,omitempty"`
 }
 
 func (f *RouteFilter) matches(method, route string) bool {

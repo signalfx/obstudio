@@ -358,7 +358,7 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 	}
 	var filter RouteFilter
 	for _, condition := range action.Conditions {
-		if rule.RouteFilter != nil && condition.Unit == unit.ID && completeRouteFilterClause(unit.Text, condition.Quote) &&
+		if rule.RouteFilter != nil && condition.Unit == unit.ID && completeRouteFilterClause(unit, condition.Quote, action.Conditions) &&
 			readRouteFilterCondition(&filter, condition.Quote) {
 			continue
 		}

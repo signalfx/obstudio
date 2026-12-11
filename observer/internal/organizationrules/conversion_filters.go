@@ -8,6 +8,9 @@ import (
 
 var conversionMethodClause = regexp.MustCompile(`^(?:(?i:only for|only on|for|on|only) )?([A-Z][A-Z0-9!#$%&'*+.^_|` + "`" + `~-]*(?:(?:, ?| and )[A-Z][A-Z0-9!#$%&'*+.^_|` + "`" + `~-]*)*)(?: (?i:HTTP))? (?i:methods?|requests?|routes?)$`)
 
+var conversionWhenPresentClause = regexp.MustCompile(`(?i)^(?:if|when) (?:(?:the|these|those|matching) )?(?:routes?|endpoints?) (?:exists?|is present|are present)$`)
+var conversionNegatedFilterContext = regexp.MustCompile(`(?i)(?:\b(?:except|excluding|not|never|unless|without|other\s+than|rather\s+than)\b[^.!?;\n]*|\bonly(?:\s+(?:for|on))?)\s*$`)
+
 func routeFilterLiteralsPresent(filter *RouteFilter, source string) bool {
 	for _, values := range [][]string{filter.Methods, filter.Include, filter.Exclude} {
 		for _, value := range values {
@@ -28,6 +31,10 @@ func readRouteFilterCondition(filter *RouteFilter, quote string) bool {
 		values := strings.Fields(strings.NewReplacer(",", " ", " and ", " ").Replace(method[1]))
 		return recordFilterValues(&filter.Methods, values)
 	}
+	if conversionWhenPresentClause.MatchString(quote) {
+		filter.WhenPresent = true
+		return true
+	}
 	lower := strings.ToLower(quote)
 	for _, group := range []struct {
 		prefixes []string
@@ -46,7 +53,11 @@ func readRouteFilterCondition(filter *RouteFilter, quote string) bool {
 					continue
 				}
 				// A comma within an exact template is part of that template.
-				value := strings.Trim(strings.TrimSuffix(token, ","), "`'\"")
+				literal := strings.TrimSuffix(token, ",")
+				value := strings.Trim(literal, "`'\"")
+				if strings.ContainsRune(value, ',') && (literal == value || literal[0] != literal[len(literal)-1]) {
+					return false
+				}
 				if !strings.HasPrefix(value, "/") && value != "*" {
 					return false
 				}
@@ -68,23 +79,13 @@ func recordFilterValues(target *[]string, values []string) bool {
 	return true
 }
 
-func completeRouteFilterClause(source, quote string) bool {
+func completeRouteFilterClause(unit SourceUnit, quote string, conditions []conversionEvidence) bool {
 	if quote == "" {
 		return false
 	}
-	for before, after, found := strings.Cut(source, quote); found; before, after, found = strings.Cut(after, quote) {
-		if words := strings.Fields(before); len(words) != 0 {
-			switch strings.ToLower(words[len(words)-1]) {
-			case "except", "excluding", "only", "not":
-				continue
-			case "for", "on":
-				if len(words) > 1 {
-					switch strings.ToLower(words[len(words)-2]) {
-					case "except", "only", "not":
-						continue
-					}
-				}
-			}
+	for before, after, found := strings.Cut(unit.Text, quote); found; before, after, found = strings.Cut(after, quote) {
+		if conversionNegatedFilterContext.MatchString(before) {
+			continue
 		}
 		if after == "" || strings.HasPrefix(after, "\n\n") {
 			return true
@@ -99,10 +100,12 @@ func completeRouteFilterClause(source, quote string) bool {
 			if rest == "" {
 				return true
 			}
-			// Scope must cite all list members, and not stop before a
-			// continuation of the same route or method list.
+			// A comma can continue a list or introduce another qualifier.
+			// Each independent qualifier must have its own source evidence.
 			rest = strings.TrimPrefix(rest, "and ")
-			if rest != "" && strings.ContainsRune("abcdefghijklmnopqrstuvwxyz", rune(rest[0])) {
+			if slices.ContainsFunc(conditions, func(next conversionEvidence) bool {
+				return next.Unit == unit.ID && next.Quote != "" && strings.HasPrefix(rest, next.Quote)
+			}) {
 				return true
 			}
 		}
@@ -120,5 +123,5 @@ func equalRouteFilters(a, b *RouteFilter) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return equalFilterValues(a.Methods, b.Methods) && equalFilterValues(a.Include, b.Include) && equalFilterValues(a.Exclude, b.Exclude)
+	return a.WhenPresent == b.WhenPresent && equalFilterValues(a.Methods, b.Methods) && equalFilterValues(a.Include, b.Include) && equalFilterValues(a.Exclude, b.Exclude)
 }
