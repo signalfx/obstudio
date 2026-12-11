@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
@@ -168,6 +169,9 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 				reviewed[id] = true
 			}
 			for _, old := range previous.Organization.Checks {
+				if slices.Contains(report.NotApplicableRules, old.Rule.ID) {
+					continue
+				}
 				rule, currentRule := currentRules[old.Rule.ID]
 				requiredCase := false
 				for _, testCase := range rule.Cases {
@@ -207,6 +211,7 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 			if err != nil {
 				report.Status = "BLOCKED"
 				report.Reason = "final verification inputs could not be read: " + err.Error()
+				report.NotApplicableRules = nil
 				report.ChecksStatus, report.ChecksReason = "BLOCKED", report.Reason
 			} else {
 				report.Finish(current)

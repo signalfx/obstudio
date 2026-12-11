@@ -125,6 +125,11 @@ Start with Go/chi. Supply reviewed JSON test inputs:
 ```
 
 An application-level rule also needs a request for its application target ID.
+For a named case with a response range, use `expectedResponse` with
+`minStatus` and `maxStatus`. Both bounds are inclusive. Use either
+`expectedStatus` or `expectedResponse` for each request. The `success` case
+requires a 2xx or 3xx result, and `server_error` requires a 5xx result.
+
 The app must honor `PORT`, `OTEL_SERVICE_NAME`, the OTLP/HTTP endpoint and
 `OTEL_TRACES_SAMPLER=always_on`, propagate incoming `traceparent`, and on the
 stdin line `obstudio:flush-and-stop` flush all exporters and exit successfully.
