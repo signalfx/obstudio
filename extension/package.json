@@ -66,7 +66,8 @@
       { "path": "./dist/copilot-skills/splunk-configure/SKILL.md" },
       { "path": "./dist/copilot-skills/splunk-dashboard/SKILL.md" },
       { "path": "./dist/copilot-skills/splunk-dashboard-publish/SKILL.md" },
-      { "path": "./dist/copilot-skills/splunk-detector-publish/SKILL.md" }
+      { "path": "./dist/copilot-skills/splunk-detector-publish/SKILL.md" },
+      { "path": "./dist/copilot-skills/organization-rules/SKILL.md" }
     ],
     "commands": [
       {

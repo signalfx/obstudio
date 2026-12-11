@@ -15,6 +15,22 @@ description: >-
 
 # OTel Verify
 
+## Organization-only CI
+
+When Studio supplies an `obstudio.ci-skill/v2` request manifest, read
+[Organization-only CI execution](../references/organization-rules-ci.md) and
+follow this skill's stage there. Use the existing audit or verification work
+within that explicit scope; ordinary local invocations keep the workflow below.
+
+## Organization rules
+
+Before discovery, application edits, or verification, read
+[Organization rules preflight](../references/organization-rules-preflight.md)
+and follow the part for this workflow. Load the current rules on every run,
+including runs with existing reports or saved selections. Keep this skill's
+application-edit permissions and selection gates.
+
+
 Run deterministic checks that prove existing OpenTelemetry instrumentation
 works. Prefer app-code execution with fake inputs, optionally export the same
 scenarios to a local OTLP collector or Splunk Observability Studio, then write
@@ -132,13 +148,6 @@ Use a public OTel exception only for a source-proven incompatible contract;
 keep unknown transport Conditional and preserve existing producers. Record
 unexecuted runtime proof separately from established source behavior.
 
-
-## Organization-only CI
-
-When Studio supplies an `obstudio.ci-skill/v2` request manifest, read
-[Organization-only CI execution](../references/organization-rules-ci.md) and
-follow this skill's stage there. Use the existing audit or verification work
-within that explicit scope; ordinary local invocations keep the workflow below.
 
 ## Contract
 

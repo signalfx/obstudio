@@ -1122,7 +1122,8 @@ suite('VS Code Host', () => {
 		const skills = files.filter((file) => file.type === 'skill')
 			.map((file) => vscode.Uri.from(file.uri).toString());
 		const contributions = extension.packageJSON.contributes.chatSkills as Array<{ path: string }>;
-		assert.equal(contributions.length, 9);
+		assert.equal(contributions.length, 10);
+		assert.ok(contributions.some((entry) => entry.path === './dist/copilot-skills/organization-rules/SKILL.md'));
 		for (const contribution of contributions) {
 			const uri = vscode.Uri.joinPath(extension.extensionUri, contribution.path);
 			assert.ok(skills.includes(uri.toString()), `host did not discover ${contribution.path}`);
@@ -4483,6 +4484,12 @@ suite('VS Code Host', () => {
 				assert.equal(headers['X-Observer-Test'], 'preserved');
 			}
 
+			for (const agentDir of ['.codex', '.claude', '.cursor', '.kiro']) {
+				for (const skill of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
+					assert.ok(fs.existsSync(path.join(tempHome, agentDir, 'skills', skill, 'SKILL.md')),
+						`${agentDir} should expose ${skill} after installation`);
+				}
+			}
 			const alreadyCurrent = await vscode.commands.executeCommand<string[]>(
 				'observability-studio.internal.configureDetectedAgentIntegrations',
 			);
@@ -4502,7 +4509,74 @@ suite('VS Code Host', () => {
 		}
 	});
 
-	test('matching Codex, Claude Code, Cursor, and Kiro MCP config does not prompt when bundled skills are present', async function () {
+	test('complete unowned matching integrations do not prompt for an unknown bundle version', async function () {
+		this.timeout(30_000);
+		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-unowned-home-'));
+		const originalHome = process.env.HOME;
+		const originalUserProfile = process.env.USERPROFILE;
+		const extension = await getExtension();
+		const binary = path.join(extension.extensionPath, 'dist', 'observer', 'obstudio');
+		const sharedObserver = await startSharedObserver(binary, { HOME: tempHome, USERPROFILE: tempHome });
+		const config = vscode.workspace.getConfiguration('observability-studio');
+		const sharedMcpUrl = `${sharedObserver.baseUrl}/mcp`;
+		process.env.HOME = tempHome;
+		process.env.USERPROFILE = tempHome;
+		try {
+			cp.execFileSync(binary, ['install', '--target', 'codex', '--shared-url', sharedMcpUrl], {
+				env: { ...process.env, HOME: tempHome, USERPROFILE: tempHome }, encoding: 'utf8',
+			});
+			const configPath = path.join(tempHome, '.codex', 'config.toml');
+			const before = fs.readFileSync(configPath, 'utf8');
+			for (const name of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
+				assert.equal(fs.existsSync(path.join(tempHome, '.codex', 'skills', name, 'SKILL.md')), true);
+			}
+			await vscode.commands.executeCommand('observability-studio.internal.resetAgentIntegrationPromptState');
+			await config.update('sharedObserverUrl', sharedMcpUrl, vscode.ConfigurationTarget.Global);
+			for (let attempt = 0; attempt < 2; attempt += 1) {
+				await vscode.commands.executeCommand('observability-studio.stopObserver');
+				await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+				await vscode.commands.executeCommand('observability-studio.startObserver');
+				await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+				await new Promise((resolve) => setTimeout(resolve, 1_000));
+				const prompts = await vscode.commands.executeCommand<Array<{ message: string }>>(
+					'observability-studio.internal.getAgentIntegrationPrompts',
+				);
+				assert.ok(Array.isArray(prompts));
+				assert.equal(prompts.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')), false,
+					'complete CLI-installed skills with matching configuration should not require an update: ' + JSON.stringify({
+						attempt, prompts, expectedURL: sharedMcpUrl, config: fs.readFileSync(configPath, 'utf8'),
+						version: await vscode.commands.executeCommand('observability-studio.internal.agentSkillsBundleVersionForTest', 'codex'),
+					}));
+				assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+			}
+			assert.equal(await vscode.commands.executeCommand(
+				'observability-studio.internal.agentSkillsBundleVersionForTest', 'codex',
+			), extension.packageJSON.version, 'first activation should establish the update baseline');
+			await vscode.commands.executeCommand(
+				'observability-studio.internal.agentSkillsBundleVersionForTest', 'codex', 'previous-bundle',
+			);
+			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+			await vscode.commands.executeCommand('observability-studio.stopObserver');
+			await vscode.commands.executeCommand('observability-studio.startObserver');
+			await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+			await waitFor(async () => vscode.commands.executeCommand<Array<{ message: string }>>(
+				'observability-studio.internal.getAgentIntegrationPrompts',
+			), (prompts) => prompts?.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')) === true, 15_000);
+			const upgradePrompts = await vscode.commands.executeCommand<Array<{ message: string }>>(
+				'observability-studio.internal.getAgentIntegrationPrompts',
+			);
+			assert.equal(upgradePrompts?.filter((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')).length, 1);
+			assert.equal(fs.readFileSync(configPath, 'utf8'), before, 'update prompt must not replace user configuration');
+		} finally {
+			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
+			await sharedObserver.dispose();
+			process.env.HOME = originalHome;
+			process.env.USERPROFILE = originalUserProfile;
+			cleanupTempDir(tempHome);
+		}
+	});
+
+	test('owned matching integrations refresh missing organization workflows without prompting', async function () {
 		this.timeout(30_000);
 
 		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-home-'));
@@ -4568,6 +4642,42 @@ suite('VS Code Host', () => {
 			await vscode.commands.executeCommand('observability-studio.stopObserver');
 			await vscode.commands.executeCommand('observability-studio.startObserver');
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			await vscode.commands.executeCommand('observability-studio.internal.configureDetectedAgentIntegrations');
+			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+			const auditSkill = path.join(tempHome, '.codex', 'skills', 'obstudio', 'otel-audit', 'SKILL.md');
+			assert.equal(fs.existsSync(auditSkill), true);
+			fs.unlinkSync(auditSkill);
+			const userNotes = path.join(tempHome, '.codex', 'skills', 'obstudio', 'user-notes.txt');
+			fs.writeFileSync(userNotes, 'preserve during automatic refresh', 'utf8');
+			const refreshed = await vscode.commands.executeCommand<string[]>(
+				'observability-studio.internal.refreshOwnedAgentIntegrationsForTest',
+			);
+			assert.deepEqual(refreshed, ['Codex']);
+			await waitFor(
+				async () => fs.existsSync(auditSkill),
+				(value) => value,
+				15_000,
+			);
+			assert.equal(fs.readFileSync(userNotes, 'utf8'), 'preserve during automatic refresh');
+			assert.match(fs.readFileSync(auditSkill, 'utf8'), /organization-rules-preflight/);
+			// A blocked middle target must leave earlier and later targets usable.
+			const blockedSkills = path.join(tempHome, '.claude', 'skills');
+			fs.rmSync(blockedSkills, { recursive: true });
+			fs.writeFileSync(blockedSkills, 'user-owned file', 'utf8');
+			const remainingAudits = ['.codex', '.cursor', '.kiro'].map((agent) => (
+				path.join(tempHome, agent, 'skills', 'obstudio', 'otel-audit', 'SKILL.md')
+			));
+			for (const entrypoint of remainingAudits) {
+				fs.unlinkSync(entrypoint);
+			}
+			await vscode.commands.executeCommand('observability-studio.stopObserver');
+			await vscode.commands.executeCommand('observability-studio.startObserver');
+			await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+			for (const entrypoint of remainingAudits) {
+				assert.match(fs.readFileSync(entrypoint, 'utf8'), /organization-rules-preflight/);
+			}
+			assert.equal(fs.readFileSync(blockedSkills, 'utf8'), 'user-owned file');
+			assert.equal(fs.readFileSync(userNotes, 'utf8'), 'preserve during automatic refresh');
 
 			const prompts = await vscode.commands.executeCommand<Array<{ detail?: string; message: string }>>(
 				'observability-studio.internal.getAgentIntegrationPrompts',
