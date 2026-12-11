@@ -184,14 +184,14 @@ async function ready() {
     expect(screen.getByRole("button", { name: "Change source" }).hasAttribute("disabled")).toBe(false),
   );
 }
-async function upload(name: string, text: string, type = "text/plain", chooseModel = true) {
+async function upload(name: string, contents: BlobPart, type = "text/plain", chooseModel = true) {
   const user = userEvent.setup();
   if (screen.queryByRole("button", { name: "Change source" })) await user.click(screen.getByRole("button", { name: "Change source" }));
   await user.click(screen.getByRole("radio", { name: "Local file" }));
   await user.click(screen.getByRole("button", { name: "Choose file" }));
   await user.upload(
     screen.getByLabelText("Choose file", { selector: "input" }),
-    new File([text], name, { type }),
+    new File([contents], name, { type }),
   );
   if (chooseModel && screen.queryByRole("combobox", {name: "Model"})) {
     await screen.findByRole("option", {name:"Test model"});
@@ -449,6 +449,54 @@ describe("simple organization rules workspace", () => {
       expect(saveButton().getAttribute("aria-disabled")).toBe("false");
     },
   );
+  it.each([
+    ["policy.PDF", "pdf"],
+    ["policy.docx", "docx"],
+  ])("converts %s through the existing file picker and previews extracted text", async (name, format) => {
+    await ready();
+    await upload(name, new Uint8Array([255, 254, 0, 42]));
+    await screen.findByRole("heading", { name });
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    await screen.findByText("Draft ready. Review rules before saving.");
+    expect(requests.find(request => request.action === "convert")?.body.source).toEqual({
+      name, format, content: "", data: "//4AKg==", issues: [],
+    });
+    expect(editor().value).toBe(conversion.yaml);
+    await userEvent.click(screen.getByRole("tab", { name: "Original document" }));
+    expect(screen.getByText(conversion.original)).toBeTruthy();
+    expect(screen.queryByText("//4AKg==")).toBeNull();
+  });
+  it("keeps an unfinished PDF upload available for retry after reopening", async () => {
+    let state: unknown = null;
+    vi.spyOn(transport, "readObserverViewState").mockImplementation(async () => state);
+    vi.spyOn(transport, "writeObserverViewState").mockImplementation(async (_key, value) => { state = value; return true; });
+    const previousRules = saved;
+    conversion = {
+      ...conversion,
+      yaml: "",
+      status: "needs_review",
+      issues: [{ kind: "unreadable", source: "PDF page 1", reason: "Part of the page is scanned." }],
+      coverage: { units: 1, accounted: 1, completeness: "partial", byOutcome: {} },
+    };
+    await ready();
+    await upload("policy.pdf", new Uint8Array([255, 254, 0, 42]));
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    await screen.findByText("Conversion is unfinished. Try converting the document again.");
+    await waitFor(() => expect(state).toMatchObject({
+      source: { format: "pdf", data: "//4AKg==" },
+      conversion: { original: conversion.original },
+    }));
+    cleanup();
+    await ready();
+    await userEvent.click(screen.getByRole("tab", { name: "Original document" }));
+    expect(screen.getByText(conversion.original)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    await screen.findByText("Conversion is unfinished. Try converting the document again.");
+    const attempts = requests.filter(request => request.action === "convert");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].body.source).toEqual(attempts[0].body.source);
+    expect(saved).toBe(previousRules);
+  });
   it("reports a complete non-policy document without a fabricated rules file or validation error", async () => {
     conversion = {
       ...conversion,

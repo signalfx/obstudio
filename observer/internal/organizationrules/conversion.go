@@ -46,6 +46,7 @@ type SourceDocument struct {
 	Name    string            `json:"name"`
 	Format  string            `json:"format"`
 	Content string            `json:"content"`
+	Data    []byte            `json:"data,omitempty"`
 	Issues  []ConversionIssue `json:"issues"`
 	URL     string            `json:"url,omitempty"`
 	Version int               `json:"version,omitempty"`
@@ -474,7 +475,7 @@ func sourceText(source SourceDocument) (string, error) {
 		}
 		return walk(json.RawMessage(source.Content), 0, 0, false, true, true)
 	default:
-		return "", fmt.Errorf("unsupported document format %q; upload text, Markdown, HTML or Confluence ADF", source.Format)
+		return "", fmt.Errorf("unsupported document format %q; upload text, Markdown, HTML, Confluence ADF, PDF or Word (.docx)", source.Format)
 	}
 }
 
@@ -917,6 +918,10 @@ func CommandDocumentReader(executable string) DocumentReader {
 func Convert(ctx context.Context, agent string, source SourceDocument, model DraftModel) (Conversion, error) {
 	reportConversionProgress(ctx, "reading", 0, 0)
 	result := Conversion{Status: "needs_review", Issues: append([]ConversionIssue{}, source.Issues...), Diagnostics: []Diagnostic{}, Units: []SourceUnit{}, Requirements: []RequirementOutcome{}, Attempts: []ConversionAttempt{}, Coverage: ConversionCoverage{Completeness: "partial", ByOutcome: map[string]int{}}}
+	source, err := prepareDocumentFile(ctx, source)
+	if err != nil {
+		return result, err
+	}
 	issues, err := documentContentIssues(source)
 	result.Issues = issues
 	if err != nil {

@@ -116,7 +116,8 @@ describe("single rules import", () => {
     });
   });
   it.each([
-    ["report.pdf", "binary"],
+    ["report.doc", "binary"],
+    ["empty.pdf", ""],
     ["empty.txt", ""],
     ["wrong.json", JSON.stringify({ items: [] })],
     ["bad.json", "{"],

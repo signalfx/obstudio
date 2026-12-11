@@ -1,6 +1,7 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -307,6 +308,47 @@ func TestOrganizationRulesConversionKeepsUnfinishedDraft(t *testing.T) {
 	}
 	if doc, err := workspace.Read(); err != nil || doc.Exists {
 		t.Fatal("conversion changed active rules", err)
+	}
+}
+
+func TestOrganizationRulesConversionAcceptsBinaryWordUpload(t *testing.T) {
+	// An unreadable Word body takes the normal conversion path before any
+	// coding agent starts and must return a useful, unfinished draft.
+	var file bytes.Buffer
+	archive := zip.NewWriter(&file)
+	xml, err := archive.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := xml.Write([]byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:drawing/></w:r></w:p></w:body></w:document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(struct {
+		Agent  string                           `json:"agent"`
+		Source organizationrules.SourceDocument `json:"source"`
+	}{
+		Agent:  "codex",
+		Source: organizationrules.SourceDocument{Name: "policy.docx", Format: "docx", Data: file.Bytes()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerOrganizationRules(mux, organizationrules.NewWorkspace(t.TempDir()))
+	request := httptest.NewRequest("POST", "http://127.0.0.1:3000/api/organization/rules/convert", bytes.NewReader(body))
+	request.RemoteAddr = "127.0.0.1:12345"
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	var result organizationrules.Conversion
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("binary Word request failed: %d %s, %v", response.Code, response.Body, err)
+	}
+	if result.Coverage.Completeness != "partial" || result.YAML != "" || len(result.Issues) == 0 ||
+		result.Issues[0].Source != "Word body block 1" {
+		t.Fatalf("unreadable Word content did not produce an unfinished draft: %+v", result)
 	}
 }
 

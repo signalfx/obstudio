@@ -37,7 +37,8 @@ function recoverDraft(value: unknown): RulesDraft | null {
     draft.source &&
     (typeof draft.source.name !== "string" ||
       typeof draft.source.content !== "string" ||
-      !["md", "html", "adf", "text"].includes(draft.source.format))
+      !["md", "html", "adf", "text", "pdf", "docx"].includes(draft.source.format) ||
+      (["pdf", "docx"].includes(draft.source.format) && typeof draft.source.data !== "string"))
   )
     return null;
   if (
@@ -521,7 +522,7 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
           aria-label="Choose file"
           type="file"
           hidden
-          accept=".yaml,.yml,.json,.txt,.md,.markdown,.html,.htm"
+          accept=".yaml,.yml,.json,.txt,.md,.markdown,.html,.htm,.pdf,.docx"
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
@@ -776,7 +777,9 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
               hidden={selectedView !== "document"}
             >
               <pre className="rules-source" tabIndex={0}>
-                {source?.content ?? conversion?.original}
+                {source?.data
+                  ? conversion?.original || "Convert this file to preview its extracted text."
+                  : source?.content ?? conversion?.original}
               </pre>
             </div>
           )}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -334,6 +336,76 @@ func TestConversionLargeDocumentCannotReceiveTruncatedNegativeIntent(t *testing.
 	intent, attempts, err := classifyConversionIntent(context.Background(), "codex", strings.Repeat("x", 64*1024+1), model)
 	if err != nil || calls != 0 || intent.Kind != "uncertain" || len(attempts) != 0 {
 		t.Fatal(intent, attempts, err)
+	}
+}
+
+func TestConversionReviewsAllSectionsOfLongDocumentsForAdoption(t *testing.T) {
+	const adoption = "Organization policy: all services must emit the named checkout duration metric."
+	section := strings.Repeat("This paragraph describes the SDK and its optional telemetry examples.\n\n", 600)
+	for _, tc := range []struct{ suffix, wantKind string }{
+		{"", "reference"},
+		{adoption, "mixed"},
+	} {
+		source := "# Telemetry reference\n\n" + section + section + tc.suffix
+		var seen atomic.Int64
+		model := func(_ context.Context, _, prompt string) ([]byte, error) {
+			var input map[string]string
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(prompt, conversionIntentContract)), &input); err != nil {
+				t.Error(err)
+				return nil, err
+			}
+			seen.Add(int64(len(input["source"])))
+			if len(input["source"]) > 64*1024 {
+				t.Error("intent classification exceeded its input bound")
+			}
+			intent := DocumentIntent{Kind: "reference", Reason: "Telemetry SDK examples", Evidence: []string{"This paragraph describes the SDK and its optional telemetry examples."}}
+			if strings.Contains(input["source"], adoption) {
+				intent.Kind, intent.Reason, intent.Evidence = "requirements", "The source explicitly adopts telemetry requirements.", []string{adoption}
+			}
+			return json.Marshal(intent)
+		}
+		intent, attempts, err := classifyConversionIntent(context.Background(), "codex", source, model)
+		if err != nil || intent.Kind != tc.wantKind || len(attempts) < 2 || seen.Load() != int64(len(source)) {
+			t.Fatalf("intent=%+v attempts=%+v bytes reviewed=%d of %d err=%v", intent, attempts, seen.Load(), len(source), err)
+		}
+		if tc.suffix != "" && !slices.Contains(intent.Evidence, tc.suffix) {
+			t.Fatal("lost evidence of adoption near the end of the document", intent)
+		}
+	}
+}
+
+func TestConversionIntentReviewsOversizedMarkdownTableRows(t *testing.T) {
+	const header = "| Metric | Description |\n| --- | --- |\n"
+	const row = "| request.duration | Example request timing for a service instrument. |\n"
+	const required = "| required.jobs | Organization policy requires this metric on all job workers. |"
+	source := "# Metric inventory\n\n" + header + strings.Repeat(row, 1300) + required + "\n"
+	var bytesReviewed, continuations atomic.Int64
+	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+		var input map[string]string
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(prompt, conversionIntentContract)), &input); err != nil {
+			t.Error(err)
+			return nil, err
+		}
+		part := input["source"]
+		bytesReviewed.Add(int64(len(part)))
+		if len(part) > 48*1024 {
+			t.Error("intent section exceeds the source bound")
+		}
+		if strings.HasPrefix(part, row) {
+			continuations.Add(1)
+			if !strings.HasSuffix(input["tableContext"], header) || !strings.Contains(input["tableContext"], "Metric inventory") {
+				t.Error("continuation lost the column headers or section title")
+			}
+		}
+		if strings.Contains(part, required) {
+			return json.Marshal(DocumentIntent{Kind: "requirements", Reason: "The final row adopts a metric.", Evidence: []string{required}})
+		}
+		quote := strings.SplitN(strings.TrimSpace(part), "\n", 2)[0]
+		return json.Marshal(DocumentIntent{Kind: "reference", Reason: "This section contains examples.", Evidence: []string{quote}})
+	}
+	intent, attempts, err := classifyConversionIntent(context.Background(), "codex", source, model)
+	if err != nil || intent.Kind != "mixed" || !slices.Contains(intent.Evidence, required) || len(attempts) < 2 || bytesReviewed.Load() != int64(len(source)) || continuations.Load() == 0 {
+		t.Fatalf("intent=%+v attempts=%+v bytes reviewed=%d of %d err=%v", intent, attempts, bytesReviewed.Load(), len(source), err)
 	}
 }
 

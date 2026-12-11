@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -421,5 +422,97 @@ func TestConversionMapsAllFourClosedCheckTypes(t *testing.T) {
 	}
 	if validated, err := Validate([]byte(result.YAML)); err != nil || len(validated.Rules) != 4 {
 		t.Fatal("lost supported checks", err)
+	}
+}
+
+func TestConversionKeepsValidatedUnitsWhenAnotherUnitFails(t *testing.T) {
+	const source = "All applications must emit the `worker.scan.duration` histogram.\n\nAll applications must emit the `worker.sent` metric."
+	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+		units := promptUnits(prompt)
+		byUnit := map[string]conversionUnitDraft{}
+		for _, u := range units {
+			name := "worker.scan.duration"
+			if strings.Contains(u.Text, "worker.sent") {
+				name = "worker.invented"
+			}
+			byUnit[u.ID] = conversionUnitDraft{Outcome: "mapped", Reason: "Emit the specified metric", Checks: []conversionCheckDraft{{
+				AppliesTo: "all_applications", Cases: []string{"success"},
+				Check: map[string]any{"type": "metric.required", "name": name},
+			}}}
+		}
+		return json.Marshal(map[string]any{"byUnit": byUnit})
+	}
+	result, err := convertBatchForTest(context.Background(), "codex", SourceDocument{Content: source}, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := Validate([]byte(result.YAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Rules) != 1 || file.Rules[0].Check["name"] != "worker.scan.duration" {
+		t.Fatalf("validated rule lost or unsupported rule kept: %+v", file.Rules)
+	}
+	if len(file.Guidance) != 1 || !strings.Contains(file.Guidance[0].Text, "worker.sent") ||
+		strings.Contains(result.YAML, "worker.invented") {
+		t.Fatalf("expected source-backed guidance for the rejected check: %s", result.YAML)
+	}
+	if len(result.Requirements) != 2 || result.Requirements[0].Outcome != "mapped" ||
+		result.Requirements[1].Outcome != "guidance" || len(result.Attempts) != 3 {
+		t.Fatalf("independent unit outcomes were lost: %+v %+v", result.Requirements, result.Attempts)
+	}
+	for _, attempt := range result.Attempts {
+		if attempt.Status != "unproven_literals" {
+			t.Fatalf("rejected attempt reported as accepted: %+v", attempt)
+		}
+	}
+}
+
+func TestConversionDoesNotRetainUnitsFromInvalidEnvelope(t *testing.T) {
+	units := conversionUnits("First clause.\n\nSecond clause.")
+	const outcome = `{"outcome":"informational","reason":"Reference material"}`
+	for _, id := range []string{units[0].ID, "unassigned-unit"} {
+		output := []byte(`{"byUnit":{"` + units[0].ID + `":` + outcome + `,"` + id + `":` + outcome + `}}`)
+		if draft := validatedConversionUnits(output, units, nil); len(draft.Outcomes) != 0 {
+			t.Fatalf("retained source unit from invalid envelope: %+v", draft.Outcomes)
+		}
+	}
+}
+
+func TestConversionMarksOversizedCombinedDraftUnfinished(t *testing.T) {
+	var sections []string
+	for batch := 0; batch < 35; batch++ {
+		var names []string
+		for metric := 0; metric < 30; metric++ {
+			names = append(names, fmt.Sprintf("app.%02d.%02d.%s", batch, metric, strings.Repeat("duration.", 11)+"total"))
+		}
+		sections = append(sections, strings.Join(names, " "))
+	}
+	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+		draft := conversionDraft{ByUnit: map[string]conversionUnitDraft{}}
+		for _, unit := range promptUnits(prompt) {
+			item := conversionUnitDraft{Outcome: "mapped", Reason: "Named metrics adopted by the test policy"}
+			for _, name := range strings.Fields(unit.Text) {
+				item.Checks = append(item.Checks, conversionCheckDraft{
+					AppliesTo: "all_applications",
+					Cases:     []string{"success"},
+					Check:     map[string]any{"type": "metric.required", "name": name},
+				})
+			}
+			draft.ByUnit[unit.ID] = item
+		}
+		return json.Marshal(draft)
+	}
+
+	result, err := convertBatchForTest(context.Background(), "codex", SourceDocument{Content: strings.Join(sections, "\n\n")}, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.YAML) <= MaxBytes || len(result.Diagnostics) == 0 || result.Coverage.ByOutcome["mapped"] != len(sections) {
+		t.Fatalf("expected individually valid batches to produce oversized YAML; units=%+v YAML bytes=%d diagnostics=%v",
+			result.Coverage, len(result.YAML), result.Diagnostics)
+	}
+	if result.Coverage.Completeness != "partial" {
+		t.Fatal("merged YAML that failed validation was reported as complete")
 	}
 }
