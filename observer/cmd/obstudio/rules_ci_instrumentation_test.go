@@ -17,15 +17,17 @@ import (
 
 func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEvidence(t *testing.T) {
 	for _, test := range []struct {
-		name, sourceStatus, want, wantRuntime, mode                            string
-		stale, ignored, runtimeIncomplete, filtered                            bool
-		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance bool
+		name, sourceStatus, want, wantRuntime, mode                                 string
+		unresolvedRoute, currentSource, stale, ignored, runtimeIncomplete, filtered bool
+		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance      bool
 	}{
 		{name: "basic skips optional route after complete audit", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
 		{name: "agent skips optional route after complete audit", mode: "agent", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
 		{name: "agent with optional route and covered guidance needs no runtime", mode: "agent", filtered: true, optional: true, noMatch: true, guidance: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
 		{name: "basic blocks incomplete optional route audit", filtered: true, optional: true, incomplete: true, noMatch: true, want: "BLOCKED", wantRuntime: "BLOCKED"},
 		{name: "agent blocks incomplete optional route audit", mode: "agent", filtered: true, optional: true, incomplete: true, noMatch: true, want: "BLOCKED", wantRuntime: "BLOCKED"},
+		{name: "baseline keeps a known failure alongside unresolved scope", filtered: true, unresolvedRoute: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
+		{name: "current source keeps a known failure alongside unresolved scope", filtered: true, unresolvedRoute: true, currentSource: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
 		{name: "matching optional route still requires instrumentation", filtered: true, optional: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
 		{name: "agent mode uses submitted audit without an agent", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", mode: "agent"},
 		{name: "runtime report describes changed test inputs", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", staleRuntimeInputs: true},
@@ -105,13 +107,21 @@ rules:
 			if test.noMatch {
 				inventory.Routes = slices.DeleteFunc(inventory.Routes, func(route organizationrules.Target) bool { return route.ID == "post-order" })
 			}
+			if test.unresolvedRoute {
+				unresolved := inventory.Routes[1]
+				unresolved.ID, unresolved.Method = "unknown-method", "*"
+				inventory.Routes = append(inventory.Routes, unresolved)
+			}
 			inventory.Complete = !test.incomplete
 			plan := organizationrules.PlanSourceAudit(file, inventory, bindings)
-			if test.filtered && !test.noMatch && (len(plan.Checks) != 1 || plan.Checks[0].Target.ID != "post-order") {
+			if test.filtered && !test.noMatch && !test.unresolvedRoute && (len(plan.Checks) != 1 || plan.Checks[0].Target.ID != "post-order") {
 				t.Fatalf("audit must assess only the included POST route: %+v", plan.Checks)
 			}
 			review := organizationSourceReview{CodeHash: code, RulesHash: file.Hash}
 			for index, check := range plan.Checks {
+				if check.Blocked != "" {
+					continue
+				}
 				item := organizationSourceItem{RuleID: check.Rule.ID, Targets: []string{check.Target.ID}, Cases: []string{check.Case}, Status: "covered", Reason: "Identified instrumentation in source", Evidence: []organizationrules.GuidanceEvidence{citation}}
 				if index == 0 {
 					item.Status, item.Gap, item.Fix, item.Location = test.sourceStatus, "Instrumentation missing", "Wire the required telemetry", citation
@@ -134,7 +144,11 @@ rules:
 					t.Fatal(err)
 				}
 			}
-			write(filepath.Join(candidate, ".observe", "otel-audit.json"), map[string]any{"inventory": inventory, "organization_rules": map[string]any{"sourceReview": review}})
+			section := organizationAuditSection{Version: 2, CodeHash: code, RulesHash: file.Hash, SourceReview: &review}
+			if test.currentSource {
+				section.CurrentSource = &organizationCurrentSource{Inventory: inventory, SourceReview: &review}
+			}
+			write(filepath.Join(candidate, ".observe", "otel-audit.json"), map[string]any{"inventory": inventory, "organization_rules": section})
 			if err := os.WriteFile(filepath.Join(protected, "otel-verify.json"), []byte("malformed optional result"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -203,6 +217,15 @@ rules:
 				}) {
 					t.Fatalf("expected %s rule R1, got %+v", want, checks)
 				}
+			} else if test.unresolvedRoute {
+				failed, blocked := false, false
+				for _, check := range result.Instrumentation.Checks {
+					failed = failed || check.Status == "FAIL"
+					blocked = blocked || check.Status == "BLOCKED"
+				}
+				if !failed || !blocked {
+					t.Fatalf("known failure and unresolved route must both be visible: %+v", result.Instrumentation.Checks)
+				}
 			} else if test.filtered {
 				checks := result.Instrumentation.Checks
 				if len(checks) != 1 || checks[0].Target.ID != "post-order" || checks[0].Case != "conflict_response" {
@@ -212,7 +235,7 @@ rules:
 			if result.SourceAssessment != nil || len(result.Skills) != 0 {
 				t.Fatalf("submitted evidence should not need an agent or skill: %s", data)
 			}
-			if result.Runtime.Status != test.wantRuntime {
+			if !test.unresolvedRoute && result.Runtime.Status != test.wantRuntime {
 				t.Fatalf("runtime=%s want=%s report=%s", result.Runtime.Status, test.wantRuntime, data)
 			}
 			if test.ignored && !strings.Contains(string(data), "Source citation is outside the files covered by codeHash") {

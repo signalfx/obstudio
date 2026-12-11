@@ -28,12 +28,10 @@ func compileOrganizationCurrentSource(project string, file *organizationrules.Fi
 	if !baseline.SameTargets(current.Inventory) {
 		return nil, errors.New("application or route identities changed; create a fresh audit and selection")
 	}
-	plan := organizationrules.PlanSourceAudit(file, current.Inventory, bindings)
-	for _, check := range plan.Checks {
-		if check.Blocked != "" {
-			return nil, fmt.Errorf("currentSource inventory: %s", check.Blocked)
-		}
+	if err := current.Inventory.Validate(bindings.Code); err != nil {
+		return nil, fmt.Errorf("currentSource inventory: %w", err)
 	}
+	plan := organizationrules.PlanSourceAudit(file, current.Inventory, bindings)
 	root, err := os.OpenRoot(project)
 	if err != nil {
 		return nil, err

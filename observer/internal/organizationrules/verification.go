@@ -2,6 +2,7 @@ package organizationrules
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -28,6 +29,36 @@ type Inventory struct {
 	Applications []Target `json:"applications"`
 	Routes       []Target `json:"routes"`
 	Limitations  []string `json:"limitations,omitempty"`
+}
+
+// Validate checks the inventory identity and structure before using its targets.
+func (inventory Inventory) Validate(codeHash string) error {
+	var problem string
+	if inventory.CodeHash == "" || inventory.CodeHash != codeHash {
+		problem = "audit inventory describes different code; refresh audit"
+	}
+	services, ids := map[string]Target{}, map[string]bool{}
+	for _, app := range inventory.Applications {
+		if app.ID == "" || app.Service == "" || len(app.Code) == 0 || services[app.ID].ID != "" || ids["service:"+app.Service] {
+			problem = "audit applications need unique IDs, service names and code locations"
+		}
+		services[app.ID] = app
+		ids["service:"+app.Service] = true
+	}
+	ids = map[string]bool{}
+	for _, route := range inventory.Routes {
+		app := services[route.ServiceID]
+		key := route.Service + ":" + route.Method + ":" + route.Route
+		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || route.Method == "" || route.Method != strings.ToUpper(route.Method) || route.Route == "" || len(route.Code) == 0 {
+			problem = "audit routes need unique IDs, method, pattern, code and owning service"
+		}
+		ids[route.ID] = true
+		ids[key] = true
+	}
+	if problem != "" {
+		return errors.New(problem)
+	}
+	return nil
 }
 
 type Bindings struct {
@@ -129,26 +160,8 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 	if requireComplete && !inventory.Complete {
 		problem = "audit inventory is incomplete"
 	}
-	if inventory.CodeHash == "" || inventory.CodeHash != bindings.Code {
-		problem = "audit inventory describes different code; refresh audit"
-	}
-	services, ids := map[string]Target{}, map[string]bool{}
-	for _, app := range inventory.Applications {
-		if app.ID == "" || app.Service == "" || len(app.Code) == 0 || services[app.ID].ID != "" || ids["service:"+app.Service] {
-			problem = "audit applications need unique IDs, service names and code locations"
-		}
-		services[app.ID] = app
-		ids["service:"+app.Service] = true
-	}
-	ids = map[string]bool{}
-	for _, route := range inventory.Routes {
-		app := services[route.ServiceID]
-		key := route.Service + ":" + route.Method + ":" + route.Route
-		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || route.Method == "" || route.Method != strings.ToUpper(route.Method) || route.Route == "" || len(route.Code) == 0 {
-			problem = "audit routes need unique IDs, method, pattern, code and owning service"
-		}
-		ids[route.ID] = true
-		ids[key] = true
+	if err := inventory.Validate(bindings.Code); err != nil {
+		problem = err.Error()
 	}
 	for _, rule := range file.Rules {
 		targets := inventory.Applications
