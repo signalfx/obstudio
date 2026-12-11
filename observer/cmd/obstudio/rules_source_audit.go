@@ -183,14 +183,14 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 	}
 	assess := func(ruleID string, target organizationrules.Target, testCase, blocked string) (organizationSourceResult, *organizationSourceItem) {
 		result := organizationSourceResult{RuleID: ruleID, Target: target, Case: testCase, Status: "not_assessed", Reason: "Source coverage has not been assessed"}
+		if blocked != "" {
+			result.Reason = blocked
+			return result, nil
+		}
 		if !bound {
 			if previous.SourceReview != nil {
 				result.Reason = "Source assessment describes different code or rules; refresh the source audit"
 			}
-			return result, nil
-		}
-		if blocked != "" {
-			result.Reason = blocked
 			return result, nil
 		}
 		items := indices[sourceAssessmentKey(ruleID, target.ID, testCase)]
@@ -232,6 +232,11 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 			}
 		}
 		section.Findings = append(section.Findings, finding)
+	}
+	for _, ruleID := range plan.NotApplicableRules {
+		section.Coverage = append(section.Coverage, organizationSourceResult{
+			RuleID: ruleID, Status: "not_applicable", Reason: organizationrules.NoMatchingRouteReason,
+		})
 	}
 	for _, check := range plan.Checks {
 		add(check.FindingID, check.Rule, check.Target, check.Case, check.Blocked)
