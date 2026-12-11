@@ -1,6 +1,7 @@
 package organizationrules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -107,7 +108,13 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 	nonmatch.ID, nonmatch.Method = "get-order", "GET"
 	source := strings.Replace(filteredRule, "    routeFilter:\n", "    routeFilter:\n      whenPresent: true\n", 1)
 	wildcard := match
-	wildcard.Method = "*"
+	wildcard.ID, wildcard.Method = "wildcard", "*"
+	unrelatedWildcard := wildcard
+	unrelatedWildcard.Route = "/unrelated"
+	invalidTemplate := match
+	invalidTemplate.Route = "orders/{id}"
+	regexpTemplate := match
+	regexpTemplate.Route = "/people/{name:[A-Za-z ]+}"
 	for _, test := range []struct {
 		name, codeHash string
 		routes         []Target
@@ -119,6 +126,10 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 		{name: "matching route", routes: []Target{nonmatch, match}, complete: true, rules: source, checks: 1},
 		{name: "another method only", routes: []Target{nonmatch}, complete: true, rules: source, skip: true},
 		{name: "no HTTP routes", routes: []Target{}, complete: true, rules: source, skip: true},
+		{name: "unrelated framework regex with space", routes: []Target{regexpTemplate}, complete: true, rules: source, skip: true},
+		{name: "invalid route template", routes: []Target{invalidTemplate}, complete: true, rules: source, checks: 1, blocked: true},
+		{name: "unresolved scope alongside a known match", routes: []Target{match, wildcard}, complete: true, rules: source, checks: 2, blocked: true},
+		{name: "ambiguous method outside the selected template", routes: []Target{match, unrelatedWildcard}, complete: true, rules: source, checks: 1},
 		{name: "ambiguous method", routes: []Target{wildcard}, complete: true, rules: source, checks: 1, blocked: true},
 		{name: "missing route list", complete: true, rules: source, checks: 1, blocked: true},
 		{name: "incomplete scan", routes: []Target{nonmatch}, rules: source, checks: 1, blocked: true},
@@ -139,8 +150,18 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 				if len(plan.Checks) != test.checks || (len(plan.NotApplicableRules) == 1) != test.skip {
 					t.Fatalf("checks=%+v not applicable=%v", plan.Checks, plan.NotApplicableRules)
 				}
-				if len(plan.Checks) != 0 && (plan.Checks[0].Blocked != "") != test.blocked {
-					t.Fatalf("unexpected check: %+v", plan.Checks[0])
+				if slices.ContainsFunc(plan.Checks, func(check RequiredCheck) bool { return check.Blocked != "" }) != test.blocked {
+					t.Fatalf("unexpected check results: %+v", plan.Checks)
+				}
+				if test.checks == 2 {
+					if plan.Checks[0].Target.ID != match.ID || plan.Checks[0].Blocked != "" || plan.Checks[1].Blocked == "" {
+						t.Fatalf("unresolved target hid the known match: %+v", plan.Checks)
+					}
+					plan.Checks[0].Attempts = []Attempt{{Bindings: bindings, Status: "FAIL"}}
+					plan.Finish(bindings)
+					if plan.Status != "FAIL" {
+						t.Fatalf("unresolved target hid the known failure: %+v", plan)
+					}
 				}
 				if test.skip {
 					plan.Finish(bindings)

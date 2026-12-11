@@ -352,7 +352,7 @@ func conversionSpanTableCase(rule Rule, action conversionAction, unit SourceUnit
 	return ""
 }
 
-func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit SourceUnit) bool {
+func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit SourceUnit, actions ...conversionAction) bool {
 	if action.Ambiguous {
 		return false
 	}
@@ -360,6 +360,11 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 	routeClause := unit
 	if rule.RouteFilter != nil {
 		routeClause.Text = routeFilterActionClause(unit.Text, action.Quote)
+		if slices.ContainsFunc(actions, func(other conversionAction) bool {
+			return other.Quote != "" && other.Quote != action.Quote && strings.Contains(routeClause.Text, other.Quote)
+		}) {
+			return false
+		}
 	}
 	for _, condition := range action.Conditions {
 		if rule.RouteFilter != nil && condition.Unit == unit.ID && completeRouteFilterClause(routeClause, condition.Quote, action.Conditions) &&
@@ -390,7 +395,8 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 			return false
 		}
 	}
-	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter)
+	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter) &&
+		(!filter.WhenPresent || len(filter.Include) != 0 && optionalRouteScopeFullyCited(routeClause, action.Conditions))
 }
 
 func conversionScopeCovers(appliesTo, quote string) bool {
@@ -504,7 +510,7 @@ func prepareConversionActions(result *Conversion, rules []json.RawMessage, guida
 			}
 			attributed := conversionActionsForRule(rule, actions, unit)
 			if len(attributed) > 0 && !slices.ContainsFunc(attributed, func(a conversionAction) bool {
-				return !conversionConditionsCoveredByRule(rule, a, unit)
+				return !conversionConditionsCoveredByRule(rule, a, unit, actions...)
 			}) {
 				kept = append(kept, id)
 				if conversionCoversMetricRow(rule.Check, unit.MetricRows) {

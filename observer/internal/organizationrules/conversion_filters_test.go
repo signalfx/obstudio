@@ -61,6 +61,9 @@ func TestConversionRejectsIncompleteOrOverlappingRouteClauses(t *testing.T) {
 	}{
 		{"optional route with exclusion", "Record duration for routes /orders and /ready, except /ready, if those routes exist.", []string{"for routes /orders and /ready", "except /ready", "if those routes exist"}, RouteFilter{Include: []string{"/orders", "/ready"}, Exclude: []string{"/ready"}, WhenPresent: true}, true},
 		{"optional route", "Record duration for routes `/orders`, if those routes exist.", []string{"for routes `/orders`", "if those routes exist"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, true},
+		{"optional without method evidence", "Record duration for POST requests, for routes /orders, if the route exists.", []string{"for routes /orders", "if the route exists"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, false},
+		{"optional with method evidence", "Record duration for POST requests, for routes /orders, if the route exists.", []string{"for POST requests", "for routes /orders", "if the route exists"}, RouteFilter{Methods: []string{"POST"}, Include: []string{"/orders"}, WhenPresent: true}, true},
+		{"optional without named route evidence", "Record duration for routes /orders, if the route exists.", []string{"if the route exists"}, RouteFilter{WhenPresent: true}, false},
 		{"invented optional route", "Record duration for routes `/orders`.", []string{"for routes `/orders`"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, false},
 		{"discarded optional route", "Record duration for routes `/orders`, if those routes exist.", []string{"for routes `/orders`", "if those routes exist"}, RouteFilter{Include: []string{"/orders"}}, false},
 		{"exact template with comma", "Record duration for routes `/reports/a,/b`.", []string{"for routes `/reports/a,/b`"}, RouteFilter{Include: []string{"/reports/a,/b"}}, true},
@@ -116,5 +119,18 @@ func TestConversionRouteConditionsBelongToTheirAction(t *testing.T) {
 				t.Fatalf("condition proof=%t want %t", got, test.want)
 			}
 		})
+	}
+}
+
+func TestConversionDoesNotBorrowOptionalScopeAcrossActionsInOneSentence(t *testing.T) {
+	unit := SourceUnit{ID: "U", Text: "Record request.duration for routes /orders and emit health.duration for routes /health, if the route exists."}
+	order := conversionAction{Quote: "Record request.duration", Conditions: []conversionEvidence{
+		{Unit: "U", Quote: "for routes /health"},
+		{Unit: "U", Quote: "if the route exists"},
+	}}
+	health := conversionAction{Quote: "emit health.duration"}
+	rule := Rule{AppliesTo: "all_http_routes", RouteFilter: &RouteFilter{Include: []string{"/health"}, WhenPresent: true}}
+	if conversionConditionsCoveredByRule(rule, order, unit, order, health) {
+		t.Fatal("the first obligation borrowed the second obligation's optional route")
 	}
 }

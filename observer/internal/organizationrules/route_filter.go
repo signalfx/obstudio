@@ -12,9 +12,15 @@ type RouteFilter struct {
 }
 
 func (f *RouteFilter) matches(method, route string) bool {
-	return f == nil || ((len(f.Methods) == 0 || slices.Contains(f.Methods, method)) &&
-		(len(f.Include) == 0 || slices.Contains(f.Include, route)) &&
-		!slices.Contains(f.Exclude, route))
+	return f == nil || f.matchesMethod(method) && f.matchesTemplate(route)
+}
+
+func (f *RouteFilter) matchesMethod(method string) bool {
+	return len(f.Methods) == 0 || slices.Contains(f.Methods, method)
+}
+
+func (f *RouteFilter) matchesTemplate(route string) bool {
+	return (len(f.Include) == 0 || slices.Contains(f.Include, route)) && !slices.Contains(f.Exclude, route)
 }
 
 func (f *RouteFilter) overlaps(other *RouteFilter) bool {
