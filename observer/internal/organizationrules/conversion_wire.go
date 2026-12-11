@@ -157,6 +157,11 @@ func expandConversionUnits(draft *conversionDraft, units []SourceUnit) error {
 		o := RequirementOutcome{Unit: item.Unit, Outcome: item.Outcome, Reason: item.Reason, Rules: []string{}, Uncovered: append([]string{}, item.Uncovered...), Missing: append([]string{}, item.Missing...), Unreadable: item.Unreadable, MissingSources: item.MissingSources}
 		prefix := strings.ToUpper(Digest([]byte(u.ID))[:16])
 		for index, check := range item.Checks {
+			if proposed, ok := check.Check["unit"].(string); ok && len(u.MetricRows) == 0 {
+				if word, unit := conversionMetricProseUnit(check.Check, u.Text); word != "" && strings.EqualFold(word, proposed) {
+					check.Check["unit"] = unit
+				}
+			}
 			id := fmt.Sprintf("U-%s-C%d", prefix, index+1)
 			description := conversionRuleDescription(check.AppliesTo, check.Check)
 			raw, err := json.Marshal(map[string]any{"id": id, "description": description, "appliesTo": check.AppliesTo, "cases": check.Cases, "check": check.Check})

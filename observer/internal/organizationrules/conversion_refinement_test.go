@@ -1181,6 +1181,46 @@ func TestQualificationRowFailureRetriesOnlyItsUnitAndKeepsOtherActions(t *testin
 	}
 }
 
+func TestActionQuoteRetryCanUseTheExactObjectOfASharedVerb(t *testing.T) {
+	const text = "For the collector, use `delivery.count` for volume and `delivery.time` for latency."
+	const second = "`delivery.time` for latency."
+	unit := conversionUnits(text)[0]
+	result := Conversion{Original: text, Units: []SourceUnit{unit}}
+	calls := 0
+	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+		calls++
+		quote := "use " + second
+		if calls == 2 {
+			var input struct {
+				Issues map[string]string `json:"sourceIssues"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(prompt, conversionQualificationContract)), &input); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(input.Issues[unit.ID], second) {
+				t.Fatalf("retry needs the verbatim source substring: %+v", input.Issues)
+			}
+			quote = second
+		}
+		condition := []conversionEvidence{{Unit: unit.ID, Quote: "For the collector"}}
+		row := qualificationRow{Unit: unit.ID, Actions: []conversionAction{
+			{Quote: "use `delivery.count` for volume", Conditions: condition, Reason: "Volume"},
+			{Quote: quote, Conditions: condition, Reason: "Latency"},
+		}}
+		return json.Marshal(map[string]any{"units": []qualificationRow{row}})
+	}
+	ctx, ok := loadConversionQualifications(context.Background(), "codex", &result, model)
+	if !ok || calls != 2 {
+		t.Fatal(ok, calls)
+	}
+	qualifications := ctx.Value(conversionQualificationsKey{}).(conversionQualifications)
+	actions := qualifications[unit.ID]
+	if len(actions) != 2 || actions[1].Quote != second || len(actions[1].Conditions) != 1 ||
+		actions[1].Conditions[0].Quote != "For the collector" {
+		t.Fatalf("shared verb recovery lost a requirement or its condition: %+v", actions)
+	}
+}
+
 func TestQualifiedDuplicateNameCannotLeaveAnUnconditionalTypedCheck(t *testing.T) {
 	text := "Define request.elapsed as a duration metric. Record request.elapsed only for public endpoints."
 	units := conversionUnits(text)
@@ -1204,6 +1244,245 @@ func TestQualifiedDuplicateNameCannotLeaveAnUnconditionalTypedCheck(t *testing.T
 	row.Actions[1].Ambiguous = true
 	if err := validateConversionActionRow(&row, map[string]SourceUnit{units[0].ID: units[0]}); err == nil {
 		t.Fatal("inconsistent action IDs silently replaced an action")
+	}
+}
+
+func TestOneCheckCanCoverMultipleQualifiedSpanAttributes(t *testing.T) {
+	const source = "Every HTTP route must emit a server entry span in the success test case. The span must include `http.request.method` and `http.route`."
+	raw := json.RawMessage(`{"id":"SPAN","appliesTo":"all_http_routes","cases":["success"],"check":{"type":"span.required","select":{"role":"entry"},"kind":"SERVER","attributes":{"http.request.method":{"present":true},"http.route":{"present":true}}}}`)
+	for _, tc := range []struct {
+		name      string
+		condition string
+		wantRules int
+	}{
+		{"supported case", "in the success test case", 1},
+		{"narrower scope", "only on authenticated requests", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := source
+			if tc.wantRules == 0 {
+				text = strings.TrimSuffix(source, ".") + " " + tc.condition + "."
+			}
+			unit := conversionUnits(text)[0]
+			conditions := []conversionEvidence{{Unit: unit.ID, Quote: "in the success test case"}}
+			actions := conversionQualifications{unit.ID: {
+				{ID: "entry", Quote: "Every HTTP route must emit a server entry span", Conditions: conditions},
+				{ID: "method", Quote: "The span must include `http.request.method`", Conditions: conditions},
+				{ID: "route", Quote: "`http.route`", Conditions: []conversionEvidence{{Unit: unit.ID, Quote: tc.condition}}},
+			}}
+			result := Conversion{Units: []SourceUnit{unit}, Requirements: []RequirementOutcome{{Unit: unit.ID, Outcome: "mapped", Rules: []string{"SPAN"}}}}
+			rules, guidance, _ := prepareConversionActions(&result, []json.RawMessage{raw}, nil, actions)
+			if len(rules) != tc.wantRules {
+				t.Fatalf("rules=%s, guidance=%+v, want %d checks", rules, guidance, tc.wantRules)
+			}
+		})
+	}
+}
+
+func TestResourceRuleCoversSignalsThatShareAnAttributeClause(t *testing.T) {
+	const first = "Every application must attach the string resource attribute `build.channel` to traces"
+	const check = `{"id":"RESOURCE","appliesTo":"all_applications","cases":["success"],"check":{"type":"resource.attributes","signals":["traces","metrics"],"attributes":{"build.channel":{"type":"string"}}}}`
+	for _, tc := range []struct {
+		name, joint, condition  string
+		wantRules, wantGuidance int
+	}{
+		{"shared requirement", " and ", "during the success test case", 1, 0},
+		{"different clause", ". Collect ", "during the success test case", 1, 1},
+		{"narrower condition", " and ", "only in staging", 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unit := conversionUnits(first + tc.joint + "metrics " + tc.condition + ".")[0]
+			actions := conversionQualifications{unit.ID: {
+				{ID: "traces", Quote: first},
+				{ID: "metrics", Quote: "metrics", Conditions: []conversionEvidence{{Unit: unit.ID, Quote: tc.condition}}},
+			}}
+			result := Conversion{Units: []SourceUnit{unit}, Requirements: []RequirementOutcome{{Unit: unit.ID, Outcome: "mapped", Rules: []string{"RESOURCE"}}}}
+			rules, guidance, _ := prepareConversionActions(&result, []json.RawMessage{json.RawMessage(check)}, nil, actions)
+			if len(rules) != tc.wantRules || len(guidance) != tc.wantGuidance {
+				t.Fatalf("rules=%s, guidance=%+v, want %d checks and %d guidance", rules, guidance, tc.wantRules, tc.wantGuidance)
+			}
+		})
+	}
+}
+
+func TestConversionRecoversExactChecksFromAnAdoptedMetricTable(t *testing.T) {
+	const lead = "Every HTTP route must emit both metrics in the table below for the success test case."
+	for _, tc := range []struct {
+		name, lead, extraCondition string
+		notesColumn                bool
+		want                       int
+	}{
+		{"both metrics", lead, "", false, 2},
+		{"restricted routes", strings.Replace(lead, "HTTP route", "authenticated HTTP route", 1), "", false, 0},
+		{"qualified row", lead, "only in production", false, 0},
+		{"row has notes", lead, "", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			table := "| Metric | Type | Unit |\n| --- | --- | --- |\n| worker.elapsed | Histogram | s |\n| worker.payload | Histogram | By |"
+			if tc.notesColumn {
+				table = "| Metric | Type | Unit | Notes |\n| --- | --- | --- | --- |\n| worker.elapsed | Histogram | s | only in staging |\n| worker.payload | Histogram | By | |"
+			}
+			source := tc.lead + "\n\n" + table
+			if tc.extraCondition != "" {
+				source += "\n\nApply worker.payload " + tc.extraCondition + "."
+			}
+			unit := conversionUnits(source)[0]
+			second := []conversionEvidence{{Unit: unit.ID, Quote: tc.lead}}
+			if tc.extraCondition != "" {
+				conditionUnit := conversionUnits(source)[1]
+				second = append(second, conversionEvidence{Unit: conditionUnit.ID, Quote: tc.extraCondition})
+			}
+			qualifications := conversionQualifications{unit.ID: {
+				{ID: "elapsed", Quote: "| worker.elapsed | Histogram | s |", Conditions: []conversionEvidence{{Unit: unit.ID, Quote: tc.lead}}},
+				{ID: "payload", Quote: "| worker.payload | Histogram | By |", Conditions: second},
+			}}
+			result := Conversion{
+				Intent:       &DocumentIntent{Kind: "requirements"},
+				Units:        []SourceUnit{unit},
+				Requirements: []RequirementOutcome{{Unit: unit.ID, Outcome: "guidance", Guidance: []string{"G"}}},
+			}
+			rules, guidance, _ := prepareConversionActions(&result, nil, []Guidance{{ID: "G", Text: source}}, qualifications)
+			if len(rules) != tc.want {
+				t.Fatalf("rules=%s, guidance=%+v, want %d checks", rules, guidance, tc.want)
+			}
+			if tc.want == 2 && (len(guidance) != 0 || !strings.Contains(string(rules[0]), `"unit":"s"`) ||
+				!strings.Contains(string(rules[1]), `"unit":"By"`)) {
+				t.Fatalf("exact metric row details did not survive: %s %+v", rules, guidance)
+			}
+		})
+	}
+}
+
+func TestConversionRecoversASecondMetricWhenTheDraftOnlyMappedTheFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope              string
+		exact, includeConditions bool
+	}{
+		{"existing exact fields", "all_http_routes", true, true},
+		{"missing type and unit", "all_http_routes", false, true},
+		{"wrong scope", "all_applications", true, true},
+		{"wrong scope with scope in table only", "all_applications", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testConversionRecoversASecondMetric(t, tc.scope, tc.exact, tc.includeConditions)
+		})
+	}
+}
+
+func testConversionRecoversASecondMetric(t *testing.T, scope string, exact, includeConditions bool) {
+	t.Helper()
+	const lead = "Every HTTP route must emit both metrics in the table below for the success test case."
+	source := lead + "\n\n| Metric | Type | Unit |\n| --- | --- | --- |\n| work.elapsed | Histogram | s |\n| work.payload | Histogram | By |"
+	unit := conversionUnits(source)[0]
+	conditions := []conversionEvidence{}
+	if includeConditions {
+		conditions = append(conditions, conversionEvidence{Unit: unit.ID, Quote: lead})
+	}
+	qualifications := conversionQualifications{unit.ID: {
+		{Quote: "| work.elapsed | Histogram | s |", Conditions: conditions, Reason: "Required duration metric."},
+		{Quote: "| work.payload | Histogram | By |", Conditions: conditions, Reason: "Required payload metric."},
+	}}
+	// The agent returned the last table row as its first check.
+	item := conversionUnitDraft{Unit: unit.ID, Outcome: "mapped", Reason: "Metric from table", Checks: []conversionCheckDraft{{
+		AppliesTo: scope, Cases: []string{"success"},
+		Check: map[string]any{"type": "metric.required", "name": "work.payload", "dataType": "histogram", "unit": "By"},
+	}}}
+	if !exact {
+		delete(item.Checks[0].Check, "dataType")
+		delete(item.Checks[0].Check, "unit")
+	}
+	model := func(_ context.Context, _, prompt string) ([]byte, error) {
+		switch {
+		case strings.HasPrefix(prompt, conversionIntentContract):
+			return json.Marshal(DocumentIntent{Kind: "requirements", Reason: "The policy requires both metrics.", Evidence: []string{lead}})
+		case strings.HasPrefix(prompt, conversionQualificationContract):
+			return json.Marshal(map[string]any{"units": []qualificationRow{{Unit: unit.ID, Actions: qualifications[unit.ID]}}})
+		case strings.HasPrefix(prompt, conversionContract):
+			return json.Marshal(conversionDraft{ByUnit: map[string]conversionUnitDraft{unit.ID: {
+				Outcome: item.Outcome, Reason: item.Reason, Checks: item.Checks,
+			}}})
+		default:
+			raw, _ := identityConversionRefinement(prompt)
+			return raw, nil
+		}
+	}
+	result, err := Convert(context.Background(), "codex", SourceDocument{Content: source}, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := Validate([]byte(result.YAML))
+	if err != nil {
+		t.Fatal(err, result.Requirements, result.Attempts)
+	}
+	if len(file.Rules) != 2 || len(file.Guidance) != 0 || file.Rules[0].ID == file.Rules[1].ID {
+		t.Fatal("expected two distinct executable checks", result.YAML)
+	}
+	wantUnit := map[string]string{"work.elapsed": "s", "work.payload": "By"}
+	for _, rule := range file.Rules {
+		if rule.AppliesTo != "all_http_routes" || rule.Check["unit"] != wantUnit[fmt.Sprint(rule.Check["name"])] || rule.Check["dataType"] != "histogram" {
+			t.Fatal("metric does not match its table row", rule)
+		}
+	}
+}
+
+func TestConversionKeepsCounterInstrumentSeparateFromEmittedShape(t *testing.T) {
+	const lead = "Every application must emit both metrics in the table below for the success test case."
+	source := lead + "\n\n| Metric | Instrument type | Unit |\n| --- | --- | --- |\n| work.active | UpDownCounter | {request} |\n| work.bytes | Sum | By |"
+	unit := conversionUnits(source)[0]
+	conditions := []conversionEvidence{{Unit: unit.ID, Quote: lead}}
+	actions := []conversionAction{
+		{ID: "active", Quote: "| work.active | UpDownCounter | {request} |", Conditions: conditions},
+		{ID: "bytes", Quote: "| work.bytes | Sum | By |", Conditions: conditions},
+	}
+	result := Conversion{
+		Intent:       &DocumentIntent{Kind: "requirements"},
+		Units:        []SourceUnit{unit},
+		Requirements: []RequirementOutcome{{Unit: unit.ID, Outcome: "guidance", Guidance: []string{"G"}}},
+	}
+	rules, guidance, _ := prepareConversionActions(&result, nil, []Guidance{{ID: "G", Text: source}}, conversionQualifications{unit.ID: actions})
+	if len(rules) != 2 || len(guidance) != 1 || !strings.Contains(guidance[0].Text, "UpDownCounter") {
+		t.Fatalf("expected both named checks plus the instrument requirement: %s %+v", rules, guidance)
+	}
+	var active Rule
+	if err := json.Unmarshal(rules[0], &active); err != nil {
+		t.Fatal(err)
+	}
+	if active.Check["name"] != "work.active" || active.Check["unit"] != "{request}" ||
+		active.Check["dataType"] != nil || active.Check["monotonic"] != nil || active.Check["temporality"] != nil {
+		t.Fatal("SDK instrument type was treated as an OTLP export constraint", active)
+	}
+	export := map[string]any{"type": "metric.required", "name": "work.active", "dataType": "sum"}
+	kind := conversionMetricRowConflict(export, unit.MetricRows, unit.Text)
+	if kind != "check.dataType" {
+		t.Fatal("sum from another metric row supplied an unsupported export shape", kind)
+	}
+	if conflict := conversionMetricRowConflict(export, unit.MetricRows, "`work.active` must be exported as a non-monotonic sum."); conflict != "" {
+		t.Fatal("an explicitly stated export shape was rejected", conflict)
+	}
+}
+
+func TestAdoptedMetricTableLeadMatchesExpressibleScope(t *testing.T) {
+	const lead = "Every HTTP route must emit the metric defined in the adopted OpenTelemetry table below for the success test case."
+	raw := json.RawMessage(`{"id":"METRIC","appliesTo":"all_http_routes","cases":["success"],"check":{"name":"request.size","type":"metric.required","dataType":"histogram","unit":"By"}}`)
+	for _, tc := range []struct {
+		name, lead string
+		wantRules  int
+	}{
+		{"all routes", lead, 1},
+		{"subset of routes", strings.Replace(lead, "Every HTTP route", "Every authenticated HTTP route", 1), 0},
+		{"exception", strings.Replace(lead, " for the success", " except health checks for the success", 1), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unit := conversionUnits(tc.lead + "\n\n| Metric | Type | Unit |\n| --- | --- | --- |\n| request.size | Histogram | By |")[0]
+			actions := conversionQualifications{unit.ID: {
+				{ID: "metric", Quote: "| request.size | Histogram | By |", Conditions: []conversionEvidence{{Unit: unit.ID, Quote: tc.lead}}},
+			}}
+			result := Conversion{Units: []SourceUnit{unit}, Requirements: []RequirementOutcome{{Unit: unit.ID, Outcome: "mapped", Rules: []string{"METRIC"}}}}
+			rules, guidance, _ := prepareConversionActions(&result, []json.RawMessage{raw}, nil, actions)
+			if len(rules) != tc.wantRules {
+				t.Fatalf("rules=%s, guidance=%+v, want %d checks", rules, guidance, tc.wantRules)
+			}
+		})
 	}
 }
 
@@ -1439,6 +1718,49 @@ func TestConversionBoundaryEntryRoleKeepsRepresentableCase(t *testing.T) {
 				}
 			} else if len(got) != 0 || len(guidance) != 1 || !strings.Contains(guidance[0].Text, tt.condition) {
 				t.Fatalf("broadened unsupported condition or lost guidance: %s %+v", got, guidance)
+			}
+		})
+	}
+}
+
+func TestConversionKeepsTypedSpanAttributesUnderTheirTableLead(t *testing.T) {
+	const lead = "Every HTTP route must emit a server entry span for the success test case with these required span attributes"
+	const port = "| server.port | int | Required |"
+	const address = "| server.address | string | Required |"
+	for _, tc := range []struct {
+		name, condition, scope, kind string
+		matcher                      map[string]any
+		want                         bool
+	}{
+		{"complete scope and types", lead, "all_http_routes", "SERVER", map[string]any{"type": "integer"}, true},
+		{"wrong scope", lead, "all_applications", "SERVER", map[string]any{"type": "integer"}, false},
+		{"wrong span kind", lead, "all_http_routes", "CLIENT", map[string]any{"type": "integer"}, false},
+		{"presence omits type", lead, "all_http_routes", "SERVER", map[string]any{"present": true}, false},
+		{"extra gate", lead + " when tracing is enabled", "all_http_routes", "SERVER", map[string]any{"type": "integer"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := tc.condition + ":\n\n| Key | Value Type | Requirement Level |\n| --- | --- | --- |\n" + port + "\n" + address
+			unit := conversionUnits(source)[0]
+			tableCondition := []conversionEvidence{{Unit: unit.ID, Quote: tc.condition}}
+			actions := []conversionAction{
+				{ID: "G-SPAN", Quote: "Every HTTP route must emit a server entry span", Conditions: []conversionEvidence{{Unit: unit.ID, Quote: "for the success test case"}}},
+				{ID: "G-PORT", Quote: port, Conditions: tableCondition},
+				{ID: "G-ADDRESS", Quote: address, Conditions: tableCondition},
+			}
+			result := Conversion{Original: source, Units: []SourceUnit{unit}, Requirements: []RequirementOutcome{{Unit: unit.ID, Outcome: "mapped", Rules: []string{"SPAN"}}}}
+			raw, err := json.Marshal(Rule{ID: "SPAN", AppliesTo: tc.scope, Cases: []string{"success"}, Check: map[string]any{
+				"type": "span.required", "select": map[string]any{"role": "entry"}, "kind": tc.kind,
+				"attributes": map[string]any{"server.port": tc.matcher, "server.address": map[string]any{"type": "string"}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, guidance, _ := prepareConversionActions(&result, []json.RawMessage{raw}, nil, conversionQualifications{unit.ID: actions})
+			if tc.want && (len(got) != 1 || len(guidance) != 0) {
+				t.Fatalf("lost the typed attribute check, rules=%s guidance=%+v", got, guidance)
+			}
+			if !tc.want && (len(got) != 0 || len(guidance) != len(actions)) {
+				t.Fatalf("broadened or lost the authored row requirements, rules=%s guidance=%+v", got, guidance)
 			}
 		})
 	}
