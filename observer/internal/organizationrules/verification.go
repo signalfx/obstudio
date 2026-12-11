@@ -197,7 +197,8 @@ type Capture struct {
 	Sampling string `json:"sampling"`
 	Dropped  uint64 `json:"dropped"`
 	Rejected uint64 `json:"rejected"`
-	// Isolated describes a fresh process and dedicated telemetry capture.
+	// Isolated describes a dedicated telemetry receiver for a fresh process.
+	// A local process runs with the developer's filesystem and network access.
 	Isolated       bool          `json:"isolated"`
 	Started        uint64        `json:"started"`
 	RequestStarted uint64        `json:"requestStarted"`

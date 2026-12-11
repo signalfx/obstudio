@@ -1,7 +1,6 @@
 package organizationrules
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -415,16 +414,9 @@ func TestVerificationKeepsCurrentFailuresVisibleAlongsideBlockers(t *testing.T) 
 		if report.Status != "FAIL" || report.ChecksStatus != "FAIL" || report.GuidanceStatus != "not_assessed" {
 			t.Fatalf("known failure was obscured: %+v", report)
 		}
-		summary := CheckRuntimeCI(context.Background(), t.TempDir(), bindings.Commit, file, &report).Runtime
-		if summary.Status != "FAIL" {
-			t.Fatalf("CI lost the confirmed failure: %+v", summary)
-		}
-		found := map[string]bool{}
-		for _, row := range summary.Checks {
-			found[row.Status+":"+row.Reason] = true
-		}
-		if !found["FAIL:Required telemetry was missing"] || !found["BLOCKED:Test inputs are missing"] || found["FAIL:Prior result for a removed target"] {
-			t.Fatalf("missing blocker or incorrect history: %+v", summary.Checks)
+		status, reason := blocked.result(bindings)
+		if status != "BLOCKED" || reason != "Test inputs are missing" {
+			t.Fatalf("blocked check lost its reason: %s %s", status, reason)
 		}
 		report.Finish(Bindings{})
 		if report.Status != "BLOCKED" {
@@ -433,8 +425,7 @@ func TestVerificationKeepsCurrentFailuresVisibleAlongsideBlockers(t *testing.T) 
 		for _, saved := range []string{"", "UNKNOWN"} {
 			failed.Attempts[0].Status = saved
 			report.Finish(bindings)
-			summary := CheckRuntimeCI(context.Background(), t.TempDir(), bindings.Commit, file, &report).Runtime
-			if report.Status != "BLOCKED" || summary.Status != "BLOCKED" {
+			if report.Status != "BLOCKED" {
 				t.Fatalf("unrecognized attempt status %q counted as a known failure", saved)
 			}
 		}

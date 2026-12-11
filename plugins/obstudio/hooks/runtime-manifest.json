@@ -1,22 +1,22 @@
 {
   "artifacts": {
     "darwin_amd64.zip": {
-      "name": "obstudio_0.1.4_darwin_amd64.zip",
-      "sha256": "f9f0472d927b9b3bc7d7cafc015ced641bba65a2fb59867f81434b3db8e8f9e4"
+      "name": "obstudio_0.1.6_darwin_amd64.zip",
+      "sha256": "1804400354971ba1aad22495b0b58825241828a39741c9bbf9c3a68e2086890a"
     },
     "darwin_arm64.zip": {
-      "name": "obstudio_0.1.4_darwin_arm64.zip",
-      "sha256": "8a1ab09043a846d0bee72d3af31c8c8181926804e5587625582e8942e78d64d3"
+      "name": "obstudio_0.1.6_darwin_arm64.zip",
+      "sha256": "5405f123372ff7f93c66dac15a24c97e0227078794f783d165bce0ee99a78198"
     },
     "linux_amd64.zip": {
-      "name": "obstudio_0.1.4_linux_amd64.zip",
-      "sha256": "0a9bb124cf0f7e34a3ce0aad8c4c0eeab2686fbb1348c083699e7e4ac00827da"
+      "name": "obstudio_0.1.6_linux_amd64.zip",
+      "sha256": "d8b27ebea1cf5b715226df68b15a962bd5fe835b43eb615f76aa92758916a6b5"
     },
     "windows_amd64.zip": {
-      "name": "obstudio_0.1.4_windows_amd64.zip",
-      "sha256": "5f1d87358a3c31b0df421250f90de3a6c07185a8a032a3a8f4a9d1859c1b7cc0"
+      "name": "obstudio_0.1.6_windows_amd64.zip",
+      "sha256": "1ae434335ac3f3088456af74bb2e0bcaa4cf591a625d6f40c8017de388abaaa6"
     }
   },
   "schemaVersion": 1,
-  "version": "0.1.4"
+  "version": "0.1.6"
 }
