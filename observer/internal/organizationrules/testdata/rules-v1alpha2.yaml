@@ -1,0 +1,48 @@
+apiVersion: obstudio.rules/v1alpha2
+rules:
+  - id: RESOURCE-IDENTITY
+    description: All three signals identify the service and its environment.
+    target: service
+    cases: [success]
+    check:
+      type: resource.attributes
+      signals: [traces, metrics, logs]
+      attributes:
+        service.name: {type: string, nonEmpty: true, notPrefix: unknown_service}
+        deployment.environment.name: {type: string, equals: test}
+  - id: ROUTE-SPAN
+    description: Every HTTP route emits an entry span for a successful request.
+    target: http.route
+    cases: [success]
+    check:
+      type: span.required
+      select: {role: entry}
+      kind: SERVER
+      attributes:
+        http.request.method: {type: string, nonEmpty: true}
+        http.route: {type: string, nonEmpty: true}
+  - id: ROUTE-DURATION
+    description: Every HTTP route records request duration in seconds.
+    target: http.route
+    cases: [success]
+    check:
+      type: metric.required
+      name: http.server.request.duration
+      dataType: histogram
+      unit: s
+      temporality: cumulative
+      attributes:
+        http.route: {type: string, nonEmpty: true}
+  - id: ERROR-LOG
+    description: Every HTTP route logs a controlled server failure with its entry span.
+    target: http.route
+    cases: [server_error]
+    check:
+      type: log.required
+      eventName: request.failed
+      severity: {min: 17, max: 20}
+      body: {type: string, nonEmpty: true}
+      traceContext: entry_span
+      attributes:
+        error.type: {type: string, nonEmpty: true}
+        customer.token: {absent: true}
