@@ -86,6 +86,7 @@ type Rule struct {
 	AppliesTo   string         `json:"appliesTo,omitempty"`
 	Cases       []string       `json:"cases"`
 	Check       map[string]any `json:"check"`
+	RouteFilter *RouteFilter   `json:"routeFilter,omitempty"`
 }
 
 func Digest(data []byte) string {
@@ -267,7 +268,7 @@ func validateSemantics(file *File) error {
 			}
 		}
 	}
-	constraints := map[string][]map[string]any{}
+	constraints := map[string][]routeAssertion{}
 	for _, rule := range file.Rules {
 		fail := func(message string) error { return fmt.Errorf("rule %s: %s", rule.ID, message) }
 		if ids[rule.ID] {
@@ -339,15 +340,11 @@ func validateSemantics(file *File) error {
 					}
 					keyBytes, _ := json.Marshal([]any{group, kind, selector, name, testCase, signal})
 					key := string(keyBytes)
-					for _, prior := range constraints[key] {
-						if conflict(prior, assertion) {
-							return fail("conflicting assertions for " + name)
-						}
-					}
-					constraints[key] = append(constraints[key], assertion)
-					if conflictingChoices(constraints[key]) {
+					scoped := routeAssertion{filter: rule.RouteFilter, assertion: assertion}
+					if scoped.conflictsWith(constraints[key]) {
 						return fail("conflicting assertions for " + name)
 					}
+					constraints[key] = append(constraints[key], scoped)
 				}
 			}
 		}

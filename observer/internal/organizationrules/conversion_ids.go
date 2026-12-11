@@ -68,7 +68,7 @@ func renameConversionIDs(result *Conversion, rules []json.RawMessage, guidance [
 			appliesTo, _ := value["appliesTo"].(string)
 			check, _ := value["check"].(map[string]any)
 			if check != nil {
-				value["description"] = conversionRuleDescription(appliesTo, check)
+				value["description"] = conversionRuleDescription(appliesTo, check, value["routeFilter"] != nil)
 			} else {
 				value["description"] = description
 			}
