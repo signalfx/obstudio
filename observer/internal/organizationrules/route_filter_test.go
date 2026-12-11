@@ -107,7 +107,9 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 	nonmatch.ID, nonmatch.Method = "get-order", "GET"
 	source := strings.Replace(filteredRule, "    routeFilter:\n", "    routeFilter:\n      whenPresent: true\n", 1)
 	wildcard := match
-	wildcard.Method = "*"
+	wildcard.ID, wildcard.Method = "wildcard", "*"
+	unrelatedWildcard := wildcard
+	unrelatedWildcard.Route = "/unrelated"
 	invalidTemplate := match
 	invalidTemplate.Route = "orders/{id}"
 	regexpTemplate := match
@@ -125,6 +127,8 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 		{name: "no HTTP routes", routes: []Target{}, complete: true, rules: source, skip: true},
 		{name: "unrelated framework regex with space", routes: []Target{regexpTemplate}, complete: true, rules: source, skip: true},
 		{name: "invalid route template", routes: []Target{invalidTemplate}, complete: true, rules: source, checks: 1, blocked: true},
+		{name: "unresolved scope alongside a known match", routes: []Target{match, wildcard}, complete: true, rules: source, checks: 1, blocked: true},
+		{name: "ambiguous method outside the selected template", routes: []Target{match, unrelatedWildcard}, complete: true, rules: source, checks: 1},
 		{name: "ambiguous method", routes: []Target{wildcard}, complete: true, rules: source, checks: 1, blocked: true},
 		{name: "missing route list", complete: true, rules: source, checks: 1, blocked: true},
 		{name: "incomplete scan", routes: []Target{nonmatch}, rules: source, checks: 1, blocked: true},
