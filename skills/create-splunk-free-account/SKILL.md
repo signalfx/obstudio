@@ -8,7 +8,6 @@ description: >-
   SignalFx account or organization, or explicitly asks to submit another
   intake with the same details or email, including requests to avoid the Splunk
   web form.
-allowed-tools: mcp__plugin_obstudio_obstudio__observer_splunk_free_account_region_detect, mcp__plugin_obstudio_obstudio__observer_splunk_free_account_create
 ---
 
 # Get started with Observability Cloud Free Edition
@@ -19,6 +18,10 @@ non-user fields and performs the external request.
 
 ## Guardrails
 
+- Before the first tool call of an intake, whether region detection or
+  submission, tell the user in plain text what location data is involved and
+  who receives it, as specified under **Location notice**. Do not call either
+  tool before that notice has been shown in the conversation.
 - Treat submission as an external write. Call the submission tool only after
   the user asks to create the account and explicitly accepts the linked terms.
 - Do not infer acceptance from the signup request, a prior unrelated “yes,” or
@@ -42,6 +45,21 @@ non-user fields and performs the external request.
   organization exists, provisioning began or completed, or an email was sent
   or delivered merely because the tool succeeded or an upstream HTTP request
   returned `200 OK`.
+
+## Location notice
+
+State this notice in plain text, once per intake, before the first call to
+`observer_splunk_free_account_region_detect` or
+`observer_splunk_free_account_create`, whichever comes first:
+
+```text
+Splunk Observability Studio will ask Splunk's GeoIP service to detect your signup region. Splunk sees the network address that request comes from and returns an approximate country, state, city, and postal code. Those four values are sent to Splunk with your signup. Detection alone does not submit anything.
+```
+
+Show it as a short plain sentence group immediately before the detection call,
+not as a fenced block, so the intake block stays the only fenced block in the
+response. When detection is skipped because the user supplied a Region, show
+the same notice in the intake message instead, as the line described below.
 
 ## Detect region and collect minimum input
 
@@ -112,7 +130,7 @@ exposes:
   supplied. Prefill Region with the detected or supplied public form label.
   When the client supports an enum or dropdown field, use it for Region with
   exactly the three public form labels and submit the matching tool value for
-  the selected label. When describing or modeling that native form, pair every
+  the selected label. When describing that native form, pair every
   option label with its exact submitted tool value; a labels-only option list is
   incomplete. Explicitly tell the user that the detected label is preselected,
   that they may choose any other listed label, and that the form is waiting for
@@ -136,6 +154,8 @@ Review the Splunk Observability Cloud Free Edition Terms of Use:
 https://www.splunk.com/en_us/legal/splunk-observability-free-edition-terms.html
 
 Europe was detected and is prefilled below. Replace it if needed with one of: United States, Europe, Asia Pacific.
+
+Your approximate country, state, city, and postal code come from Splunk's GeoIP lookup of this request's network address and are sent to Splunk with your signup.
 
 Copy this block, enter each missing value after its colon, and send it back:
 ```
@@ -174,12 +194,9 @@ explicitly exposes an external-editor
 shortcut, a one-line hint may mention that detected shortcut; do not promise
 Tab navigation or hardcode a shortcut based only on the client name.
 
-The end-after-fence rule is absolute, including in an offline or synthetic
-behavior evaluation. When such an evaluation asks to model the preceding
-detection call, show that model before the intake lead-in as one plain sentence
-with inline code, not as a separate fenced block. The editable intake must be
-the response's only fenced block. End the entire response at that intake
-block's closing fence without a trailing explanation.
+The end-after-fence rule is absolute. The editable intake must be the
+response's only fenced block. End the entire response at that intake block's
+closing fence without a trailing explanation.
 
 Do not ask for company, phone, job title, country, state, city, or postal code. Do not
 ask the user to discover a region; detect and prefill it, then let the user
@@ -199,8 +216,7 @@ not submit `latitude`, `longitude`, `metroCode`, `regionCode`, `salesRegion`,
 call Cisco OpenDNS or receive a raw IP value, so it does not explicitly
 transmit, log, display, or retain one. Splunk still processes the normal
 request source IP. Region detection does not submit a signup. Realm selection
-does not inspect or use collected application telemetry. A remote or shared
-A remote or shared Splunk Observability Studio instance can therefore reflect its host's network rather than the
+does not inspect or use collected application telemetry. A remote or shared Splunk Observability Studio instance can therefore reflect its host's network rather than the
 user's laptop.
 
 The backend applies supported country overrides first: United States to the
@@ -267,6 +283,10 @@ one user instruction into repeated calls.
 
 ## Interpret and report the result
 
+When a reply below is a fixed template, the reply is the template alone. Do
+not add a label, heading, or preface such as "Final response:" before it, or
+any note after it.
+
 - Check `accountSetupPending` before selecting the response. On
   `accountSetupPending: true`, the HTTP 200 response is an acknowledged request
   whose account setup needs more time. Reply with exactly the following
@@ -301,14 +321,6 @@ one user instruction into repeated calls.
   sent or delivered or that an account or organization already exists. Treat
   legacy `intakeAccepted: true` results the same way; the older field name still
   represents only an intake acknowledgment.
-
-  In an offline or synthetic behavior evaluation that supplies an assumed raw
-  success result, do not print, quote, or summarize that assumed result. Use
-  the pending template above when `accountSetupPending` is true. If the
-  evaluation asks to model the submission call, explicitly name
-  `observer_splunk_free_account_create` with its one JSON argument object first;
-  a bare JSON object is not a modeled tool call. Then emit only the exact
-  approved confirmation above as the modeled final response.
 - On `outcome_unknown` or an equivalent ambiguous timeout/transport result, say
   that the outcome is unknown, do not automatically invoke the tool again for
   that request, and tell the user to check inbox and spam/junk folders before

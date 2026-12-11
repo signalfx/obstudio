@@ -73,7 +73,7 @@ jobs:
             target: win32-x64
           - os: macos-15-intel
             target: darwin-x64
-          - os: macos-14
+          - os: macos-15
             target: darwin-arm64
     steps:
       - uses: actions/checkout@v4
@@ -228,7 +228,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-14]
+        os: [ubuntu-latest, macos-15]
     steps:
       - uses: actions/checkout@v4
 

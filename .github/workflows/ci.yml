@@ -113,6 +113,13 @@ jobs:
       - name: Run tests
         run: make -C observer test
 
+      - name: Verify Go/chi release scenarios
+        working-directory: observer
+        timeout-minutes: 8
+        env:
+          OBSTUDIO_GO_CHI_RELEASE: "1"
+        run: go test ./internal/organizationrules -run '^(TestGoChiSDKRelease|TestGoChiSDKConfiguredRequestTimeout|TestGoBuildVendoredSDKRuntime)$' -count=1 -v
+
   interactive-otel-scripts:
     name: Interactive OTel reports & eval handoff – unit tests
     runs-on: ubuntu-latest

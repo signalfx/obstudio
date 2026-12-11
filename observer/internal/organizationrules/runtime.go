@@ -387,7 +387,7 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	}
 	defer stdin.Close()
 	if err := cmd.Start(); err != nil {
-		return data, fmt.Errorf("start isolated application: %w", err)
+		return data, fmt.Errorf("start verification application: %w", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

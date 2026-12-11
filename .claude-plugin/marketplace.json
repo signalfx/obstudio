@@ -10,8 +10,8 @@
       "displayName": "Splunk Observability Studio",
       "source": {
         "source": "archive",
-        "url": "https://github.com/signalfx/obstudio/releases/download/v0.1.4/obstudio_claude_0.1.4.zip",
-        "sha256": "73c902836041f90d084b09228aff3451330e1beeebdf2550b65058af1834011f"
+        "url": "https://github.com/signalfx/obstudio/releases/download/v0.1.6/obstudio_claude_0.1.6.zip",
+        "sha256": "3dbbf24dd78195953b8f325538685f58dc56cb0b2685f6bb835060a19ee01f74"
       },
       "description": "Splunk Observability Studio bundles local OpenTelemetry workflows and service controls for Claude Code."
     }
