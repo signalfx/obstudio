@@ -395,7 +395,8 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 			return false
 		}
 	}
-	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter)
+	// A presence clause alone cannot establish which routes are optional.
+	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter) && (!filter.WhenPresent || len(filter.Include) != 0)
 }
 
 func conversionScopeCovers(appliesTo, quote string) bool {
