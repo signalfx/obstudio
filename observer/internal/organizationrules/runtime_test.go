@@ -762,3 +762,71 @@ func run() error {
 	return provider.Shutdown(shutdown)
 }
 `
+
+func TestRequestResponseExpectationsPreserveLegacyCases(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		input   RequestInput
+		invalid bool
+	}{
+		{"legacy success", RequestInput{Case: "success", ExpectedStatus: 204}, false},
+		{"legacy server error", RequestInput{Case: "server_error", ExpectedStatus: 503}, false},
+		{"invalid legacy success", RequestInput{Case: "success", ExpectedStatus: 404}, true},
+		{"invalid legacy server error", RequestInput{Case: "server_error", ExpectedStatus: 409}, true},
+		{"custom expected range", RequestInput{Case: "conflict_response", ExpectedResponse: &HTTPResponseExpectation{409, 412}}, false},
+		{"range would accept a failed success", RequestInput{Case: "success", ExpectedResponse: &HTTPResponseExpectation{200, 499}}, true},
+		{"range would accept a client error", RequestInput{Case: "server_error", ExpectedResponse: &HTTPResponseExpectation{400, 599}}, true},
+		{"duplicate expectations", RequestInput{ExpectedStatus: 200, ExpectedResponse: &HTTPResponseExpectation{200, 299}}, true},
+		{"reversed range", RequestInput{ExpectedResponse: &HTTPResponseExpectation{499, 400}}, true},
+		{"missing expectation", RequestInput{}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			expectation, err := test.input.responseExpectation()
+			if (err != nil) != test.invalid {
+				t.Fatalf("unexpected validation result: %v", err)
+			}
+			if !test.invalid && (expectation.check(expectation.MinStatus) != nil ||
+				expectation.check(expectation.MaxStatus) != nil || expectation.check(expectation.MaxStatus+1) == nil) {
+				t.Fatalf("wrong response match for %+v", expectation)
+			}
+		})
+	}
+}
+
+func TestRuntimeChecksNamedCaseResponseRange(t *testing.T) {
+	file, inventory, bindings, _ := verificationFixture(t)
+	bindings = runtimeSourceBindings(t, "../..", bindings)
+	inventory.CodeHash = bindings.Code
+	file.Rules = file.Rules[1:2]
+	file.Rules[0].Cases = []string{"orders_unavailable"}
+
+	for _, test := range []struct {
+		name     string
+		expected HTTPResponseExpectation
+		want     string
+	}{
+		{"accepts observed 500", HTTPResponseExpectation{MinStatus: 500, MaxStatus: 599}, "PASS"},
+		{"blocks response outside range", HTTPResponseExpectation{MinStatus: 400, MaxStatus: 499}, "BLOCKED"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan := Plan(file, inventory, bindings)
+			inputs := TestInputs{
+				Applications: map[string]ApplicationInput{"app": {
+					GoPackage:    "./internal/organizationrules/testdata/rawapp",
+					Env:          map[string]string{"OBSTUDIO_RULES_TEST_APP": "1"},
+					ShutdownPath: "/shutdown",
+				}},
+				Requests: []RequestInput{{Target: "get-orders", Case: "orders_unavailable", Method: "GET",
+					Path: "/orders?error=1", ExpectedResponse: &test.expected}},
+			}
+			config := RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}
+			if err := RunChecks(context.Background(), "../..", &plan, inputs, config, nil); err != nil {
+				t.Fatal(err)
+			}
+			plan.Finish(bindings)
+			if plan.Status != test.want {
+				t.Fatalf("expected %s for %+v: %+v", test.want, test.expected, plan.Checks)
+			}
+		})
+	}
+}
