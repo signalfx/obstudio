@@ -128,6 +128,13 @@ func TestGuidanceHTMLKeepsMachineResultsSeparateAndEscapesInstructions(t *testin
 	if text[:start]+text[end:] != string(before) {
 		t.Fatal("guidance replaced machine-check report")
 	}
+	if err := WriteGuidanceReportHTMLAt(root, path, GuidanceReport{}, map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := os.ReadFile(filepath.Join(root, "otel-verify.html"))
+	if err != nil || string(cleared) != string(before) {
+		t.Fatal("removing guidance changed the rest of the report", err)
+	}
 }
 
 func TestGuidanceHTMLAndFinishUseCurrentEvidence(t *testing.T) {
@@ -486,6 +493,39 @@ func TestHTMLWritersRejectOversizedInputWithoutReplacingIt(t *testing.T) {
 			got, err := os.ReadFile(htmlPath)
 			if err != nil || string(got) != data {
 				t.Fatal("oversized report was changed", err)
+			}
+		})
+	}
+}
+
+func TestNativeOrganizationResultsUpdateOverallInstrumentationHeading(t *testing.T) {
+	for _, ordinary := range []string{"Instrumentation and verification complete", "Verification incomplete — no observed failures"} {
+		t.Run(ordinary, func(t *testing.T) {
+			root := t.TempDir()
+			name := filepath.Join(root, "otel-instrumentation.html")
+			original := `<html><body><h2 id="instrumentation-status-heading" class="status-heading">` + ordinary + `</h2><script>const literal = "Instrumentation and verification complete";</script><p>Preserve evidence</p></body></html>`
+			if err := os.WriteFile(name, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, status := range []string{"PASS", "BLOCKED", "FAIL", "REVIEWED"} {
+				if err := WriteReportHTMLAt(root, filepath.Join(root, "otel-instrumentation.json"), map[string]any{"status": status}, map[string]string{}); err != nil {
+					t.Fatal(err)
+				}
+				raw, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(raw)
+				want := ordinary
+				if status == "BLOCKED" {
+					want = "Instrumentation and verification incomplete — organization checks unfinished"
+				}
+				if status == "FAIL" {
+					want = "Instrumentation and verification incomplete — organization checks failed"
+				}
+				if !strings.Contains(text, `class="status-heading"`) || !strings.Contains(text, ">"+want+"</h2>") || !strings.Contains(text, `<script>const literal = "Instrumentation and verification complete";</script>`) || !strings.Contains(text, "Preserve evidence") {
+					t.Fatalf("native %s disagrees with the visible summary or altered evidence: %s", status, text)
+				}
 			}
 		})
 	}

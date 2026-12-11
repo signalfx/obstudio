@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-instrument |
-| Run ID | 20261211T221054768519Z |
+| Run ID | 20261211T221059991695Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -21,6 +21,8 @@ This report validates eval JSON, eval directory availability, and skill source a
 | go/chi-basic/qual/instrument | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/instrument.json | 0 | 9 | 0 |
 | go/chi-basic/qual/instrument-decision-gated | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/instrument-decision-gated.json | 0 | 4 | 0 |
 | go/chi-basic/qual/logging-instrument-contract | go/chi-basic | 3 | evals/go/chi-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
+| go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-organization-report-rendering.json | 0 | 7 | 0 |
+| go/chi-basic/qual/otel-instrument-written-review | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-written-review.json | 0 | 4 | 0 |
 | go/chi-basic/runtime/instrument | go/chi-basic | 1 | evals/go/chi-basic/eval/runtime/instrument.json | 0 | 0 | 1 |
 | go/chi-partial/qual/instrument | go/chi-partial | 2 | evals/go/chi-partial/eval/qual/instrument.json | 0 | 6 | 0 |
 | go/chi-partial/runtime/instrument | go/chi-partial | 1 | evals/go/chi-partial/eval/runtime/instrument.json | 0 | 0 | 1 |

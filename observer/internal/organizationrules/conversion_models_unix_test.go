@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,8 +54,17 @@ func TestModelCatalogHelper(t *testing.T) {
 		}
 		data, _ := json.Marshal(args)
 		_ = os.WriteFile(marker, data, 0600)
-		if report := os.Getenv("OBSTUDIO_TEST_CI_SKILL_REPORT"); report != "" {
-			_ = os.WriteFile(report, []byte("Audited application source"), 0600)
+		if os.Getenv("OBSTUDIO_TEST_CI_SKILL_RESULT") != "" {
+			prompt, _ := io.ReadAll(os.Stdin)
+			_, manifest, ok := strings.Cut(string(prompt), "Request manifest:\n")
+			var request CISkillRequest
+			if !ok || json.Unmarshal([]byte(manifest), &request) != nil {
+				os.Exit(22)
+			}
+			result, _ := json.Marshal(map[string]any{"report": "Audited application source", "inventory": Inventory{Complete: true, CodeHash: request.CodeHash, Applications: []Target{}, Routes: []Target{}}})
+			output = string(result)
+		} else {
+			_, _ = os.Stdin.Read(make([]byte, 1))
 		}
 		for i, arg := range args {
 			if arg == "--output-schema" && i+1 < len(args) {
@@ -65,7 +75,6 @@ func TestModelCatalogHelper(t *testing.T) {
 				_ = os.WriteFile(marker+".schema", data, 0600)
 			}
 		}
-		_, _ = os.Stdin.Read(make([]byte, 1))
 		for i, arg := range args {
 			if arg == "--output-last-message" && i+1 < len(args) {
 				_ = os.WriteFile(args[i+1], []byte(output), 0600)
@@ -520,5 +529,46 @@ func TestClaudeEffortMetadataDoesNotGuessCapabilities(t *testing.T) {
 	}
 	if err := ValidateSourceConfig(SourceConfig{Mode: "local", Effort: "high"}); err == nil {
 		t.Fatal("local rules accepted conversion settings")
+	}
+}
+
+func TestSelectedAgentRuntimeUsedForModelsConversionAndCISkills(t *testing.T) {
+	for _, test := range []struct{ agent, binary string }{{"codex", "codex"}, {"claude-code", "claude"}} {
+		t.Run(test.agent, func(t *testing.T) {
+			originalPath := os.Getenv("PATH")
+			installModelTestAgent(t, test.binary)
+			executable := filepath.Join(os.Getenv("PATH"), test.binary)
+			t.Setenv("OBSTUDIO_"+strings.ToUpper(test.binary)+"_PATH", executable)
+			shadow := t.TempDir()
+			if err := os.WriteFile(filepath.Join(shadow, test.binary), []byte("#!/bin/sh\nexit 91\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", shadow+string(os.PathListSeparator)+originalPath)
+			catalog, err := ListConversionModels(context.Background(), test.agent)
+			if err != nil || len(catalog.Models) == 0 {
+				t.Fatal("selected runtime was not used for discovery", catalog, err)
+			}
+			marker := filepath.Join(t.TempDir(), "args.json")
+			t.Setenv("OBSTUDIO_TEST_MODEL_ARGS", marker)
+			ctx, err := WithConversionModel(context.Background(), "chosen-model")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := AgentDraftModel(ctx, test.agent, "conversion input"); err != nil {
+				t.Fatal("selected runtime was not used for conversion", err)
+			}
+			data, err := os.ReadFile(marker)
+			if err != nil || !strings.Contains(string(data), "chosen-model") {
+				t.Fatal("selected model was not passed to the selected runtime", string(data), err)
+			}
+			workspace := t.TempDir()
+			report := filepath.Join(workspace, "audit.md")
+			t.Setenv("OBSTUDIO_TEST_CI_SKILL_RESULT", "1")
+			request := ciSkillTestRequest(t, workspace)
+			request.Report = report
+			if result, err := RunCISkill(context.Background(), workspace, test.agent, nil, request); err != nil || result.Status != "COMPLETE" {
+				t.Fatal("selected runtime was not used for CI skills", result, err)
+			}
+		})
 	}
 }

@@ -658,6 +658,7 @@ def cmd_render_html(args: argparse.Namespace) -> int:
         source_root,
         args.output.resolve().parent,
         include_service_root=not args.omit_service_root,
+        selection_is_explicit=args.selection_json is not None or isinstance(audit_data.get("review_selection"), dict),
     )
     write_text(args.output, html_text)
     print(f"wrote {args.output} ({len(report['findings'])} findings)")
@@ -1267,9 +1268,10 @@ def cmd_finalize_audit(args: argparse.Namespace) -> int:
         args.html,
         render_html(
             report,
-            load_selection(None, report),
+            load_selection(None, report, audit_data=raw_report),
             source_root,
             args.html.resolve().parent,
+            selection_is_explicit=bool(raw_report.get("review_selection")),
         ),
     )
     html_path = args.html.resolve()
@@ -1345,6 +1347,9 @@ def cmd_render_instrumentation_html(args: argparse.Namespace) -> int:
                 "result": "PASS",
                 "findings": len(instrumentation["findings"]),
                 "verification": verify["meta"]["result"] if verify else "Not run",
+                "operation": getattr(args, "command", "render-instrumentation-html"),
+                "verification_present": verify is not None,
+                "complete": aggregate_instrumentation_result(instrumentation, verify) == "Pass",
                 "html": str(html_path),
                 "server": {"requested": True, **report_server},
                 "links": {
@@ -1373,8 +1378,11 @@ def cmd_validate_flow(args: argparse.Namespace) -> int:
     if verify:
         stages.append("verify")
     print(
-        f"PASS: {' -> '.join(stages)} ({len(selection['approved_ids'])} findings in scope, "
-        f"audit {report['meta']['audit_id']})"
+        f"PASS: report structure and bindings valid: {' -> '.join(stages)} "
+        f"({len(selection['approved_ids'])} findings in scope, audit {report['meta']['audit_id']}); "
+        f"instrumentation: {instrumentation['meta']['result'] if instrumentation else 'Missing'}; "
+        f"verification: {verify['meta']['result'] if verify else 'Missing'}; "
+        f"workflow complete: {'yes' if instrumentation and aggregate_instrumentation_result(instrumentation, verify) == 'Pass' else 'no'}"
     )
     return 0
 
@@ -1486,6 +1494,10 @@ def build_parser() -> argparse.ArgumentParser:
                                  help="implementation file or directory; repeat for selected source roots")
     source_settings.add_argument("--report", type=Path, help="optional existing UTF-8 report for spelling omission hints")
     source_settings.set_defaults(func=cmd_source_settings)
+
+    labels = subparsers.add_parser("finding-labels", help="show human report labels for canonical finding IDs")
+    labels.add_argument("audit_json", type=Path)
+    labels.set_defaults(func=cmd_finding_labels)
 
     select = subparsers.add_parser("select", help="validate IDs and write a bound selection")
     select.add_argument("audit_json", type=Path)
@@ -1618,6 +1630,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     instrumentation_html.set_defaults(func=cmd_render_instrumentation_html)
 
+    finalize_instrumentation = subparsers.add_parser(
+        "finalize-instrumentation",
+        help="finalize instrumentation HTML only with a bound verification result",
+    )
+    finalize_instrumentation.add_argument("audit_json", type=Path)
+    finalize_instrumentation.add_argument("-o", "--output", type=Path, required=True)
+    finalize_instrumentation.add_argument("--selection-json", type=Path, required=True)
+    finalize_instrumentation.add_argument("--instrumentation-json", type=Path, required=True)
+    finalize_instrumentation.add_argument("--verify-json", type=Path, required=True)
+    finalize_instrumentation.add_argument("--repo-root", type=Path)
+    finalize_instrumentation.set_defaults(func=cmd_finalize_instrumentation)
+
     flow = subparsers.add_parser("validate-flow", help="validate bound workflow overlays")
     flow.add_argument("audit_json", type=Path)
     flow.add_argument("--selection-json", type=Path, required=True)
@@ -1662,6 +1686,24 @@ def build_parser() -> argparse.ArgumentParser:
     receipt_validate.set_defaults(func=cmd_validate_evidence_receipt)
 
     return parser
+
+
+
+def cmd_finalize_instrumentation(args: argparse.Namespace) -> int:
+    if not args.verify_json.is_file():
+        fail(
+            "verification report is missing; continue this instrumentation run "
+            "with the otel-verify workflow and write the bound verification "
+            "report, including any blocked checks, before finalizing"
+        )
+    return cmd_render_instrumentation_html(args)
+
+
+def cmd_finding_labels(args: argparse.Namespace) -> int:
+    report = normalize_audit_report(load_json(args.audit_json))
+    print(json.dumps(finding_labels(report), indent=2))
+    return 0
+
 
 
 def main(argv: list[str] | None = None) -> int:

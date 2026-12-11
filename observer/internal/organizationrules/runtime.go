@@ -58,32 +58,37 @@ func digestLinkedSource(root *os.Root, name string) (string, error) {
 
 // SourceFileInfo resolves inside root and identifies generated metadata targets.
 func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
+	info, _, excluded, err := sourceFileInfo(root, name)
+	return info, excluded, err
+}
+
+func sourceFileInfo(root *os.Root, name string) (os.FileInfo, string, bool, error) {
 	info, err := root.Stat(name)
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	base, err := filepath.EvalSymlinks(root.Name())
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	target, err := filepath.EvalSymlinks(filepath.Join(base, name))
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	relative, err := filepath.Rel(base, target)
 	if err != nil || !filepath.IsLocal(relative) {
-		return nil, false, errors.New("linked source escapes application directory")
+		return nil, "", false, errors.New("linked source escapes application directory")
 	}
 	relative = filepath.ToSlash(relative)
 	if excludedSourcePath(relative) {
-		return info, true, nil
+		return info, relative, true, nil
 	}
 	component, _, nested := strings.Cut(relative, "/")
 	ancestor := info
 	if nested {
 		ancestor, err = root.Stat(filepath.FromSlash(component))
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
 	}
 	// Case aliases may name the same metadata directory on one filesystem and
@@ -91,10 +96,10 @@ func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
 	for _, metadata := range []string{".observe", ".obstudio", ".git"} {
 		entry, err := root.Lstat(metadata)
 		if err == nil && entry.Mode()&os.ModeSymlink == 0 && os.SameFile(ancestor, entry) {
-			return info, true, nil
+			return info, relative, true, nil
 		}
 	}
-	return info, false, nil
+	return info, relative, false, nil
 }
 
 func excludedSourcePath(name string) bool {
@@ -107,6 +112,11 @@ func excludedSourcePath(name string) bool {
 }
 
 func MergeSection(path, section string, value any, roots ...string) error {
+	return MergeSections(path, map[string]any{section: value}, roots...)
+}
+
+// MergeSections publishes related sections through one pinned report directory.
+func MergeSections(path string, sections map[string]any, roots ...string) error {
 	report, err := openReportPath(path, true, roots...)
 	if err != nil {
 		return err
@@ -122,12 +132,17 @@ func MergeSection(path, section string, value any, roots ...string) error {
 			return fmt.Errorf("read existing report: %w", err)
 		}
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return err
+	if document == nil {
+		return errors.New("report must contain a JSON object")
 	}
-	document[section] = encoded
-	encoded, err = json.MarshalIndent(document, "", "  ")
+	for section, value := range sections {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		document[section] = encoded
+	}
+	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -148,6 +163,18 @@ func ReportRoot(project, path string) string {
 	relative, err := filepath.Rel(projectRoot, absolute)
 	if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return projectRoot
+	}
+	if projectInfo, err := os.Stat(projectRoot); err == nil {
+		volumeRoot := filepath.VolumeName(absolute) + string(filepath.Separator)
+		ancestor := volumeRoot
+		directory := strings.TrimPrefix(filepath.Dir(absolute), volumeRoot)
+		// Match directory identity before inspecting application-owned children.
+		for _, part := range strings.Split(directory, string(filepath.Separator)) {
+			ancestor = filepath.Join(ancestor, part)
+			if info, err := os.Stat(ancestor); err == nil && os.SameFile(projectInfo, info) {
+				return ancestor
+			}
+		}
 	}
 	return filepath.Dir(absolute)
 }
@@ -327,8 +354,10 @@ func checkReportDirectory(path string) error {
 
 type ApplicationInput struct {
 	Service      string `json:"service,omitempty"`
+	Image        string `json:"image,omitempty"`
 	GoPackage    string `json:"goPackage,omitempty"`
 	artifact     string
+	container    *containerApplication
 	Command      []string          `json:"command"`
 	Env          map[string]string `json:"env"`
 	ShutdownPath string            `json:"shutdownPath"`
@@ -382,11 +411,15 @@ type TestInputs struct {
 }
 
 type RuntimeConfig struct {
-	Isolation      string `json:"isolation"`
-	GoBinary       string `json:"goBinary,omitempty"`
-	Sampling       string `json:"sampling"`
-	TimeoutSeconds int    `json:"timeoutSeconds"`
-	ReviewAgent    string `json:"reviewAgent,omitempty"`
+	Isolation             string   `json:"isolation"`
+	GoBinary              string   `json:"goBinary,omitempty"`
+	Sampling              string   `json:"sampling"`
+	TimeoutSeconds        int      `json:"timeoutSeconds"`
+	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
+	ReviewAgent           string   `json:"reviewAgent,omitempty"`
+	CIMode                string   `json:"ciMode,omitempty"`
+	ReviewCommand         []string `json:"reviewCommand,omitempty"`
+	SkillCommand          []string `json:"skillCommand,omitempty"`
 }
 
 // Run reviews written requirements through the selected agent before typed checks.
@@ -410,8 +443,8 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 		return errors.New("timeoutSeconds must be between 1 and 120")
 	}
 	sourceReason := ""
-	if config.Isolation != "" && config.Isolation != "process" {
-		sourceReason = "container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application"
+	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
+		sourceReason = "isolation must be process or container"
 	}
 	if sourceReason == "" && len(report.Checks) > 0 {
 		sourceReason = runtimeSourceReason(ctx, directory, report.Bindings)
@@ -532,7 +565,10 @@ func runtimeSourceReason(ctx context.Context, directory string, bindings Binding
 }
 
 func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, inventory *Inventory, config RuntimeConfig) (result Capture, resultErr error) {
-	if config.Isolation != "" && config.Isolation != "process" {
+	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
+		return Capture{}, errors.New("isolation must be process or container")
+	}
+	if config.Isolation == "container" && app.container == nil {
 		return Capture{}, errors.New("container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application")
 	}
 	if app.Service != "" && app.Service != target.Service {
@@ -598,7 +634,16 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
 	cmd.Env = append(cmd.Env, fmt.Sprintf("PORT=%d", port), "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+listener.Addr().String(), "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
-	boundConversionProcess(cmd)
+	if config.Isolation == "container" {
+		containerCommand, cleanup, err := app.container.command(ctx, app, cmd.Env)
+		if err != nil {
+			return data, err
+		}
+		defer cleanup()
+		cmd = containerCommand
+	} else {
+		boundConversionProcess(cmd)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return data, err

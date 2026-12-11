@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-verify |
-| Run ID | 20261209T053708883356Z |
+| Run ID | 20261209T191304507535Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -18,6 +18,9 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Eval | Service | Prompts | Eval File | Sanity Checks | Rubric Checks | Runtime Checks |
 |---|---|---:|---|---:|---:|---:|
 | go/chi-basic/qual/logging-verify-contract | go/chi-basic | 3 | evals/go/chi-basic/eval/qual/logging-verify-contract.json | 0 | 63 | 0 |
+| go/chi-basic/qual/otel-verify-ci | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-ci.json | 0 | 4 | 0 |
+| go/chi-basic/qual/otel-verify-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json | 0 | 8 | 0 |
+| go/chi-basic/qual/otel-verify-written-review | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-verify-written-review.json | 0 | 4 | 0 |
 | go/chi-basic/qual/verify | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/verify.json | 0 | 6 | 0 |
 | go/native-genai-demo/qual/verify | go/native-genai-demo | 1 | evals/go/native-genai-demo/eval/qual/verify.json | 0 | 7 | 0 |
 | java/springboot-basic/qual/logging-verify-contract | java/springboot-basic | 3 | evals/java/springboot-basic/eval/qual/logging-verify-contract.json | 0 | 63 | 0 |

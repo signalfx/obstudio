@@ -102,6 +102,10 @@ type Verification struct {
 	GuidanceStatus     string               `json:"guidanceStatus,omitempty"`
 }
 
+func (rule Rule) appliesToRoutes() bool {
+	return rule.AppliesTo == "all_http_routes" || rule.Target == "http.route"
+}
+
 // Plan expands every rule x target x case without consulting observations.
 func Plan(file *File, inventory Inventory, bindings Bindings) Verification {
 	return planChecks(file, inventory, bindings, true)
@@ -148,7 +152,7 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 	}
 	for _, rule := range file.Rules {
 		targets := inventory.Applications
-		if rule.AppliesTo == "all_http_routes" || rule.Target == "http.route" {
+		if rule.appliesToRoutes() {
 			targets = inventory.Routes
 		}
 		var filterProblem string
