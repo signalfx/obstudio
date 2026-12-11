@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"text/scanner"
@@ -97,23 +98,29 @@ func prepareGoApplication(parent context.Context, directory string, app Applicat
 // Build selection cannot depend on ambient flags, workspace discovery or Go's
 // per-user environment file. The audited module still supplies dependency sums.
 func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
-	selectors := map[string]bool{"GOFLAGS": true, "GOWORK": true, "GOTOOLCHAIN": true, "GOOS": true, "GOARCH": true, "GOEXPERIMENT": true, "GOROOT": true, "GO111MODULE": true, "CGO_ENABLED": true, "CGO_CFLAGS": true, "CGO_CPPFLAGS": true, "CGO_CXXFLAGS": true, "CGO_FFLAGS": true, "CGO_LDFLAGS": true, "GO386": true, "GOAMD64": true, "GOARM": true, "GOARM64": true, "GOMIPS": true, "GOMIPS64": true, "GOPPC64": true, "GORISCV64": true, "GOWASM": true, "GOFIPS140": true}
-	transport := []string{"GOPROXY", "GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOSUMDB", "GOVCS", "GOAUTH", "GOINSECURE", "GOPATH", "GOMODCACHE", "GOCACHE", "GOCACHEPROG"}
-	environment := []string{}
+	transport := strings.Fields("GOPROXY GOPRIVATE GONOPROXY GONOSUMDB GOSUMDB GOVCS GOAUTH GOINSECURE GOPATH GOMODCACHE GOCACHE GOCACHEPROG")
+	base := strings.Fields("PATH HOME USER USERNAME LOGNAME USERPROFILE HOMEDRIVE HOMEPATH SYSTEMROOT SYSTEMDRIVE COMSPEC PATHEXT TEMP TMP TMPDIR LOCALAPPDATA APPDATA XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME")
+	auth := strings.Fields("HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE NETRC SSH_AUTH_SOCK SSH_ASKPASS GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_TERMINAL_PROMPT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CONFIG_COUNT GIT_SSL_CAINFO GIT_SSL_CAPATH")
+	// Preserve dependency access without passing application settings or unrelated credentials.
+	environment, queryEnvironment := []string{}, []string{}
 	filtered, err := rulesChildEnvironment("", os.Environ())
 	if err != nil {
 		return nil, err
 	}
 	for _, entry := range filtered {
 		name, _, _ := strings.Cut(entry, "=")
-		if !selectors[strings.ToUpper(name)] {
+		name = strings.ToUpper(name)
+		switch {
+		case slices.Contains(base, name), slices.Contains(auth, name), indexedGitConfigVariable(name):
 			environment = append(environment, entry)
+		case name == "GOENV", slices.Contains(transport, name):
+			queryEnvironment = append(queryEnvironment, entry)
 		}
 	}
 	fixed := []string{"GOFLAGS= ", "GOWORK=off", "GOTOOLCHAIN=local", "GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "GOEXPERIMENT=", "GO111MODULE=on", "CGO_ENABLED=0"}
 	query := exec.CommandContext(ctx, tool, append([]string{"env", "-json"}, transport...)...)
 	query.Dir = os.TempDir()
-	query.Env = append(append([]string{}, environment...), fixed...)
+	query.Env = append(append(queryEnvironment, environment...), fixed...)
 	boundConversionProcess(query)
 	output := &boundedOutput{limit: 1 << 20}
 	query.Stdout = output
@@ -125,21 +132,7 @@ func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
 	if json.Unmarshal(output.Bytes(), &values) != nil {
 		return nil, errors.New("selected Go installation returned invalid dependency routing configuration")
 	}
-	blocked := map[string]bool{"GOENV": true}
-	for name := range selectors {
-		blocked[name] = true
-	}
-	for _, name := range transport {
-		blocked[name] = true
-	}
-	result := []string{}
-	for _, entry := range environment {
-		name, _, _ := strings.Cut(entry, "=")
-		if !blocked[strings.ToUpper(name)] {
-			result = append(result, entry)
-		}
-	}
-	result = append(result, fixed...)
+	result := append(environment, fixed...)
 	result = append(result, "GOENV=off")
 	for _, name := range transport {
 		result = append(result, name+"="+values[name])
@@ -147,13 +140,33 @@ func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
 	return result, nil
 }
 
+func indexedGitConfigVariable(name string) bool {
+	for _, prefix := range []string{"GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"} {
+		if index, ok := strings.CutPrefix(name, prefix); ok {
+			_, err := strconv.ParseUint(index, 10, 32)
+			return err == nil
+		}
+	}
+	return false
+}
+
 func redactGoDiagnostic(message string, environment []string) string {
 	for _, entry := range environment {
 		name, value, _ := strings.Cut(entry, "=")
-		if name != "GOPROXY" && name != "GOSUMDB" && name != "GOAUTH" && name != "GOCACHEPROG" {
+		name = strings.ToUpper(name)
+		if indexedGitConfigVariable(name) && value != "" {
+			if strings.Contains(message, value) || strings.Contains(value, "://") && strings.Contains(value, "@") {
+				return "Go tool diagnostics omitted because they may include private Git configuration"
+			}
+		}
+		proxy := name == "HTTP_PROXY" || name == "HTTPS_PROXY" || name == "ALL_PROXY"
+		if !proxy && name != "GOPROXY" && name != "GOSUMDB" && name != "GOAUTH" && name != "GOCACHEPROG" {
 			continue
 		}
 		for _, route := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '|' || r == ' ' }) {
+			if proxy && !strings.Contains(route, "://") {
+				route = "http://" + route
+			}
 			parsed, err := url.Parse(route)
 			if err == nil && parsed.Scheme != "" && (parsed.User != nil || parsed.RawQuery != "") {
 				return "Go tool diagnostics omitted because dependency routing contains credentials"

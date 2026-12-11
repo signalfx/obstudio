@@ -398,6 +398,40 @@ func TestCheckSemanticsUseDeclaredFieldsAcrossApplications(t *testing.T) {
 	}
 }
 
+func TestVerificationKeepsCurrentFailuresVisibleAlongsideBlockers(t *testing.T) {
+	file, inventory, bindings, _ := verificationFixture(t)
+	for _, failureFirst := range []bool{true, false} {
+		report := Plan(file, inventory, bindings)
+		failed, blocked := &report.Checks[0], &report.Checks[1]
+		if !failureFirst {
+			failed, blocked = blocked, failed
+		}
+		failed.Attempts = []Attempt{{Status: "FAIL", Bindings: bindings, Reason: "Required telemetry was missing"}}
+		blocked.Blocked = "Test inputs are missing"
+		blocked.Attempts = []Attempt{{Status: "FAIL", Bindings: bindings, Reason: "Prior result for a removed target"}}
+		report.Guidance = []GuidanceAssessment{{ID: "R1", Status: "not_assessed"}}
+		report.Finish(bindings)
+		if report.Status != "FAIL" || report.ChecksStatus != "FAIL" || report.GuidanceStatus != "not_assessed" {
+			t.Fatalf("known failure was obscured: %+v", report)
+		}
+		status, reason := blocked.result(bindings)
+		if status != "BLOCKED" || reason != "Test inputs are missing" {
+			t.Fatalf("blocked check lost its reason: %s %s", status, reason)
+		}
+		report.Finish(Bindings{})
+		if report.Status != "BLOCKED" {
+			t.Fatalf("stale failure became current: %s", report.Status)
+		}
+		for _, saved := range []string{"", "UNKNOWN"} {
+			failed.Attempts[0].Status = saved
+			report.Finish(bindings)
+			if report.Status != "BLOCKED" {
+				t.Fatalf("unrecognized attempt status %q counted as a known failure", saved)
+			}
+		}
+	}
+}
+
 func TestEveryBindingInvalidatesFinalPass(t *testing.T) {
 	file, i, b, _ := verificationFixture(t)
 	plan := Plan(file, i, b)

@@ -593,14 +593,15 @@ func TestGoBuildVendoredSDKRuntime(t *testing.T) {
 	}
 }
 
-func TestControlledGoEnvironmentDropsCredentialAliasesBeforeStartingTool(t *testing.T) {
+func TestControlledGoEnvironmentKeepsDependencySettingsAndDropsUnrelatedEnvironment(t *testing.T) {
 	root := runtimeBuildFixture(t, map[string]string{"go.mod": "module environment-probe\n\ngo 1.26.0\n", "main.go": `package main
 import ("os";"strings";"fmt")
 func main() {
  for _,entry := range os.Environ() {
-  if strings.HasSuffix(entry,"=test-only-rules-credential") { fmt.Fprintln(os.Stderr,"retrieval credential reached tool");os.Exit(23) }
+  if strings.HasSuffix(entry,"=test-only-rules-credential") || strings.HasPrefix(entry,"MiXeD_APP_HINT=") { fmt.Fprintln(os.Stderr,"unrelated environment reached tool");os.Exit(23) }
  }
- fmt.Print("{}")
+ if os.Getenv("GOPRIVATE") != "modules.example/*" || os.Getenv("GIT_CONFIG_GLOBAL") == "" { os.Exit(24) }
+ fmt.Print("{\"GOPRIVATE\":\"modules.example/*\"}")
 }
 `})
 	executable := filepath.Join(t.TempDir(), "environment-probe")
@@ -615,22 +616,52 @@ func main() {
 		t.Fatalf("build tool probe: %v %s", err, output)
 	}
 	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
-	for _, name := range []string{"rules_read_token", "Ci_Job_Token", "oBsTuDiO_RuLeS_TOKEN", "oBsTuDiO_CoNfLuEnCe_ToKeN", "aTlAsSiAn_ClIeNt_SeCrEt"} {
+	for _, name := range []string{"rules_read_token", "Ci_Job_Token", "oBsTuDiO_RuLeS_TOKEN", "oBsTuDiO_CoNfLuEnCe_ToKeN", "aTlAsSiAn_ClIeNt_SeCrEt", "GITHUB_TOKEN", "UNRELATED_API_KEY"} {
 		t.Setenv(name, "test-only-rules-credential")
 	}
-	t.Setenv("MiXeD_APP_HINT", "unchanged")
+	t.Setenv("MiXeD_APP_HINT", "application-only")
+	t.Setenv("GOPRIVATE", "modules.example/*")
+	gitConfig := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "studio.test-private-module")
+	t.Setenv("GIT_CONFIG_VALUE_0", "configured-private-module")
 	environment, err := auditedGoEnvironment(ctx, executable)
 	if err != nil {
 		t.Fatal("retrieval credentials reached the actual tool launch", err)
 	}
-	found := false
+	values := map[string]string{}
 	for _, entry := range environment {
-		if entry == "MiXeD_APP_HINT=unchanged" {
-			found = true
+		name, value, _ := strings.Cut(entry, "=")
+		values[name] = value
+	}
+	if values["GOPRIVATE"] != "modules.example/*" || values["GIT_CONFIG_GLOBAL"] != gitConfig {
+		t.Fatal("private module settings were lost before the build")
+	}
+	for _, name := range []string{"GITHUB_TOKEN", "UNRELATED_API_KEY", "MiXeD_APP_HINT"} {
+		if _, ok := values[name]; ok {
+			t.Fatalf("build still receives %s", name)
 		}
 	}
-	if !found {
-		t.Fatal("unrelated application setting lost its spelling or value")
+	git := exec.CommandContext(ctx, "git", "config", "--get", "studio.test-private-module")
+	git.Dir, git.Env = root, environment
+	if output, err := git.Output(); err != nil || strings.TrimSpace(string(output)) != "configured-private-module" {
+		t.Fatalf("Git lost its command-scope module configuration: %v", err)
+	}
+	diagnostic := redactGoDiagnostic("proxy rejected test-proxy-credential", []string{"https_proxy=proxy-user:test-proxy-credential@proxy.example"})
+	if strings.Contains(diagnostic, "test-proxy-credential") {
+		t.Fatal("proxy credentials reached diagnostics")
+	}
+	for _, test := range []struct {
+		message, entry, private string
+	}{
+		{"Git rejected configured-private-module", "GIT_CONFIG_VALUE_0=configured-private-module", "configured-private-module"},
+		{"Git could not use the URL containing rewrite-test-credential", "GIT_CONFIG_KEY_0=url.https://user:rewrite-test-credential@git.example/.insteadOf", "rewrite-test-credential"},
+	} {
+		diagnostic = redactGoDiagnostic(test.message, []string{test.entry})
+		if strings.Contains(diagnostic, test.private) {
+			t.Fatal("private Git configuration reached diagnostics")
+		}
 	}
 }
 
