@@ -164,7 +164,7 @@ func TestGroupedVerificationRetainsTypedFailureWhileGuidanceIsUnreviewed(t *test
 		Guidance: []organizationrules.GuidanceAssessment{{ID: "R2", Status: "not_assessed"}},
 	}
 	plan.Finish(bindings)
-	if plan.Status != "BLOCKED" || plan.ChecksStatus != "FAIL" {
+	if plan.Status != "FAIL" || plan.ChecksStatus != "FAIL" || plan.GuidanceStatus != "not_assessed" {
 		t.Fatal("fixture did not preserve separate outcomes", plan)
 	}
 	rows := organizationVerificationFindings(bindings, nil, plan)
