@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -78,6 +79,9 @@ func (check RequiredCheck) result(current Bindings) (string, string) {
 	}
 }
 
+// An audited method must identify one method, not an all-methods placeholder.
+var auditedHTTPMethod = regexp.MustCompile(`^[A-Z][A-Z0-9!#$%&'*+.^_` + "`" + `|~-]{0,31}$`)
+
 const NoMatchingRouteReason = "No matching HTTP route was found in the complete audit"
 
 type Verification struct {
@@ -133,7 +137,7 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 	for _, route := range inventory.Routes {
 		app := services[route.ServiceID]
 		key := route.Service + ":" + route.Method + ":" + route.Route
-		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || route.Method == "" || route.Method != strings.ToUpper(route.Method) || route.Route == "" || len(route.Code) == 0 {
+		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || !auditedHTTPMethod.MatchString(route.Method) || route.Route == "" || len(route.Code) == 0 {
 			problem = "audit routes need unique IDs, method, pattern, code and owning service"
 		}
 		ids[route.ID] = true
