@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -81,7 +82,7 @@ func (check RequiredCheck) result(current Bindings) (string, string) {
 // An audited method must identify one method, not an all-methods placeholder.
 var auditedHTTPMethod = regexp.MustCompile(`^[A-Z][A-Z0-9!#$%&'*+.^_` + "`" + `|~-]{0,31}$`)
 
-var auditedHTTPRoute = regexp.MustCompile(`^(/[^\x00-\x20]*|\*)$`)
+var auditedHTTPRoute = regexp.MustCompile(`^(/[^\x00-\x1F\x7F]*|\*)$`)
 
 const NoMatchingRouteReason = "No matching HTTP route was found in the complete audit"
 
@@ -136,12 +137,14 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 		ids["service:"+app.Service] = true
 	}
 	ids = map[string]bool{}
+	var ambiguousRoute bool
 	for _, route := range inventory.Routes {
 		app := services[route.ServiceID]
 		key := route.Service + ":" + route.Method + ":" + route.Route
-		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || !auditedHTTPMethod.MatchString(route.Method) || !auditedHTTPRoute.MatchString(route.Route) || len(route.Code) == 0 {
+		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || route.Method == "" || route.Method != strings.ToUpper(route.Method) || route.Route == "" || len(route.Code) == 0 {
 			problem = "audit routes need unique IDs, method, pattern, code and owning service"
 		}
+		ambiguousRoute = ambiguousRoute || !auditedHTTPMethod.MatchString(route.Method) || !auditedHTTPRoute.MatchString(route.Route)
 		ids[route.ID] = true
 		ids[key] = true
 	}
@@ -161,6 +164,8 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 				switch {
 				case problem != "":
 					missingTargetReason = problem
+				case ambiguousRoute:
+					missingTargetReason = "audit routes need explicit HTTP methods and templates before proving absence"
 				case !inventory.Complete || inventory.Routes == nil:
 					missingTargetReason = "audit inventory is incomplete; cannot determine whether the route exists"
 				default:
