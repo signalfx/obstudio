@@ -395,7 +395,8 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 			return false
 		}
 	}
-	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter)
+	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter) &&
+		(!filter.WhenPresent || len(filter.Include) != 0 && optionalRouteScopeFullyCited(routeClause, action.Conditions))
 }
 
 func conversionScopeCovers(appliesTo, quote string) bool {
