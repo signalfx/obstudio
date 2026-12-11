@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261211T220426973626Z",
+    "run_id": "20261211T220820019885Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -1058,7 +1058,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "9685117891537a39e6e315b84c93829c9d2adca7bd1f955a17e98d56302b52b8",
+    "digest": "4a3e0404ca2a4495965670fe7707c41ed56b84fe82a1e5205b9291f0215e6bfa",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1467,8 +1467,8 @@
       "observer/internal/organizationrules/conversion_batches_test.go": "1bfd14eb6d234e033a67d156ab954f3749ce7f2da65f592e54417e62a5b6234d",
       "observer/internal/organizationrules/conversion_files.go": "274cb85c581f0b7ed693db5bc66e58947e775a4dfa6727022f9d7171fb21ecc9",
       "observer/internal/organizationrules/conversion_files_test.go": "d0f259f373dfcc0c7a4fbc705bf369c516b3e383abecea79208a817782c01de4",
-      "observer/internal/organizationrules/conversion_filters.go": "3e505d9ed4e7f1a4affaccde6a5474e2f1d6a4da971d633c21d239b625053291",
-      "observer/internal/organizationrules/conversion_filters_test.go": "310fd1029fd0f36bc007ad15ef1916f8e91b2346df4af7e1486a1028c01c2944",
+      "observer/internal/organizationrules/conversion_filters.go": "92b7d184394f57a6381eb0abba94070156a58260a9eab91c6426e4febaa821a6",
+      "observer/internal/organizationrules/conversion_filters_test.go": "2fdc3eb80ca3d6dc6e52c82bb0555101a687cce570eca41e0e38eaaa0f3dab78",
       "observer/internal/organizationrules/conversion_ids.go": "f7a1348e1a958cd6dfb3e26e03c7cd2445987cc3b5820c385011a79400fc7d63",
       "observer/internal/organizationrules/conversion_ids_test.go": "1a177b4bff12e0d59eee6b1118e135c22d0c00de9459b4bce2bc66d52f9e4f0f",
       "observer/internal/organizationrules/conversion_latency_test.go": "b34387cb17cd20f7dc5aecf7192f586a96b2a987c84d84d8f2722616609002f7",
