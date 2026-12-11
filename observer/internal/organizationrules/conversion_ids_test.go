@@ -32,7 +32,7 @@ func TestConversionIDsFollowSourceOrderAndRewriteStructuredReferences(t *testing
 	renameConversionIDs(&result, rules, guidance)
 	var metric Rule
 	_ = json.Unmarshal(rules[0], &metric)
-	if metric.ID != "R3" || metric.Description != conversionRuleDescription(metric.AppliesTo, metric.Check) || metric.Check["name"] != "OLD-RESOURCE" || guidance[0].ID != "R4" || guidance[1].ID != "R1" || !reflect.DeepEqual(guidance[0].RelatedRules, []string{"R3", "R2"}) {
+	if metric.ID != "R3" || metric.Description != conversionRuleDescription(metric.AppliesTo, metric.Check, metric.RouteFilter != nil) || metric.Check["name"] != "OLD-RESOURCE" || guidance[0].ID != "R4" || guidance[1].ID != "R1" || !reflect.DeepEqual(guidance[0].RelatedRules, []string{"R3", "R2"}) {
 		t.Fatal(metric, guidance)
 	}
 	if !reflect.DeepEqual(result.Requirements[1].Rules, []string{"R2", "R3"}) || !reflect.DeepEqual(result.Requirements[1].Guidance, []string{"R4"}) || result.Requirements[1].Reason != "OLD-RESOURCE and R1 require G-RELATED; OLD-RESOURCE-EXTRA stays literal" {
@@ -110,7 +110,7 @@ func TestConversionBoundaryConversionMetricLiteralMatchesDraftID(t *testing.T) {
 	for _, draftID := range []string{"REQUESTS", "DRAFT"} {
 		t.Run(draftID, func(t *testing.T) {
 			check := map[string]any{"type": "metric.required", "name": "REQUESTS"}
-			description := conversionRuleDescription("all_applications", check)
+			description := conversionRuleDescription("all_applications", check, false)
 			raw, _ := json.Marshal(Rule{ID: draftID, Description: description, AppliesTo: "all_applications", Cases: []string{"success"}, Check: check})
 			rules := []json.RawMessage{raw}
 			reason := "The required REQUESTS metric is defined in the document."

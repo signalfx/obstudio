@@ -263,6 +263,19 @@ describe("simple organization rules workspace", () => {
     expect(saveButton().getAttribute("aria-disabled")).toBe("false");
     expect(screen.queryByText("Rules saved.")).toBeNull();
   });
+  it("saves a rule with route filters without adding the legacy scope field", async () => {
+    await ready();
+    const routeFilter = { methods: ["POST"], include: ["/orders/{id}"], exclude: ["/ready"] };
+    const yaml = JSON.stringify({
+      apiVersion: "obstudio.rules/v1alpha5",
+      rules: [{ ...rule, routeFilter }],
+    });
+    fireEvent.change(editor(), { target: { value: yaml } });
+    await userEvent.click(saveButton());
+    await screen.findByRole("button", { name: "Saved" });
+    expect(saved).toBe(yaml);
+    expect(requests.find(request => request.action === "save")?.body.yaml).toBe(yaml);
+  });
   it("keeps failed saves editable and retries with the same button without showing success", async () => {
     await ready();
     const next = encode([{ ...rule, description: "Keep after failure" }]);

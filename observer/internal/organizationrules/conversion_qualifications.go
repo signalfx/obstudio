@@ -356,7 +356,12 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 	if action.Ambiguous {
 		return false
 	}
+	var filter RouteFilter
 	for _, condition := range action.Conditions {
+		if rule.RouteFilter != nil && condition.Unit == unit.ID && completeRouteFilterClause(unit.Text, condition.Quote) &&
+			readRouteFilterCondition(&filter, condition.Quote) {
+			continue
+		}
 		quote := strings.ToLower(strings.Join(strings.Fields(condition.Quote), " "))
 		quote = strings.TrimSuffix(quote, ".")
 		if rule.Check["type"] == "metric.required" && condition.Unit == unit.ID && len(unit.MetricRows) > 0 {
@@ -381,7 +386,7 @@ func conversionConditionsCoveredByRule(rule Rule, action conversionAction, unit 
 			return false
 		}
 	}
-	return true
+	return rule.RouteFilter == nil || equalRouteFilters(rule.RouteFilter, &filter)
 }
 
 func conversionScopeCovers(appliesTo, quote string) bool {
@@ -427,10 +432,37 @@ func prepareConversionActions(result *Conversion, rules []json.RawMessage, guida
 	for i := range result.Requirements {
 		o := &result.Requirements[i]
 		actions := qualifications[o.Unit]
-		if len(actions) == 0 || o.Outcome == "untrusted_instruction" || o.Outcome == "not_processed" || o.Outcome == "ambiguous" {
+		if o.Outcome == "untrusted_instruction" || o.Outcome == "not_processed" || o.Outcome == "ambiguous" {
 			continue
 		}
 		unit := units[o.Unit]
+		if len(actions) == 0 {
+			kept := slices.DeleteFunc(slices.Clone(o.Rules), func(id string) bool {
+				var rule Rule
+				_ = json.Unmarshal(rawByID[id], &rule)
+				if rule.RouteFilter == nil {
+					return false
+				}
+				dropRules[id] = true
+				return true
+			})
+			if len(kept) == len(o.Rules) {
+				continue
+			}
+			o.Rules = kept
+			if len(o.Guidance) == 0 {
+				id := "G-" + strings.ToUpper(Digest([]byte(unit.ID))[:16])
+				added = append(added, Guidance{ID: id, Text: unit.Text, RelatedRules: kept})
+				o.Guidance = []string{id}
+				o.GuidanceSources = map[string]SourceExcerpt{id: {Start: unit.Start, End: unit.End}}
+			}
+			o.Outcome = "partial"
+			if len(o.Rules) == 0 {
+				o.Outcome = "guidance"
+			}
+			o.Reason = "The route filter could not be confirmed from the source conditions"
+			continue
+		}
 		var tableRules map[string]Rule
 		if result.Intent != nil && (result.Intent.Kind == "requirements" || result.Intent.Kind == "mixed") &&
 			(o.Outcome == "guidance" || o.Outcome == "mapped" || o.Outcome == "partial") &&
@@ -476,7 +508,7 @@ func prepareConversionActions(result *Conversion, rules []json.RawMessage, guida
 						covered[a.ID] = true
 					}
 				}
-			} else if conditional {
+			} else if conditional || rule.RouteFilter != nil {
 				dropRules[id] = true
 			} else {
 				kept = append(kept, id)
@@ -590,7 +622,7 @@ func completeConversionMetricRule(candidate Rule, existing []string, rules map[s
 		if dataType != nil {
 			rule.Check["dataType"] = dataType
 		}
-		rule.Description = conversionRuleDescription(rule.AppliesTo, rule.Check)
+		rule.Description = conversionRuleDescription(rule.AppliesTo, rule.Check, rule.RouteFilter != nil)
 		if raw, err := json.Marshal(rule); err == nil {
 			rules[id] = raw
 			return true
@@ -600,7 +632,7 @@ func completeConversionMetricRule(candidate Rule, existing []string, rules map[s
 }
 
 func sameConversionMetricScope(a, b Rule) bool {
-	return a.AppliesTo == b.AppliesTo && slices.Equal(a.Cases, b.Cases)
+	return a.AppliesTo == b.AppliesTo && slices.Equal(a.Cases, b.Cases) && equalRouteFilters(a.RouteFilter, b.RouteFilter)
 }
 
 func conversionCoversMetricRow(check map[string]any, rows []conversionMetricRow) bool {

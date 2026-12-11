@@ -7,9 +7,44 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 type conversionBatchOutputKey struct{}
+
+type conversionRuleLanguage struct {
+	Scopes, CheckTypes []string
+	RouteFilter        json.RawMessage
+}
+
+var conversionLanguage = sync.OnceValue(func() conversionRuleLanguage {
+	type checkVariant struct {
+		Properties struct {
+			Type struct{ Const string }
+		}
+	}
+	type ruleProperties struct {
+		AppliesTo   struct{ Enum []string }
+		Check       struct{ OneOf []checkVariant }
+		RouteFilter json.RawMessage
+	}
+	var document struct {
+		Properties struct {
+			Rules struct {
+				Items struct{ Properties ruleProperties }
+			}
+		}
+	}
+	if err := json.Unmarshal(schemaBytes, &document); err != nil {
+		panic(fmt.Errorf("read embedded rules schema: %w", err))
+	}
+	fields := document.Properties.Rules.Items.Properties
+	schema := conversionRuleLanguage{Scopes: fields.AppliesTo.Enum, RouteFilter: fields.RouteFilter}
+	for _, shape := range fields.Check.OneOf {
+		schema.CheckTypes = append(schema.CheckTypes, shape.Properties.Type.Const)
+	}
+	return schema
+})
 
 func conversionBatchOutputSchema(units []SourceUnit) string {
 	var legacy map[string]any
@@ -17,10 +52,12 @@ func conversionBatchOutputSchema(units []SourceUnit) string {
 	item := legacy["properties"].(map[string]any)["units"].(map[string]any)["items"].(map[string]any)
 	delete(item["properties"].(map[string]any), "unit")
 	item["required"] = []string{"outcome", "reason"}
+	language := conversionLanguage()
 	item["properties"].(map[string]any)["checks"] = map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{
-		"appliesTo": map[string]any{"type": "string", "enum": []string{"all_applications", "all_http_routes"}},
-		"cases":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"check":     map[string]any{"type": "object", "properties": map[string]any{"type": map[string]any{"type": "string", "enum": []string{"resource.attributes", "span.required", "metric.required", "log.required"}}}, "required": []string{"type"}, "additionalProperties": true},
+		"appliesTo":   map[string]any{"type": "string", "enum": language.Scopes},
+		"routeFilter": language.RouteFilter,
+		"cases":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"check":       map[string]any{"type": "object", "properties": map[string]any{"type": map[string]any{"type": "string", "enum": language.CheckTypes}}, "required": []string{"type"}, "additionalProperties": true},
 	}, "required": []string{"appliesTo", "cases", "check"}, "additionalProperties": false}}
 	properties := map[string]any{}
 	var required []string
@@ -127,6 +164,7 @@ type conversionCheckDraft struct {
 	AppliesTo   string         `json:"appliesTo"`
 	Cases       []string       `json:"cases"`
 	Check       map[string]any `json:"check"`
+	RouteFilter *RouteFilter   `json:"routeFilter,omitempty"`
 }
 
 func expandConversionUnits(draft *conversionDraft, units []SourceUnit) error {
@@ -163,8 +201,9 @@ func expandConversionUnits(draft *conversionDraft, units []SourceUnit) error {
 				}
 			}
 			id := fmt.Sprintf("U-%s-C%d", prefix, index+1)
-			description := conversionRuleDescription(check.AppliesTo, check.Check)
-			raw, err := json.Marshal(map[string]any{"id": id, "description": description, "appliesTo": check.AppliesTo, "cases": check.Cases, "check": check.Check})
+			description := conversionRuleDescription(check.AppliesTo, check.Check, check.RouteFilter != nil)
+			raw, err := json.Marshal(Rule{ID: id, Description: description, AppliesTo: check.AppliesTo,
+				Cases: check.Cases, Check: check.Check, RouteFilter: check.RouteFilter})
 			if err != nil {
 				return errors.New("invalid_rules")
 			}
@@ -182,10 +221,13 @@ func expandConversionUnits(draft *conversionDraft, units []SourceUnit) error {
 	return nil
 }
 
-func conversionRuleDescription(appliesTo string, check map[string]any) string {
+func conversionRuleDescription(appliesTo string, check map[string]any, filtered bool) string {
 	scope := "for every application"
 	if appliesTo == "all_http_routes" {
 		scope = "for every HTTP route"
+		if filtered {
+			scope = "for HTTP routes matching the rule filter"
+		}
 	}
 	var description string
 	switch check["type"] {

@@ -202,6 +202,36 @@ func TestOrganizationRulesAPI(t *testing.T) {
 		}
 	}
 
+	const filtered = `apiVersion: obstudio.rules/v1alpha5
+rules:
+  - id: R1
+    description: Record duration on matching POST routes.
+    appliesTo: all_http_routes
+    cases: [conflict_response]
+    routeFilter:
+      methods: [POST]
+      include: ["/orders/{id}", "/ready"]
+      exclude: ["/ready"]
+    check:
+      type: metric.required
+      name: http.server.request.duration
+`
+	current, err := workspace.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := call("POST", "/validate", map[string]any{"yaml": filtered}); w.Code != 200 || !strings.Contains(w.Body.String(), `"diagnostics":[]`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := call("POST", "/save", map[string]any{"yaml": filtered, "expectedHash": current.Hash}); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	w = call("GET", "", nil)
+	var reloaded organizationrules.Document
+	if err := json.Unmarshal(w.Body.Bytes(), &reloaded); err != nil || w.Code != 200 || reloaded.YAML != filtered {
+		t.Fatalf("Studio did not round-trip the filtered rule: HTTP %d %s %v", w.Code, w.Body, err)
+	}
+
 }
 
 func TestOrganizationRulesLocalImportSavesSourceAndRulesTogether(t *testing.T) {
