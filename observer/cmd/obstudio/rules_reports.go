@@ -71,6 +71,7 @@ func writeOrganizationInstrumentationAt(root, path string, bindings organization
 		"guidance": report.Guidance, "checksStatus": report.ChecksStatus,
 		"checksReason": report.ChecksReason, "guidanceStatus": report.GuidanceStatus,
 		"findings": findings, "auditFindings": auditFindings, "checks": report.Checks,
+		"notApplicableRules": report.NotApplicableRules,
 	} {
 		section[key], _ = json.Marshal(value)
 	}

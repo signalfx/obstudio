@@ -98,3 +98,63 @@ func TestRouteFiltersLimitAssertionConflictsToOverlappingRoutes(t *testing.T) {
 		})
 	}
 }
+
+func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
+	_, inventory, bindings, _ := verificationFixture(t)
+	match := Target{ID: "post-order", Service: inventory.Applications[0].Service, ServiceID: inventory.Applications[0].ID,
+		Method: "POST", Route: "/orders/{id}", Code: []string{"main.go:10"}}
+	nonmatch := match
+	nonmatch.ID, nonmatch.Method = "get-order", "GET"
+	source := strings.Replace(filteredRule, "    routeFilter:\n", "    routeFilter:\n      whenPresent: true\n", 1)
+	wildcard := match
+	wildcard.Method = "*"
+	for _, test := range []struct {
+		name, codeHash string
+		routes         []Target
+		complete       bool
+		rules          string
+		checks         int
+		skip, blocked  bool
+	}{
+		{name: "matching route", routes: []Target{nonmatch, match}, complete: true, rules: source, checks: 1},
+		{name: "another method only", routes: []Target{nonmatch}, complete: true, rules: source, skip: true},
+		{name: "no HTTP routes", routes: []Target{}, complete: true, rules: source, skip: true},
+		{name: "ambiguous method", routes: []Target{wildcard}, complete: true, rules: source, checks: 1, blocked: true},
+		{name: "missing route list", complete: true, rules: source, checks: 1, blocked: true},
+		{name: "incomplete scan", routes: []Target{nonmatch}, rules: source, checks: 1, blocked: true},
+		{name: "stale audit", codeHash: "earlier code", routes: []Target{}, complete: true, rules: source, checks: 1, blocked: true},
+		{name: "required match by default", routes: []Target{nonmatch}, complete: true, rules: filteredRule, checks: 1, blocked: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			file, err := Validate([]byte(test.rules))
+			if err != nil {
+				t.Fatal(err)
+			}
+			audited := inventory
+			audited.Routes, audited.Complete = test.routes, test.complete
+			if test.codeHash != "" {
+				audited.CodeHash = test.codeHash
+			}
+			for _, plan := range []Verification{PlanSourceAudit(file, audited, bindings), Plan(file, audited, bindings)} {
+				if len(plan.Checks) != test.checks || (len(plan.NotApplicableRules) == 1) != test.skip {
+					t.Fatalf("checks=%+v not applicable=%v", plan.Checks, plan.NotApplicableRules)
+				}
+				if len(plan.Checks) != 0 && (plan.Checks[0].Blocked != "") != test.blocked {
+					t.Fatalf("unexpected check: %+v", plan.Checks[0])
+				}
+				if test.skip {
+					plan.Finish(bindings)
+					if plan.Status != "PASS" || plan.NotApplicableRules[0] != "R1" {
+						t.Fatalf("no applicable rule should leave no pending checks: %+v", plan)
+					}
+					changed := bindings
+					changed.Code = "changed"
+					plan.Finish(changed)
+					if plan.Status != "BLOCKED" {
+						t.Fatalf("stale inventory must not prove absence: %+v", plan)
+					}
+				}
+			}
+		})
+	}
+}

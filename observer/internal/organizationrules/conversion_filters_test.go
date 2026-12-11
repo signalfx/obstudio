@@ -59,6 +59,10 @@ func TestConversionRejectsIncompleteOrOverlappingRouteClauses(t *testing.T) {
 		filter       RouteFilter
 		accepted     bool
 	}{
+		{"optional route with exclusion", "Record duration for routes /orders and /ready, except /ready, if those routes exist.", []string{"for routes /orders and /ready", "except /ready", "if those routes exist"}, RouteFilter{Include: []string{"/orders", "/ready"}, Exclude: []string{"/ready"}, WhenPresent: true}, true},
+		{"optional route", "Record duration for routes `/orders`, if those routes exist.", []string{"for routes `/orders`", "if those routes exist"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, true},
+		{"invented optional route", "Record duration for routes `/orders`.", []string{"for routes `/orders`"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, false},
+		{"discarded optional route", "Record duration for routes `/orders`, if those routes exist.", []string{"for routes `/orders`", "if those routes exist"}, RouteFilter{Include: []string{"/orders"}}, false},
 		{"exact template with comma", "Record duration for routes `/reports/a,/b`.", []string{"for routes `/reports/a,/b`"}, RouteFilter{Include: []string{"/reports/a,/b"}}, true},
 		{"part of a template", "Record duration for routes /orders/current.", []string{"for routes /orders"}, RouteFilter{Include: []string{"/orders"}}, false},
 		{"part of a list", "Record duration for routes `/orders` and `/ready`.", []string{"for routes `/orders`"}, RouteFilter{Include: []string{"/orders"}}, false},
@@ -66,17 +70,50 @@ func TestConversionRejectsIncompleteOrOverlappingRouteClauses(t *testing.T) {
 		{"split comma inside a template", "Record duration for routes `/reports/a,/b`.", []string{"for routes `/reports/a,/b`"}, RouteFilter{Include: []string{"/reports/a", "/b"}}, false},
 		{"paired scopes", "Record duration for GET requests, for routes `/orders`; for POST requests, for routes `/payments`.", []string{"for GET requests", "for routes `/orders`", "for POST requests", "for routes `/payments`"}, RouteFilter{Methods: []string{"GET", "POST"}, Include: []string{"/orders", "/payments"}}, false},
 		{"later restriction", "Record duration for GET and POST requests, only for POST requests.", []string{"for GET and POST requests", "only for POST requests"}, RouteFilter{Methods: []string{"GET", "POST"}}, false},
+		{"missing adjacent exclusion", "Record duration for routes `/orders` and `/ready`, except `/ready`.", []string{"for routes `/orders` and `/ready`"}, RouteFilter{Include: []string{"/orders", "/ready"}}, false},
+		{"comma before another route", "Record duration for routes /orders, or /ready.", []string{"for routes /orders"}, RouteFilter{Include: []string{"/orders"}}, false},
+		{"additional route after comma", "Record duration for routes `/orders/{id}`, and also `/ready`.", []string{"for routes `/orders/{id}`"}, RouteFilter{Include: []string{"/orders/{id}"}}, false},
+		{"unquoted comma inside a template", "Record duration for routes /ready,/orders.", []string{"for routes /ready,/orders"}, RouteFilter{Include: []string{"/ready,/orders"}}, false},
+		{"method exclusion clipped to inclusion", "Record duration, never for HEAD requests.", []string{"for HEAD requests"}, RouteFilter{Methods: []string{"HEAD"}}, false},
+		{"method exception clipped to inclusion", "Record duration for requests other than GET requests.", []string{"GET requests"}, RouteFilter{Methods: []string{"GET"}}, false},
+		{"negative requirement clipped to inclusion", "This rule does not apply for GET requests.", []string{"for GET requests"}, RouteFilter{Methods: []string{"GET"}}, false},
 		{"exclusion reinterpreted as inclusion", "Record duration except for routes `/orders`.", []string{"for routes `/orders`"}, RouteFilter{Include: []string{"/orders"}}, false},
 	} {
 		t.Run(example.name, func(t *testing.T) {
 			unit := SourceUnit{ID: "U", Text: example.source}
-			action := conversionAction{}
+			action := conversionAction{Quote: example.source}
 			for _, quote := range example.quotes {
 				action.Conditions = append(action.Conditions, conversionEvidence{Unit: unit.ID, Quote: quote})
 			}
 			rule := Rule{AppliesTo: "all_http_routes", RouteFilter: &example.filter}
 			if actual := conversionConditionsCoveredByRule(rule, action, unit); actual != example.accepted {
 				t.Fatalf("filter proof = %v, want %v", actual, example.accepted)
+			}
+		})
+	}
+}
+
+func TestConversionRouteConditionsBelongToTheirAction(t *testing.T) {
+	for _, test := range []struct {
+		source, action string
+		conditions     []string
+		filter         RouteFilter
+		want           bool
+	}{
+		{"Do not emit http.server.request.duration for GET requests.", "Do not emit http.server.request.duration", []string{"for GET requests"}, RouteFilter{Methods: []string{"GET"}}, false},
+		{"Emit http.server.request.duration for GET requests.", "Emit http.server.request.duration", []string{"for GET requests"}, RouteFilter{Methods: []string{"GET"}}, true},
+		{"Record request.duration for routes /orders. Emit health.duration for routes /health, if the route exists.", "Record request.duration", []string{"for routes /orders", "if the route exists"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, false},
+		{"Record request.duration for routes /orders, if the route exists. Emit health.duration.", "Record request.duration", []string{"for routes /orders", "if the route exists"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, true},
+	} {
+		t.Run(test.source, func(t *testing.T) {
+			unit := SourceUnit{ID: "U", Text: test.source}
+			action := conversionAction{Quote: test.action}
+			for _, condition := range test.conditions {
+				action.Conditions = append(action.Conditions, conversionEvidence{Unit: unit.ID, Quote: condition})
+			}
+			rule := Rule{AppliesTo: "all_http_routes", RouteFilter: &test.filter}
+			if got := conversionConditionsCoveredByRule(rule, action, unit); got != test.want {
+				t.Fatalf("condition proof=%t want %t", got, test.want)
 			}
 		})
 	}

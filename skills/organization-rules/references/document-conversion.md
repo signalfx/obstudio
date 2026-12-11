@@ -133,7 +133,10 @@ tables. For an HTTP rule that names methods or exact route templates, use
 which methods apply, `include` names the allowed templates, and `exclude`
 removes named templates. An exclusion wins when both lists name the same
 template. Use the audited template, such as `/orders/{id}`. Keep paired
-method and route requirements separate. Preserve restrictions the DSL cannot
+method and route requirements separate. Use `whenPresent: true` inside
+`routeFilter` when the source explicitly limits the rule to routes that exist.
+A complete audit with no matching route shows Not applicable. Incomplete
+discovery leaves applicability blocked. Preserve restrictions the DSL cannot
 express as written guidance. Check the same meaning in Markdown, HTML and
 Confluence ADF.
 It processes bounded batches and returns `requirements`,

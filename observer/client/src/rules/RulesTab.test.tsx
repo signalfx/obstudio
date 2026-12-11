@@ -265,7 +265,7 @@ describe("simple organization rules workspace", () => {
   });
   it("saves a rule with route filters without adding the legacy scope field", async () => {
     await ready();
-    const routeFilter = { methods: ["POST"], include: ["/orders/{id}"], exclude: ["/ready"] };
+    const routeFilter = { whenPresent: true, methods: ["POST"], include: ["/orders/{id}"], exclude: ["/ready"] };
     const yaml = JSON.stringify({
       apiVersion: "obstudio.rules/v1alpha5",
       rules: [{ ...rule, routeFilter }],

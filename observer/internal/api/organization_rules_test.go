@@ -209,6 +209,7 @@ rules:
     appliesTo: all_http_routes
     cases: [conflict_response]
     routeFilter:
+      whenPresent: true
       methods: [POST]
       include: ["/orders/{id}", "/ready"]
       exclude: ["/ready"]
