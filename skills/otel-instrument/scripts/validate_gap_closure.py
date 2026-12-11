@@ -289,11 +289,19 @@ def validate_json_projection(
         audit_findings_by_id[finding_id]
         for finding_id in selection_json.get("approved_ids", [])
     ]
+    display_labels = load_shared_report_module().finding_labels(audit_json)
     canonical_labels = [
+        f"{display_labels[finding['id']]} — {finding['title']}"
+        for finding in selected_findings
+    ]
+    stable_labels = [
         f"{finding['id']} — {finding['title']}" for finding in selected_findings
     ]
     markdown_labels = [row[0] for row in closure_rows]
-    if markdown_labels != canonical_labels:
+    if len(markdown_labels) != len(canonical_labels) or any(
+        actual not in (display, stable)
+        for actual, display, stable in zip(markdown_labels, canonical_labels, stable_labels)
+    ):
         fail(
             "instrumentation Markdown closure rows must exactly follow canonical "
             "selected finding order: "

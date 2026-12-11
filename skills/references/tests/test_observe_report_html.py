@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import copy
+import html as html_lib
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,11 +15,52 @@ from pathlib import Path
 from observe_report_fixtures import (
     MODULE,
     SCRIPT,
+    _REPORT_SELECTION_DOM,
     make_external_follow_up,
     make_manual_decision,
     sample_report,
+    sample_organization_report,
+    run_report_javascript,
     sample_splunk_agent_observability_report,
 )
+
+
+def run_async_selection_javascript(
+    report: dict[str, object],
+    selection: dict[str, object],
+    scenario: str,
+    *,
+    state: dict[str, object] | None = None,
+    values: dict[str, str] | None = None,
+) -> dict[str, object]:
+    rendered = MODULE.render_html(report, selection)
+    payload = json.loads(rendered.split("const DATA = ", 1)[1].split(";\nconst REPORT", 1)[0])
+    payload["service_root"] = "."
+    functions = rendered[
+        rendered.index("function shellQuote(value)"):rendered.index("function syncDependencyClosure()")
+    ]
+    setup = r'''
+const location = {href: 'http://127.0.0.1:18888/token/otel.html', protocol: 'http:'};
+globalThis.fetch = async () => {throw new Error('Unmocked fetch in selection test');};
+let organizationEditVersion = 0, organizationSavedVersion = -1, organizationSaveInProgress = false, savedSelectionDigest = DATA.selection_digest, aoInputsEdited = false;
+let organizationSaveReady = true; // Action tests start after a successful baseline read.
+nodes['save-organization-values'] = {disabled: false};
+nodes['organization-save-status'] = {textContent: ''};
+function orderedSelection() {return REPORT.findings.map(f => f.id).filter(id => selected.has(id));}
+'''
+    script = "\n".join([
+        _REPORT_SELECTION_DOM, setup,
+        "(async () => {", functions, scenario, "process.stdout.write(JSON.stringify(result));",
+        "})().catch(error => {process.stderr.write(String(error)); process.exitCode = 1;});",
+    ])
+    completed = subprocess.run(
+        ["node", "-e", script],
+        input=json.dumps({"report": report, "data": payload, "server_state": state, "values": values or {}}),
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    if completed.returncode:
+        raise AssertionError(completed.stderr)
+    return json.loads(completed.stdout)
 
 
 class ObserveReportTest(unittest.TestCase):
@@ -49,6 +92,389 @@ class ObserveReportTest(unittest.TestCase):
                     html,
                     r"(?i)<h2\b[^>]*>\s*(?:GenAI|Incident)(?:\s+telemetry)?\s+readiness\b",
                 )
+
+    def test_value_saves_wait_for_a_confirmed_baseline_and_preserve_early_edits(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}, report)
+        result = run_async_selection_javascript(report, selection, '''
+const results = [];
+for (const succeeds of [false, true]) {
+  organizationSaveReady = false;
+  organizationEditVersion = 0;
+  organizationSavedVersion = -1;
+  savedSelectionDigest = DATA.selection_digest;
+  let finishRead;
+  const pending = new Promise(resolve => {finishRead = resolve;});
+  const writes = [];
+  globalThis.fetch = async (_url, options) => {
+    if (options?.method === 'POST') {
+      writes.push(JSON.parse(options.body));
+      return {ok:true, json:async()=>({selection_sha256:'saved'})};
+    }
+    return pending;
+  };
+  const loading = loadSavedOrganizationValues();
+  markOrganizationInputEdited();
+  const disabledDuringRead = nodes['save-organization-values'].disabled;
+  await saveOrganizationValues();
+  const writesDuringRead = writes.length;
+  finishRead({ok:succeeds, json:async()=>({audit_sha256:DATA.selection.audit_sha256,selection:null,selection_sha256:null})});
+  await loading;
+  markOrganizationInputEdited();
+  const disabledAfterRead = nodes['save-organization-values'].disabled;
+  await saveOrganizationValues();
+  results.push({succeeds,disabledDuringRead,writesDuringRead,disabledAfterRead,writes});
+}
+result = {results};
+''', values={"api.application-id":"configured-app"})
+        for state in result["results"]:
+            self.assertTrue(state["disabledDuringRead"])
+            self.assertEqual(state["writesDuringRead"], 0)
+            self.assertEqual(state["disabledAfterRead"], not state["succeeds"])
+            self.assertEqual(len(state["writes"]), 1 if state["succeeds"] else 0)
+            if state["succeeds"]:
+                self.assertIsNone(state["writes"][0]["previous_selection_sha256"])
+                self.assertEqual(state["writes"][0]["selection"]["organization_values"], {"api.application-id":"configured-app"})
+
+    def test_read_only_sandbox_keeps_values_and_command_without_saving(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}, report)
+        result = run_async_selection_javascript(report, selection, '''
+globalThis.origin = 'null';
+let requests = 0;
+const fetch = async () => {requests++; throw Error('Read-only host made a request');};
+await loadSavedOrganizationValues();
+await saveOrganizationValues();
+markOrganizationInputEdited();
+result = {canSave: canSaveOrganizationValues(), requests, command: terminalInstrumentCommand(), status: nodes['organization-save-status'].textContent};
+''', values={"api.application-id": "chosen-app"})
+        self.assertFalse(result["canSave"])
+        self.assertEqual(result["requests"], 0)
+        self.assertIn("--org-value api.application-id=chosen-app", result["command"])
+        self.assertEqual(result["status"], "Use the generated prompt to pass these values to instrumentation.")
+
+    def test_save_acknowledgement_disables_save_until_another_edit(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}, report)
+        result = run_async_selection_javascript(report, selection, '''
+let requestCount = 0;
+const fetch = async () => {
+  requestCount++;
+  return {ok: true, json: async () => ({selection_sha256: 'saved'})};
+};
+await saveOrganizationValues();
+const saved = {disabled: nodes['save-organization-values'].disabled, status: nodes['organization-save-status'].textContent};
+await saveOrganizationValues();
+markOrganizationInputEdited();
+const edited = {disabled: nodes['save-organization-values'].disabled, status: nodes['organization-save-status'].textContent};
+result = {saved, edited, requestCount};
+''', values={"api.application-id": "chosen-app"})
+        self.assertEqual(result["saved"], {"disabled": True, "status": "Values saved"})
+        self.assertEqual(result["edited"], {"disabled": False, "status": "Values not saved"})
+        self.assertEqual(result["requestCount"], 1)
+
+    def test_edits_during_save_remain_unsaved_after_the_old_write_completes(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}, report)
+        result = run_async_selection_javascript(report, selection, '''
+let release;
+const fetch = async () => new Promise(resolve => {release = resolve;});
+const saving = saveOrganizationValues();
+markOrganizationInputEdited();
+const disabledDuringSave = nodes['save-organization-values'].disabled;
+release({ok: true, json: async () => ({selection_sha256: 'saved-old-values'})});
+await saving;
+result = {disabledDuringSave, disabled: nodes['save-organization-values'].disabled, status: nodes['organization-save-status'].textContent};
+''', values={"api.application-id": "chosen-app"})
+        self.assertTrue(result["disabledDuringSave"])
+        self.assertFalse(result["disabled"])
+        self.assertEqual(result["status"], "Values saved. New edits are not saved.")
+
+    def test_values_save_requires_scope_and_recovers_after_selecting_a_gap(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        rendered = MODULE.render_html(report, MODULE.empty_selection(report))
+        handlers = rendered[rendered.index("function syncDependencyClosure()"):rendered.index("function setFindingOpen(")]
+        result = run_async_selection_javascript(report, MODULE.empty_selection(report), handlers + '''
+const requested = new Set();
+const byId = new Map(REPORT.findings.map(finding => [finding.id, finding]));
+const organizationIds = new Set(['ORG-api']), organizationChoices = {};
+const localStorage = {setItem() {}};
+const organizationChoiceKey = 'test-choice';
+function isSelectable() {return true;}
+function announceSelection() {}
+function findingLabel(id) {return id;}
+const requests = [];
+const fetch = async (_url, options) => {requests.push(JSON.parse(options.body).selection);return {ok:true,json:async()=>({selection_sha256:'saved'})};};
+markOrganizationInputEdited();
+const empty = {disabled:nodes['save-organization-values'].disabled,status:nodes['organization-save-status'].textContent};
+await saveOrganizationValues();
+applySelectionInput({dataset:{id:'ORG-api'},checked:true});
+const selectedEnabled = !nodes['save-organization-values'].disabled;
+await saveOrganizationValues();
+const savedStatus = nodes['organization-save-status'].textContent;
+applySelectionInput({dataset:{id:'ORG-api'},checked:false});
+const clearedDisabled = nodes['save-organization-values'].disabled;
+applySelectionInput({dataset:{id:'ORG-api'},checked:true});
+result = {empty,selectedEnabled,clearedDisabled,reselectedEnabled:!nodes['save-organization-values'].disabled,requests,status:savedStatus};
+''', values={"api.application-id": "chosen-app"})
+        self.assertEqual(result["empty"], {"disabled": True, "status": "Select a gap before saving values."})
+        self.assertTrue(result["selectedEnabled"])
+        self.assertTrue(result["clearedDisabled"])
+        self.assertTrue(result["reselectedEnabled"])
+        self.assertEqual(len(result["requests"]), 1)
+        self.assertEqual(result["requests"][0]["requested_ids"], ["ORG-api"])
+        self.assertEqual(result["requests"][0]["organization_values"], {"api.application-id": "chosen-app"})
+        self.assertEqual(result["status"], "Values saved")
+
+    def test_rule_yaml_round_trips_nested_types_and_multiline_conditions(self) -> None:
+        if shutil.which("ruby") is None:
+            self.skipTest("Ruby YAML parser is needed for an independent YAML round trip")
+        definitions = [
+            {"id": "R1", "description": "Require deployment metadata", "cases": ["success", "error"], "check": {"type": "span.required", "attributes": {"organization.id": {"present": True}, "retry.count": {"equals": 0}}}},
+            {"id": "R2", "text": "Apply to application logs.\nExcept approved health checks.\nNever include request secrets."},
+            {"null": None, "on": "on", "typed": [False, 0, 1.5, 1e-7, "001", "false", "2026-12-04", "", {}, [], {"key": "日本語"}], "literal": "</code><script>alert(1)</script>", "control": "line\r\nvalue\x00"},
+            *[{"text": value} for value in ["  keep leading spaces\nnext", "\ncondition\n", "condition\n\n", "\n\n", "tab\tvalue\nnext"]],
+        ]
+        for definition in definitions:
+            with self.subTest(definition=definition):
+                rendered = MODULE.rule_yaml(definition)
+                result = subprocess.run(["ruby", "-r", "yaml", "-r", "json", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"], input=rendered, text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr + "\n" + rendered)
+                self.assertEqual(json.loads(result.stdout), definition)
+
+    def test_rule_details_contains_only_escaped_yaml_and_keeps_target_coverage_separate(self) -> None:
+        raw = sample_organization_report()
+        definition = raw["organization_rules"]["ruleDefinitions"][0]["definition"]
+        definition["description"] = "Keep </code><script> markup literal\nExcept approved summaries."
+        rendered = MODULE.render_organization_coverage(MODULE.normalize_audit_report(raw))
+        details = re.search(r'<details><summary aria-label="Rule details for R1">Rule details</summary>(.*?)</details>', rendered, re.DOTALL).group(1)
+        match = re.fullmatch(r'<pre class="rule-yaml"><code class="language-yaml">(.*?)</code></pre>', details, re.DOTALL)
+        self.assertIsNotNone(match)
+        self.assertEqual(html_lib.unescape(match.group(1)), MODULE.rule_yaml(definition))
+        self.assertNotIn("<script>", rendered)
+        self.assertNotIn("<dl>", details)
+        self.assertNotIn("<ul>", details)
+        self.assertIn('aria-label="Target results for R1:', rendered)
+        self.assertIn("Application identifier is absent", rendered)
+
+    def test_coverage_details_span_the_row_and_link_grouped_rules_to_their_gap(self) -> None:
+        raw = sample_organization_report()
+        raw["organization_rules"]["auditFindings"][0]["organization_rule_ids"] = ["R1", "R2"]
+        raw["organization_rules"]["ruleDefinitions"].append({"id": "R2", "description": "Use deployment values", "definition": {"id": "R2", "text": "Use deployment values"}})
+        rendered = MODULE.render_organization_coverage(MODULE.normalize_audit_report(raw))
+        groups = re.findall(r'<tbody class="coverage-rule" role="rowgroup">(.*?)</tbody>', rendered, re.DOTALL)
+        self.assertEqual(len(groups), 2)
+        for index, group in enumerate(groups, 1):
+            self.assertIn(f'id="coverage-rule-R{index}" scope="row" role="rowheader"', group)
+            self.assertIn('data-finding-jump href="#ORG-api">org-1</a>', group)
+            self.assertIn(f'<td colspan="3" role="cell" headers="coverage-rule-R{index}">', group)
+            self.assertLess(group.index('colspan="3"'), group.index('>Rule details</summary>'))
+        self.assertLess(groups[0].index('>Target results '), groups[0].index('>Rule details</summary>'))
+        self.assertIn('No target results recorded.', groups[1])
+        self.assertIn('role="table" aria-label="Organization rule source coverage"', rendered)
+        self.assertIn('scope="col" role="columnheader">Source coverage', rendered)
+
+    def test_coverage_sorts_unresolved_rules_first_and_counts_each_status(self) -> None:
+        raw = sample_organization_report()
+        section = raw["organization_rules"]
+        section["ruleDefinitions"] = [{"id": key, "description": key, "definition": {"id": key, "text": key}} for key in ["R1", "R2", "R3", "R4", "R5", "R10"]]
+        section["coverage"] = [{"ruleId": key, "target": {"id": "application"}, "status": status, "reason": "Source assessment"} for key, status in [("R1", "covered"), ("R2", "not_assessed"), ("R3", "not_applicable"), ("R4", "partial"), ("R10", "missing"), ("R5", "missing")]]
+        rendered = MODULE.render_organization_coverage(MODULE.normalize_audit_report(raw))
+        self.assertEqual(re.findall(r'id="coverage-rule-(R\d+)"', rendered), ["R5", "R10", "R4", "R2", "R1", "R3"])
+        self.assertIn('1 of 5 applicable rules covered in source (20%)', rendered)
+        for label in ['Missing instrumentation: 2', 'Partly covered: 1', 'Needs assessment: 1', 'Covered: 1', 'Not applicable: 1']:
+            self.assertIn(label, rendered)
+        self.assertNotIn('Not covered:', rendered)
+        self.assertIn('application</span> — Covered.', rendered)
+        self.assertNotIn('application :', rendered)
+
+    def test_coverage_evidence_keeps_citations_quotes_and_safe_local_links(self) -> None:
+        raw = sample_organization_report()
+        raw["organization_rules"]["coverage"][0]["evidence"] = [
+            {"path": "src/server.java", "line": 42, "quote": 'setAttribute("application.id", configuredValue);'},
+            {"path": "src/missing.java", "line": 9, "quote": "External source unavailable"},
+            {"path": "javascript:alert(1)", "line": 3, "quote": "</span><script>literal</script>"},
+        ]
+        report = MODULE.normalize_audit_report(raw)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "src").mkdir()
+            (root / "src/server.java").write_text("// source\n")
+            output = root / ".observe"
+            output.mkdir()
+            rendered = MODULE.render_organization_coverage(report, root, output)
+            self.assertIn('href="../src/server.java#L42"', rendered)
+            self.assertIn('src/server.java:42', rendered)
+            self.assertIn('setAttribute(&quot;application.id&quot;, configuredValue);', rendered)
+            self.assertIn('src/missing.java:9', rendered)
+            self.assertNotIn('href="../src/missing.java', rendered)
+            self.assertNotIn('href="javascript:', rendered)
+            self.assertIn('&lt;/span&gt;&lt;script&gt;literal&lt;/script&gt;', rendered)
+            self.assertNotIn('<script>', rendered)
+            full_report = MODULE.render_html(report, MODULE.empty_selection(report), root, output)
+            payload = json.loads(full_report.split("const DATA = ", 1)[1].split(";\nconst REPORT", 1)[0])
+            self.assertIn('href="../src/server.java#L42"', payload["organization_coverage_html"])
+
+    def test_bootstrap_conflict_preserves_selection_and_its_compare_and_swap_digest(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        local = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}, report)
+        current = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]}, report)
+        state = {"selection": current, "selection_sha256": MODULE.selection_digest(current), "audit_sha256": MODULE.audit_digest(report)}
+        result = run_async_selection_javascript(report, local, '''
+organizationEditVersion = 1;
+let packet = null;
+const fetch = async (_url, options) => {
+  if (!options) return {ok: true, json: async () => input.server_state};
+  packet = JSON.parse(options.body);
+  const ok = packet.previous_selection_sha256 === input.server_state.selection_sha256;
+  return {ok, status: ok ? 200 : 409, json: async () => ({selection_sha256: 'next'})};
+};
+await loadSavedOrganizationValues();
+const bootstrapStatus = nodes['organization-save-status'].textContent;
+await saveOrganizationValues();
+result = {packet, digest: savedSelectionDigest, requested: orderedRequested(), disabled: nodes['save-organization-values'].disabled, bootstrapStatus, status: nodes['organization-save-status'].textContent};
+''', state=state, values={"api.application-id": "local-edit"})
+        self.assertIsNone(result["packet"])
+        self.assertEqual(result["digest"], MODULE.selection_digest(local))
+        self.assertEqual(result["requested"], local["requested_ids"])
+        self.assertTrue(result["disabled"])
+        self.assertIn("changed", result["bootstrapStatus"].lower())
+        self.assertIn("changed", result["status"].lower())
+
+    def test_saving_organization_values_preserves_untouched_ao_selectors(self) -> None:
+        raw = sample_splunk_agent_observability_report()
+        raw["organization_rules"] = sample_organization_report()["organization_rules"]
+        report = MODULE.normalize_audit_report(raw)
+        targets = [
+            {"project_name": "checkout", "agent_stream_id": "as-1", "create_if_missing": False},
+            {"project_id": "p-1", "agent_stream_name": "requests", "create_if_missing": False},
+            {"project_id": "p-1", "agent_stream_id": "as-1", "create_if_missing": False},
+            {"project_name": "checkout", "agent_stream_name": "requests", "create_if_missing": False},
+            {"create_if_missing": False},
+        ]
+        for target in targets:
+            with self.subTest(target=target):
+                selection = MODULE.normalize_selection({
+                    **MODULE.empty_selection(report), "schema_version": 4,
+                    "requested_ids": ["AO-001", "ORG-api"], "approved_ids": ["AO-001", "ORG-api"],
+                    "ao_target": target,
+                }, report)
+                result = run_async_selection_javascript(report, selection, '''
+for (const resource of ['project', 'agent_stream']) {
+  nodes[`ao-${resource}-value`].value = DATA.selection.ao_target[resource + '_name'] || '';
+}
+let packet;
+const fetch = async (_url, options) => {
+  packet = JSON.parse(options.body);
+  return {ok: true, json: async () => ({selection_sha256: 'next'})};
+};
+await saveOrganizationValues();
+result = {packet, status: nodes['organization-save-status'].textContent};
+''', values={"api.application-id": "configured-app"})
+                saved = MODULE.normalize_selection(result["packet"]["selection"], report)
+                self.assertEqual(saved["ao_target"], selection["ao_target"])
+                self.assertEqual(saved["approved_ids"], selection["approved_ids"])
+                self.assertEqual(saved["organization_values"], {"api.application-id": "configured-app"})
+                self.assertEqual(result["status"], "Values saved")
+
+    def test_saving_cleared_ao_names_does_not_restore_the_previous_destination(self) -> None:
+        raw = sample_splunk_agent_observability_report()
+        raw["organization_rules"] = sample_organization_report()["organization_rules"]
+        report = MODULE.normalize_audit_report(raw)
+        selection = MODULE.normalize_selection({
+            **MODULE.empty_selection(report), "schema_version": 4,
+            "requested_ids": ["AO-001", "ORG-api"], "approved_ids": ["AO-001", "ORG-api"],
+            "organization_values": {"api.application-id": "configured-app"},
+            "ao_target": {"project_name": "old-project", "agent_stream_name": "old-stream"},
+        }, report)
+        result = run_async_selection_javascript(report, selection, '''
+organizationEditVersion = 1;
+aoInputsEdited = true;
+nodes['ao-project-value'].value = 'new-project';
+nodes['ao-agent_stream-value'].value = '';
+let packet;
+const fetch = async (_url, options) => {
+  packet = JSON.parse(options.body);
+  return {ok: true, json: async () => ({selection_sha256: 'next'})};
+};
+await saveOrganizationValues();
+result = {packet};
+''', values={"api.application-id": "configured-app"})
+        saved = MODULE.normalize_selection(result["packet"]["selection"], report)
+        status = MODULE.required_input_status(MODULE.required_input_groups(report), saved)
+        self.assertNotIn("ao_target", saved)
+        self.assertEqual(saved["approved_ids"], selection["approved_ids"])
+        self.assertEqual(saved["organization_values"], selection["organization_values"])
+        self.assertFalse(status["ready"])
+        self.assertEqual({field["key"] for field in status["missing_inputs"]}, {"ao_target.project", "ao_target.agent_stream"})
+
+    def test_organization_configuration_inputs_gate_command_and_preserve_values(self) -> None:
+        report = MODULE.normalize_audit_report(sample_organization_report())
+        selection = MODULE.normalize_selection({**MODULE.empty_selection(report), "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"]}, report)
+        rendered = MODULE.render_html(report, selection)
+        result = run_report_javascript(report, rendered, '''
+const field = nodes["org-value-api.application-id"];
+const missing = terminalInstrumentCommand();
+assert(missing.includes("Application identifier"), "missing value must be requested");
+assert(!missing.startsWith("$otel-instrument"), "missing input generated an executable command");
+assert(field.required && field.attributes["aria-invalid"] === "true", "missing input lacks required state");
+field.value = "app with 'quotes' and $(literal)";
+const supplied = terminalInstrumentCommand();
+assert(field.attributes["aria-invalid"] === "false", "supplied value remains invalid");
+selected.delete("ORG-api"); selected.add("OTEL-001");
+const ordinary = terminalInstrumentCommand();
+assert(!ordinary.includes("--org-value"), "unselected rule input changed ordinary scope");
+assert(field.value.includes("$(literal)"), "selection update erased input");
+selected.clear(); selected.add("ORG-api");
+assert(terminalInstrumentCommand() === supplied, "reselection changed the supplied value");
+result = {missing, supplied, ordinary};
+''')
+        arguments = shlex.split(result["supplied"])
+        index = arguments.index("--org-value")
+        self.assertEqual(arguments[index + 1], "api.application-id=app with 'quotes' and $(literal)")
+        self.assertIn('label for="org-value-api.application-id"', rendered)
+
+    def test_organization_values_do_not_inherit_object_properties(self) -> None:
+        raw = sample_organization_report()
+        raw["organization_rules"]["auditFindings"][0]["required_inputs"][0]["key"] = "constructor"
+        report = MODULE.normalize_audit_report(raw)
+        rendered = MODULE.render_html(report, MODULE.empty_selection(report))
+        restore = rendered[rendered.index("const organizationChoiceKey ="):rendered.index("let organizationChoices =")]
+        script = r'''
+const vm = require('node:vm'), fs = require('node:fs');
+const p = JSON.parse(fs.readFileSync(0, 'utf8'));
+const field = {dataset:{orgValue:'constructor'}, value:'', setAttribute(){}};
+const context = {DATA:{selection:{}}, REPORT:p.report, localStorage:{getItem:()=> '{}'}, document:{querySelectorAll:()=> [field]}};
+vm.runInNewContext(p.restore, context);
+if(field.value !== '') throw Error('An inherited property became a user-supplied value: ' + field.value);
+process.stdout.write('blank');
+'''
+        result = subprocess.run(["node", "-e", script], input=json.dumps({"restore": restore, "report": report}), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "blank")
+
+    def test_incomplete_discovery_qualifies_coverage_without_claiming_100_percent(self) -> None:
+        raw = sample_organization_report()
+        raw["organization_rules"]["coverage"][0]["status"] = "covered"
+        raw["organization_rules"]["discovery"] = {"complete": False, "limitations": ["Generated routes are unresolved"]}
+        rendered = MODULE.render_organization_coverage(MODULE.normalize_audit_report(raw))
+        self.assertIn("1 of 1 rules covered in source on known targets", rendered)
+        self.assertIn("Discovery incomplete", rendered)
+        self.assertNotIn("100%", rendered)
+
+    def test_coverage_expands_to_every_rule_and_escapes_content(self) -> None:
+        raw = sample_organization_report()
+        raw["organization_rules"]["ruleDefinitions"].append({"id": "R2", "description": "Keep <private> values out of logs", "definition": {"id": "R2", "text": "Never log <private> values; except approved summaries"}})
+        report = MODULE.normalize_audit_report(raw)
+        rendered = MODULE.render_organization_coverage(report)
+        self.assertIn('id="organization-rule-coverage"', rendered)
+        self.assertIn("0 of 2 applicable rules covered in source (0%)", rendered)
+        self.assertIn("Missing instrumentation: 1", rendered)
+        self.assertIn("Needs assessment: 1", rendered)
+        self.assertEqual(rendered.count('<tbody class="coverage-rule"'), 2)
+        self.assertIn("Needs assessment", rendered)
+        self.assertIn("Never log &lt;private&gt; values; except approved summaries", rendered)
+        self.assertNotIn("<private>", rendered)
 
     def test_renders_splunk_agent_observability_as_nested_findings_subsection(self) -> None:
         report = MODULE.normalize_audit_report(
@@ -87,6 +513,7 @@ const context = {
   renderFindingCard: finding => `<article data-finding-id="${finding.id}"></article>`,
   document: { getElementById: id => id === 'cards' ? cards : null },
   syncFindingSelectionState: () => {},
+  neutralizeHttpSourceLinks: () => {},
   esc: value => String(value),
 };
 vm.runInNewContext(payload.source + '\nrenderCards();', context);
@@ -956,10 +1383,7 @@ process.stdout.write(JSON.stringify({
             self.assertIn("const requested = new Set", html)
             self.assertIn("function orderedRequested()", html)
             self.assertIn("function orderedSelection()", html)
-            self.assertNotIn(
-                "requested_ids: orderedRequested(), approved_ids: orderedSelection()",
-                html,
-            )
+            self.assertNotIn('id="save-organization-values"', html)
             self.assertIn("requested.delete(id)", html)
             self.assertIn(
                 '<h2 id="findings-heading" tabindex="-1">Findings '

@@ -78,6 +78,17 @@ Scan the repository to determine language, framework, and existing instrumentati
    - .NET: `*.csproj`, `*.sln`
 2. Identify entry points (`main`, `cmd/`, `app.py`, `index.ts`, etc.)
 3. Enumerate all HTTP routes with method and path pattern (e.g. `GET /tasks`, `POST /tasks`, `GET /tasks/{id}`). List them explicitly in the report.
+   Include routes registered by framework modules, generated handlers, static
+   resources, and implicit methods such as HEAD where the framework supports
+   them. Inspect their registration code, generated metadata, and enabled or
+   disabled configuration. An installed dependency alone establishes neither
+   an active route nor a discovery gap. Use an effective route catalog when
+   available, and record the code and launch configuration it represents.
+   State the application and configuration profile inspected. Unknown deployment
+   overrides belong in that scope description; a concrete unresolved registrar,
+   dynamic mount, or configuration choice that can change this profile's route
+   set keeps discovery incomplete, with the exact missing evidence. An OpenAPI
+   file or a scan of handwritten controllers alone cannot establish completeness.
 4. Use the Auto-Instrumentation Library Map below to identify which packages
   should be present for each detected dependency.
 5. Detect incident-readiness ownership: user-visible workflows, dependency
@@ -261,6 +272,15 @@ do not infer it only from the launch command or installed packages.
 - Keep provider ownership separate by signal. A process can own a real metrics
   provider while tracing and logs remain disabled. Never describe all OTel as
   no-op because one startup wrapper lacks `opentelemetry-instrument`.
+- Establish overlapping operation boundaries and enabled launch paths before
+  calling existing producers duplicates. A logical parent operation and its
+  lower-level child calls can provide different evidence. Inspect suppression
+  settings and captured spans where automatic behavior is involved; installed
+  packages or an agent launch alone do not prove duplicate emission. When that
+  evidence is unavailable, record the verification needed rather than require
+  a producer choice that would disable or change existing coverage. A proven
+  ownership conflict that needs a material consumer or deployment change still
+  requires a specific decision.
 - For Python repositories, run the bundled
   `scripts/scan_python_otel_topology.py <service-root>` before reporting. The
   scanner finds candidates; reconcile every hit with target-process
@@ -1808,6 +1828,15 @@ Keep these essential input semantics in the canonical JSON:
   cards carry the user-facing action context.
 - Define reusable environments in `verification.environments`; every
   `verification.scenarios[*].environments` value must reference those IDs.
+- After `obstudio rules audit` adds organization findings, inspect their
+  `verification_scenarios` and the generated definitions in
+  `verification.scenarios`. Each executable finding needs defined checks for
+  every affected target and required case. Keep the exact organization rule
+  contract, including signal location, values, conditions, and exceptions.
+  Fill in the actual launcher, configuration evidence, fixtures, and
+  prerequisites in the referenced environments. Preserve existing application
+  checks. A missing link or test input remains unfinished; a plan is not a
+  passing verification result.
 - Audit scenarios and signal inventory are source-derived plans, not runtime
   proof. Keep bulky evidence outside JSON and cite its path.
 

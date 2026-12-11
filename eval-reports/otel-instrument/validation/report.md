@@ -9,7 +9,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | Mode | validation |
 | Eval kind | validation |
 | Skill | otel-instrument |
-| Run ID | 20261211T221105669300Z |
+| Run ID | 20261211T221111721539Z |
 | Workers | 1 |
 | Config | evals/codex-evals.validation.toml |
 
@@ -22,7 +22,9 @@ This report validates eval JSON, eval directory availability, and skill source a
 | go/chi-basic/qual/instrument-decision-gated | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/instrument-decision-gated.json | 0 | 4 | 0 |
 | go/chi-basic/qual/logging-instrument-contract | go/chi-basic | 3 | evals/go/chi-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
 | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-audit-snapshot.json | 0 | 4 | 0 |
-| go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-organization-report-rendering.json | 0 | 12 | 0 |
+| go/chi-basic/qual/otel-instrument-organization-report-rendering | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-organization-report-rendering.json | 0 | 14 | 0 |
+| go/chi-basic/qual/otel-instrument-report-fields | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-report-fields.json | 0 | 7 | 0 |
+| go/chi-basic/qual/otel-instrument-source-assessment | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-source-assessment.json | 0 | 11 | 0 |
 | go/chi-basic/qual/otel-instrument-source-gaps | go/chi-basic | 2 | evals/go/chi-basic/eval/qual/otel-instrument-source-gaps.json | 0 | 12 | 0 |
 | go/chi-basic/qual/otel-instrument-written-review | go/chi-basic | 1 | evals/go/chi-basic/eval/qual/otel-instrument-written-review.json | 0 | 4 | 0 |
 | go/chi-basic/runtime/instrument | go/chi-basic | 1 | evals/go/chi-basic/eval/runtime/instrument.json | 0 | 0 | 1 |
@@ -38,6 +40,7 @@ This report validates eval JSON, eval directory availability, and skill source a
 | java/kafka-producer-consumer/qual/instrument | java/kafka-producer-consumer | 2 | evals/java/kafka-producer-consumer/eval/qual/instrument.json | 0 | 5 | 0 |
 | java/kafka-streams/qual/incident-readiness | java/kafka-streams | 1 | evals/java/kafka-streams/eval/qual/incident-readiness.json | 0 | 6 | 0 |
 | java/kafka-streams/qual/instrument | java/kafka-streams | 2 | evals/java/kafka-streams/eval/qual/instrument.json | 0 | 6 | 0 |
+| java/springboot-basic/qual/async-entry-context | java/springboot-basic | 1 | evals/java/springboot-basic/eval/qual/async-entry-context.json | 0 | 6 | 0 |
 | java/springboot-basic/qual/instrument | java/springboot-basic | 2 | evals/java/springboot-basic/eval/qual/instrument.json | 0 | 12 | 0 |
 | java/springboot-basic/qual/logging-compatible-plan | java/springboot-basic | 1 | evals/java/springboot-basic/eval/qual/logging-compatible-plan.json | 0 | 6 | 0 |
 | java/springboot-basic/qual/logging-instrument-contract | java/springboot-basic | 3 | evals/java/springboot-basic/eval/qual/logging-instrument-contract.json | 0 | 63 | 0 |
