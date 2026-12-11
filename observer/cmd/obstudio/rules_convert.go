@@ -54,7 +54,13 @@ func newRulesConvertCmd() *cobra.Command {
 			if format == "" {
 				format = strings.TrimPrefix(filepath.Ext(args[0]), ".")
 			}
-			source = organizationrules.SourceDocument{Name: filepath.Base(args[0]), Format: format, Content: string(data), Issues: []organizationrules.ConversionIssue{}}
+			source = organizationrules.SourceDocument{Name: filepath.Base(args[0]), Format: format}
+			switch strings.ToLower(format) {
+			case "pdf", "docx":
+				source.Data = data
+			default:
+				source.Content = string(data)
+			}
 		}
 		result, err := organizationrules.Convert(ctx, agent, source, nil)
 		if err != nil {
@@ -72,7 +78,7 @@ func newRulesConvertCmd() *cobra.Command {
 	cmd.Flags().StringVar(&model, "model", "", "Model for this conversion; omit to use the coding agent's default")
 	cmd.Flags().StringVar(&effort, "effort", "", "Effort for this conversion; omit to use the coding agent setting")
 	cmd.Flags().StringVar(&link, "url", "", "Document link read through the configured document reader")
-	cmd.Flags().StringVar(&format, "format", "", "text, md, html or adf (default: file extension)")
+	cmd.Flags().StringVar(&format, "format", "", "text, md, html, adf, pdf or docx (default: file extension)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "Optional total conversion limit; 0 waits until conversion finishes or is canceled")
 	return cmd
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -145,6 +146,11 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 		if rule.appliesToRoutes() {
 			targets = inventory.Routes
 		}
+		if rule.RouteFilter != nil {
+			targets = slices.DeleteFunc(slices.Clone(targets), func(target Target) bool {
+				return !rule.RouteFilter.matches(target.Method, target.Route)
+			})
+		}
 		if len(targets) == 0 {
 			targets = []Target{{ID: "missing-target"}}
 		}
@@ -152,7 +158,11 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 			for _, testCase := range rule.Cases {
 				blocked := problem
 				if target.ID == "missing-target" {
-					blocked = "rule has no audited application or route"
+					if rule.RouteFilter == nil {
+						blocked = "rule has no audited application or route"
+					} else if blocked == "" {
+						blocked = "route filter matches no audited HTTP route"
+					}
 				}
 				key, _ := json.Marshal([]string{rule.ID, target.ID, target.ServiceID, target.Service, target.Method, target.Route, testCase})
 				id := Digest(key)

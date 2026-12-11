@@ -128,10 +128,14 @@ coverage while batches preserve the readable requirements for review.
 Conversion groups readable text into source units with IDs, line numbers and
 exact text offsets. Keep paragraph conditions and exceptions together. Preserve
 table headers and rows, the scope before nested bullets, and qualifiers after
-tables. A typed rule must not broaden an exception or narrower population into
-`all_applications` or `all_http_routes`; retain the complete intent as guidance
-when the DSL cannot express it. Check the same meaning in Markdown, HTML and
-Confluence ADF instead of treating a different layout as a different policy.
+tables. For an HTTP rule that names methods or exact route templates, use
+`routeFilter` under `appliesTo: all_http_routes`. The `methods` list limits
+which methods apply, `include` names the allowed templates, and `exclude`
+removes named templates. An exclusion wins when both lists name the same
+template. Use the audited template, such as `/orders/{id}`. Keep paired
+method and route requirements separate. Preserve restrictions the DSL cannot
+express as written guidance. Check the same meaning in Markdown, HTML and
+Confluence ADF.
 It processes bounded batches and returns `requirements`,
 `coverage` and timed `attempts` alongside YAML. Check every source unit against
 its outcome. `coverage.completeness: accounted` means every unit has an outcome;
