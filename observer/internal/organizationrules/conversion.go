@@ -720,7 +720,10 @@ func AgentDraftModel(ctx context.Context, agent, prompt string) ([]byte, error) 
 		return nil, errors.New("select codex or claude-code; a configured coding-agent LLM is required")
 	}
 	cmd.Dir = directory
-	cmd.Env = conversionEnvironment(os.Environ())
+	cmd.Env, err = conversionEnvironment(os.Environ())
+	if err != nil {
+		return nil, err
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 	out := &boundedOutput{limit: MaxDocumentBytes}
 	cmd.Stdout = out
@@ -864,16 +867,8 @@ func codexConversionArgs(home, directory string) ([]string, error) {
 	return args, nil
 }
 
-func conversionEnvironment(environment []string) []string {
-	result := make([]string, 0, len(environment))
-	for _, entry := range environment {
-		key, _, _ := strings.Cut(entry, "=")
-		if rulesCredentialName(key) || strings.EqualFold(key, "OBSTUDIO_CONFLUENCE_TOKEN") || strings.EqualFold(key, "ATLASSIAN_CLIENT_SECRET") {
-			continue
-		}
-		result = append(result, entry)
-	}
-	return result
+func conversionEnvironment(environment []string) ([]string, error) {
+	return rulesChildEnvironment("", environment)
 }
 
 type Conversion struct {

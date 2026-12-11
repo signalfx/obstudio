@@ -32,8 +32,10 @@ import {
 	normalizeSharedObserverHealthUrl,
 	normalizeSharedObserverMCPUrl,
 	observerPortFromUrl,
+	observerBackendEnvironment,
 	readSharedObserverDiscovery,
 	resolveBackend,
+	resolveEditorAgentExecutables,
 } from './backend';
 import {
 	AsyncOperationQueue,
@@ -104,6 +106,8 @@ import {
 	isObserverHostRequestEnvelope,
 	isObserverHostTelemetryEnvelope,
 	observerHostResponseByteLimit,
+	observerHostHTTPTimeoutMs,
+	saveObserverHostFile,
 	type ObserverHostCloudPayload,
 	type ObserverHostRequest,
 	type ObserverHostResponseEnvelope,
@@ -1551,7 +1555,7 @@ async function startObserver(context: vscode.ExtensionContext): Promise<void> {
 		appendObserverOutputLine(`Starting ${backend.label} on ${managedObserverBaseUrl}`);
 		appendObserverOutputLine(`OTLP/HTTP receiver listening on ${observerOtlpHttpEndpoint}`);
 		appendObserverOutputLine(`OTLP/gRPC receiver listening on ${observerOtlpGrpcEndpoint}`);
-		const managedObserverEnvironment: NodeJS.ProcessEnv = {
+		const managedObserverEnvironment = observerBackendEnvironment({
 			...process.env,
 			...backend.env,
 			HOST: managedObserverHost,
@@ -1561,18 +1565,13 @@ async function startObserver(context: vscode.ExtensionContext): Promise<void> {
 			OTLP_GRPC_PORT: String(otlpGrpcPort),
 			OBSTUDIO_OWNER: extensionManagedObserverOwner,
 			OBSTUDIO_MODE: extensionManagedObserverMode,
-			// Pass the workspace root so the preview resolver locates
-			// .observe/dashboards.preview.json relative to the open
-			// workspace rather than the binary's install directory.
-			...(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
-				? { OBSTUDIO_WORKSPACE_ROOT: vscode.workspace.workspaceFolders[0].uri.fsPath }
-				: {}),
-		};
-		// Never pass obsolete remote-control credentials or public endpoints to
-		// the loopback-only Splunk Observability Studio, even if VS Code inherited them.
-		delete managedObserverEnvironment.OBSTUDIO_CONTROL_TOKEN;
-		delete managedObserverEnvironment.OBSTUDIO_HEALTH_PROOF_SECRET;
-		delete managedObserverEnvironment.OBSTUDIO_PUBLIC_MCP_URL;
+		}, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, resolveEditorAgentExecutables({
+			codex: vscode.extensions.getExtension('openai.chatgpt')?.extensionPath,
+			claude: vscode.extensions.getExtension('anthropic.claude-code')?.extensionPath,
+		}, {
+			codex: vscode.workspace.getConfiguration('chatgpt').inspect<string | null>('cliExecutable')?.globalValue,
+			claudeWrapper: vscode.workspace.getConfiguration('claudeCode').inspect<string>('claudeProcessWrapper')?.globalValue,
+		}));
 		// The binary defaults the UI port to the fixed 17900 on its own. In
 		// production we deliberately do NOT pin OBSTUDIO_PORT: an unpinned binary
 		// that finds the OTLP ports already bound defers (exit 0) so a running
@@ -2430,10 +2429,10 @@ async function handleObserverWebviewMessage(
 	let cancelled = false;
 	observerHostRequestCancellations.set(message.requestId, () => {
 		cancelled = true;
-		// Read-only HTTP requests are safe to abort. Cloud mutations deliberately
+		// Editor-bound HTTP work is canceled with the panel. Cloud mutations deliberately
 		// finish after the panel closes; lifecycle transitions share their queue so
 		// Splunk Observability Studio state and IDE secure storage remain on the same committed version.
-		if (message.request.kind === 'http' && !isLogsMutation(message.request)) {
+		if ((message.request.kind === 'http' && !isLogsMutation(message.request)) || message.request.kind === 'save-file') {
 			controller.abort();
 		}
 	});
@@ -2497,6 +2496,23 @@ async function performObserverHostRequest(
 	request: ObserverHostRequest,
 	signal: AbortSignal,
 ): Promise<unknown> {
+	if (request.kind === 'view-state') {
+		const key = 'obstudio.ui.' + request.key;
+		if (Object.prototype.hasOwnProperty.call(request, 'state')) {
+			await context.workspaceState.update(key, request.state ?? undefined);
+			return null;
+		}
+		return context.workspaceState.get(key) ?? null;
+	}
+	if (request.kind === 'save-file') {
+		return saveObserverHostFile(request, {
+			choose: (name) => Promise.resolve(vscode.window.showSaveDialog({
+				defaultUri: vscode.Uri.file(path.join(os.homedir(), name)),
+				saveLabel: 'Download',
+			})),
+			write: (destination, bytes) => Promise.resolve(vscode.workspace.fs.writeFile(destination, bytes)),
+		}, signal);
+	}
 	if (request.kind === 'http') {
 		return requestObserverHostHTTP(request.method, request.path, request.body, signal);
 	}
@@ -3069,7 +3085,7 @@ async function requestObserverHostHTTP(
 		const onAbort = () => request.destroy(new Error('Splunk Observability Studio request was cancelled.'));
 		signal.addEventListener('abort', onAbort, { once: true });
 		request.once('finish', () => { sent = true; });
-		request.setTimeout(mutation ? logsMutationTimeoutMs : 15_000, () => {
+		request.setTimeout(mutation ? logsMutationTimeoutMs : observerHostHTTPTimeoutMs(pathname), () => {
 			timedOut = true;
 			request.destroy(new Error('Splunk Observability Studio request timed out.'));
 		});

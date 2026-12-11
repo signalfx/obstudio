@@ -103,7 +103,11 @@ func auditedGoEnvironment(ctx context.Context, tool string) ([]string, error) {
 	auth := strings.Fields("HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE NETRC SSH_AUTH_SOCK SSH_ASKPASS GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_TERMINAL_PROMPT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_CONFIG_COUNT GIT_SSL_CAINFO GIT_SSL_CAPATH")
 	// Preserve dependency access without passing application settings or unrelated credentials.
 	environment, queryEnvironment := []string{}, []string{}
-	for _, entry := range rulesChildEnvironment() {
+	filtered, err := rulesChildEnvironment("", os.Environ())
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range filtered {
 		name, _, _ := strings.Cut(entry, "=")
 		name = strings.ToUpper(name)
 		switch {

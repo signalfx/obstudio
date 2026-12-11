@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -603,3 +604,61 @@ func TestLateUnsubmittedCredentialWriteDoesNotRequireNativeCleanup(t *testing.T)
 		t.Fatal("an unsubmitted write required unavailable native cleanup", err)
 	}
 }
+
+func TestSharedBackendBoundsLegacyOperationsAndKeepsOwnership(t *testing.T) {
+	for _, operation := range []string{"get", "set", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			backend := &blockedLegacyBackend{release: make(chan struct{}), entered: make(chan struct{})}
+			guard := NewSharedBackend(backend).(*boundedBackend)
+			guard.timeout = 20 * time.Millisecond
+			guard.lockPath = filepath.Join(t.TempDir(), "credential.lock")
+			other := NewSharedBackend(backend).(*boundedBackend)
+			other.timeout, other.lockPath = guard.timeout, guard.lockPath
+			done := make(chan error, 1)
+			go func() {
+				switch operation {
+				case "get":
+					_, err := guard.Get("legacy")
+					done <- err
+				case "set":
+					done <- guard.Set("legacy", "value")
+				case "delete":
+					done <- guard.Delete("legacy")
+				}
+			}()
+			select {
+			case <-backend.entered:
+			case <-time.After(time.Second):
+				t.Fatal("operation never started")
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, ErrUnavailable) {
+					t.Fatal(err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("legacy call was unbounded")
+			}
+			if _, err := other.Get("legacy"); !errors.Is(err, ErrUnavailable) {
+				t.Fatal("second store entered an unfinished operation", err)
+			}
+			close(backend.release)
+			guard.mu.Lock()
+			guard.mu.Unlock()
+			if got, err := other.Get("legacy"); err != nil || got != "legacy-value" {
+				t.Fatal("retry did not recover", got, err)
+			}
+		})
+	}
+}
+
+type blockedLegacyBackend struct {
+	release chan struct{}
+	entered chan struct{}
+	once    sync.Once
+}
+
+func (b *blockedLegacyBackend) wait()                      { b.once.Do(func() { close(b.entered) }); <-b.release }
+func (b *blockedLegacyBackend) Get(string) (string, error) { b.wait(); return "legacy-value", nil }
+func (b *blockedLegacyBackend) Set(string, string) error   { b.wait(); return nil }
+func (b *blockedLegacyBackend) Delete(string) error        { b.wait(); return nil }

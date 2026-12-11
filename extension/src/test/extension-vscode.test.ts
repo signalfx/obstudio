@@ -1097,6 +1097,10 @@ async function requestJson(url: string, method: 'GET' | 'POST', payload?: Record
 	});
 }
 
+function requestObserverHostForTest<T>(request: unknown) {
+	return vscode.commands.executeCommand<T>('observability-studio.internal.hostRequestForTest', { type: 'obstudio.host.request', requestId: 'host-test-request', request });
+}
+
 suite('VS Code Host', () => {
 	test('Copilot-capable hosts discover the bundled skills through the native contribution point', async function () {
 		const [major, minor] = vscode.version.split('.').map(Number);
@@ -3823,6 +3827,149 @@ suite('VS Code Host', () => {
 				restoreSnapshot(snapshot);
 			}
 			cleanupTempDir(tempHome);
+		}
+	});
+
+	test('saved connection controls round-trip through the IDE transport', async function () {
+		this.timeout(30_000);
+		const extension = await getExtension();
+		const records = new Map(['github', 'gitlab', 'confluence-cloud', 'confluence-datacenter'].map((provider, index) => [String(index + 1).repeat(32), {
+			id: String(index + 1).repeat(32), name: provider, provider, serverUrl: 'https://provider.example.test', credentialType: 'oauth', status: 'connected',
+		}]));
+		const server = http.createServer(async (incoming, response) => {
+			const url = new URL(incoming.url ?? '/', 'http://fixture.invalid');
+			response.setHeader('Content-Type', 'application/json');
+			if (url.pathname === '/api/health') {
+				response.end(JSON.stringify({ apiVersion: 'v1', kind: 'obstudio', version: String(extension.packageJSON.version) })); return;
+			}
+			if (incoming.method === 'GET' && url.pathname === '/api/organization/rules/connections/status') {
+				const record = records.get(url.searchParams.get('id') ?? '');
+				response.statusCode = record ? 200 : 422; response.end(JSON.stringify(record ?? { error: 'Unknown connection' })); return;
+			}
+			if (incoming.method === 'POST' && url.pathname === '/api/organization/rules/connections/disconnect') {
+				let body = ''; for await (const chunk of incoming) body += String(chunk);
+				const record = records.get(JSON.parse(body).id);
+				if (record) record.status = 'disconnected';
+				response.statusCode = record ? 200 : 422; response.end(JSON.stringify(record ?? { error: 'Unknown connection' })); return;
+			}
+			response.statusCode = 404; response.end(JSON.stringify({ error: 'Unsupported fixture route' }));
+		});
+		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+		const address = server.address(); assert.ok(address && typeof address !== 'string');
+		const baseUrl = `http://127.0.0.1:${address.port}`;
+		const config = vscode.workspace.getConfiguration('observability-studio');
+		const original = config.get<string>('sharedObserverUrl');
+		const request = async (method: 'GET' | 'POST', pathname: string, body?: unknown) => {
+			const result = await requestObserverHostForTest<{ status: number; body: string }>({
+				kind: 'http', method, path: pathname, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+			assert.ok(result); return { status: result.status, data: JSON.parse(result.body) };
+		};
+		try {
+			await config.update('sharedObserverUrl', baseUrl, vscode.ConfigurationTarget.Global);
+			await waitFor(() => Promise.resolve(vscode.commands.executeCommand<RuntimeState>('observability-studio.internal.getRuntimeState')), value => value?.sharedMode === true && value.observerUrl === baseUrl, 20_000);
+			await vscode.commands.executeCommand('observability-studio.openObserver');
+			await waitFor(async () => { try { return (await request('GET', '/api/health')).status; } catch { return 0; } }, status => status === 200, 5000);
+			for (const [id, record] of records) {
+				const connected = await request('GET', `/api/organization/rules/connections/status?id=${id}`);
+				assert.equal(connected.status, 200); assert.equal(connected.data.status, 'connected'); assert.equal(connected.data.provider, record.provider);
+				const disconnected = await request('POST', '/api/organization/rules/connections/disconnect', { id });
+				assert.equal(disconnected.status, 200); assert.equal(disconnected.data.status, 'disconnected');
+				assert.equal((await request('GET', `/api/organization/rules/connections/status?id=${id}`)).data.status, 'disconnected');
+			}
+			assert.equal((await request('GET', '/api/organization/rules/connections/status?id=missing')).status, 422);
+			assert.equal((await request('POST', '/api/organization/rules/connections/disconnect', { id: 'missing' })).status, 422);
+			assert.equal((await request('GET', '/api/health')).status, 200);
+		} finally {
+			await config.update('sharedObserverUrl', original, vscode.ConfigurationTarget.Global);
+			server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+		}
+	});
+
+	test('organization rules YAML survives the IDE transport with validation and conflicts', async function () {
+		this.timeout(30_000);
+		const extension = await getExtension();
+		const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-rules-host-'));
+		const shared = await startSharedObserver(
+			path.join(extension.extensionPath, 'dist', 'observer', 'obstudio'),
+			{ OBSTUDIO_WORKSPACE_ROOT: workspaceRoot },
+		);
+		const config = vscode.workspace.getConfiguration('observability-studio');
+		const original = config.get<string>('sharedObserverUrl');
+		const request = async (method: 'GET' | 'POST', pathname: string, payload?: unknown) => {
+			const response = await requestObserverHostForTest<{ status: number; body: string }>(
+				{ kind: 'http', method, path: pathname, body: payload === undefined ? undefined : JSON.stringify(payload) },
+			);
+			assert.ok(response);
+			return { status: response.status, data: JSON.parse(response.body) };
+		};
+		const stateKey = 'organization-rules-draft';
+		const previousDraft = await requestObserverHostForTest({kind: 'view-state', key: stateKey});
+		try {
+			await config.update('sharedObserverUrl', shared.baseUrl, vscode.ConfigurationTarget.Global);
+			await waitFor(
+				() => Promise.resolve(vscode.commands.executeCommand<RuntimeState>('observability-studio.internal.getRuntimeState')),
+				(value) => Boolean(value?.sharedMode && value.observerUrl === shared.baseUrl),
+				20_000,
+			);
+			await vscode.commands.executeCommand('observability-studio.openObserver');
+			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+			await waitFor(() => Promise.resolve(vscode.commands.executeCommand<RuntimeState>('observability-studio.internal.getRuntimeState')), value => !value?.panelVisible, 5000);
+			const draft = {version: 1, yaml: '# recovered draft', saved: '', savedHash: '', source: null, conversion: null};
+			await requestObserverHostForTest({kind: 'view-state', key: stateKey, state: draft});
+			await vscode.commands.executeCommand('observability-studio.openObserver');
+			assert.deepStrictEqual(await requestObserverHostForTest({kind: 'view-state', key: stateKey}), draft);
+			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+			await vscode.commands.executeCommand('observability-studio.openObserver');
+			assert.deepStrictEqual(await requestObserverHostForTest({kind: 'view-state', key: stateKey}), draft);
+			await assert.rejects(async () => requestObserverHostForTest({kind: 'view-state', key: 'other-plugin', state: {}}), /Invalid host request envelope/);
+			const opened = await request('GET', '/api/organization/rules');
+			assert.equal(opened.data.exists, false);
+			const documentConnections = await request('GET', '/api/organization/rules/documents/connections');
+			assert.equal(documentConnections.status, 200);
+			assert.ok(Array.isArray(documentConnections.data.connections));
+			const invalidDocumentConnection = await request('POST', '/api/organization/rules/documents/connect', {url: 'https://example.atlassian.net/wiki/pages/123', token: ''});
+			assert.equal(invalidDocumentConnection.status, 422);
+			assert.equal((await request('GET', '/api/health')).status, 200);
+			const invalid = await request('POST', '/api/organization/rules/validate', { yaml: 'rules: [' });
+			assert.ok(invalid.data.diagnostics.length > 0);
+			const yaml = '# Keep this author comment\napiVersion: obstudio.rules/v1alpha3\nscope: organization\nrules:\n  - id: HTTP-SPAN\n    description: Every route emits an entry span\n    appliesTo: all_http_routes\n    cases: [success]\n    check:\n      type: span.required\n      select: {role: entry}\n      kind: SERVER\n';
+			const saved = await request('POST', '/api/organization/rules/save', { yaml, expectedHash: '' });
+			assert.equal(saved.status, 200);
+			assert.equal((await request('GET', '/api/organization/rules')).data.yaml, yaml);
+			assert.equal(fs.readFileSync(path.join(workspaceRoot, '.obstudio', 'rules.yaml'), 'utf8'), yaml);
+			const conflict = await request('POST', '/api/organization/rules/save', { yaml: yaml + '# stale\n', expectedHash: '' });
+			assert.equal(conflict.status, 409);
+			const repository = path.join(workspaceRoot, 'approved-rules');
+			fs.mkdirSync(repository);
+			cp.execFileSync('git', ['init', '-b', 'approved', repository]);
+			const remoteYaml = '# Remote rules\n' + yaml;
+			fs.writeFileSync(path.join(repository, 'rules.yaml'), remoteYaml);
+			cp.execFileSync('git', ['-C', repository, 'add', 'rules.yaml']);
+			cp.execFileSync('git', ['-C', repository, '-c', 'user.name=Studio test', '-c', 'user.email=studio@example.invalid', 'commit', '-m', 'Add approved rules']);
+			const remote = await request('POST', '/api/organization/rules/source', { mode: 'remote', repository, branch: 'approved', path: 'rules.yaml' });
+			assert.equal(remote.status, 200);
+			assert.equal(remote.data.yaml, remoteYaml);
+			assert.equal(remote.data.rulesSource.mode, 'remote');
+			assert.match(remote.data.rulesSource.rulesCommit, /^[0-9a-f]{40,64}$/);
+			assert.equal(remote.data.localHash, saved.data.hash);
+			const draftYaml = yaml + '# Local working draft\n';
+			const savedDraft = await request('POST', '/api/organization/rules/save', { yaml: draftYaml, expectedHash: remote.data.localHash });
+			assert.equal(savedDraft.status, 200);
+			assert.equal((await request('GET', '/api/organization/rules')).data.yaml, remoteYaml);
+			const unavailable = await request('POST', '/api/organization/rules/source', { mode: 'remote', repository, branch: 'missing', path: 'rules.yaml' });
+			assert.equal(unavailable.status, 200);
+			assert.ok(unavailable.data.sourceError);
+			const local = await request('POST', '/api/organization/rules/source', { mode: 'local' });
+			assert.equal(local.status, 200);
+			assert.equal(local.data.yaml, draftYaml);
+			assert.equal((await request('GET', '/api/health')).status, 200);
+			await assert.rejects(() => request('POST', '/api/organization/rules/edit', {}), /Invalid host request envelope/);
+		} finally {
+			await requestObserverHostForTest({kind: 'view-state', key: stateKey, state: previousDraft ?? null});
+			await config.update('sharedObserverUrl', original, vscode.ConfigurationTarget.Global);
+			await shared.dispose();
+			cleanupTempDir(workspaceRoot);
 		}
 	});
 
