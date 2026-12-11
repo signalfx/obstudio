@@ -9,7 +9,7 @@ import (
 var conversionMethodClause = regexp.MustCompile(`^(?:(?i:only for|only on|for|on|only) )?([A-Z][A-Z0-9!#$%&'*+.^_|` + "`" + `~-]*(?:(?:, ?| and )[A-Z][A-Z0-9!#$%&'*+.^_|` + "`" + `~-]*)*)(?: (?i:HTTP))? (?i:methods?|requests?|routes?)$`)
 
 var conversionWhenPresentClause = regexp.MustCompile(`(?i)^(?:if|when) (?:(?:the|these|those|matching) )?(?:routes?|endpoints?) (?:exists?|is present|are present)$`)
-var conversionNegatedFilterContext = regexp.MustCompile(`(?i)(?:\b(?:except|excluding|not|never|unless|without|other\s+than|rather\s+than)\b[^.!?;\n]*|\bonly(?:\s+(?:for|on))?)\s*$`)
+var conversionNegatedFilterContext = regexp.MustCompile(`(?i)(?:\b(?:except|excluding|not|never|unless|without|other\s+than|rather\s+than)\b.*|\bonly(?:\s+(?:for|on))?)\s*$`)
 
 func routeFilterLiteralsPresent(filter *RouteFilter, source string) bool {
 	for _, values := range [][]string{filter.Methods, filter.Include, filter.Exclude} {
@@ -77,6 +77,30 @@ func recordFilterValues(target *[]string, values []string) bool {
 	}
 	*target = values
 	return true
+}
+
+var conversionRouteClauseEnd = regexp.MustCompile(`[.!?;](?:\s|$)|\n\n`)
+
+// Route conditions must govern the same action. A second action in a paragraph
+// cannot supply the first one's exclusion or optionality.
+func routeFilterActionClause(source, action string) string {
+	start := strings.Index(source, action)
+	if action == "" || start < 0 {
+		return ""
+	}
+	end := start + len(action)
+	clauseStart := 0
+	for _, boundary := range conversionRouteClauseEnd.FindAllStringIndex(source, -1) {
+		switch {
+		case boundary[1] <= start:
+			clauseStart = boundary[1]
+		case boundary[0] >= end-1:
+			return source[clauseStart:boundary[1]]
+		default:
+			return ""
+		}
+	}
+	return source[clauseStart:]
 }
 
 func completeRouteFilterClause(unit SourceUnit, quote string, conditions []conversionEvidence) bool {
