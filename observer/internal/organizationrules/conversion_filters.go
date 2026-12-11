@@ -79,6 +79,20 @@ func recordFilterValues(target *[]string, values []string) bool {
 	return true
 }
 
+// Optionality can weaken enforcement. Leave the rule as guidance when an
+// explicit method, route, or exception remains outside its cited conditions.
+var uncitedRouteQualifier = regexp.MustCompile(`(?i:\b(?:for|on|include|except(?: for)?|excluding) (?:routes?|endpoints?)\b|\b(?:except|excluding) [/\x60]|\b(?:if|when) (?:(?:the|these|those|matching) )?(?:routes?|endpoints?)\b)|(?i:\b(?:for|on|only) )[A-Z][A-Z0-9_-]*\b`)
+
+func optionalRouteScopeFullyCited(unit SourceUnit, conditions []conversionEvidence) bool {
+	remaining := unit.Text
+	for _, condition := range conditions {
+		if condition.Unit == unit.ID && condition.Quote != "" {
+			remaining = strings.Replace(remaining, condition.Quote, " ", 1)
+		}
+	}
+	return !uncitedRouteQualifier.MatchString(remaining)
+}
+
 var conversionRouteClauseEnd = regexp.MustCompile(`[.!?;](?:\s|$)|\n\n`)
 
 // Route conditions must govern the same action. A second action in a paragraph
