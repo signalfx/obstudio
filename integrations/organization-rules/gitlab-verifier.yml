@@ -1,0 +1,69 @@
+spec:
+  inputs:
+    candidate_project_id:
+      type: string
+      regex: '^[0-9]+$'
+    candidate_commit:
+      type: string
+      regex: '^[0-9a-f]{40,64}$'
+    upstream_pipeline_id:
+      type: string
+      regex: '^[0-9]+$'
+    reports_directory:
+      default: organization-rules-artifacts
+      description: Untracked report folder relative to the project directory
+---
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+
+organization-rules:
+  tags: [organization-rules-verifier]
+  variables:
+    GIT_STRATEGY: none
+    CANDIDATE_PROJECT_ID: $[[ inputs.candidate_project_id ]]
+    CANDIDATE_SHA: $[[ inputs.candidate_commit ]]
+    UPSTREAM_PIPELINE_ID: $[[ inputs.upstream_pipeline_id ]]
+    ORG_RULES_REPORT_DIRECTORY: $[[ inputs.reports_directory ]]
+  script:
+    - |
+      set -euo pipefail
+      install_root="${OBSTUDIO_CI_ROOT:-/opt/organization-rules}"
+      [[ "$install_root" = /* && "$install_root" != / ]] || exit 1
+      report_helper="$install_root/report_directory.py"
+      [[ -f "$report_helper" ]] || { printf 'Update the Studio CI bundle before running this workflow\n' >&2; exit 1; }
+      report_directory="${ORG_RULES_REPORT_DIRECTORY:-organization-rules-artifacts}"
+      python3 "$report_helper" prepare --project "$CI_PROJECT_DIR" --directory "$report_directory" >/dev/null
+      test "$CANDIDATE_PROJECT_ID" = "$APPROVED_PROJECT_ID"
+      : "${ORG_RULES_JOB_ROOT:?Set a shared runner job directory}"
+      [[ "$ORG_RULES_JOB_ROOT" = /* && -d "$ORG_RULES_JOB_ROOT" ]] || exit 1
+      export TMPDIR="$ORG_RULES_JOB_ROOT"
+      CANDIDATE=$(mktemp -d "$ORG_RULES_JOB_ROOT/organization-candidate.XXXXXXXX")
+      PROTECTED_ROOT=""
+      trap 'rm -rf "$CANDIDATE"; if [[ -n "$PROTECTED_ROOT" ]]; then rm -rf "$PROTECTED_ROOT"; fi' EXIT
+      export CANDIDATE
+      PROTECTED_ROOT=$(mktemp -d "$ORG_RULES_JOB_ROOT/organization-rules.XXXXXXXX")
+      export PROTECTED_ROOT
+      # Protected read-only API access independently binds the upstream commit.
+      pipeline=$(curl --fail --silent --show-error --header "PRIVATE-TOKEN: $SOURCE_READ_TOKEN" "$CI_API_V4_URL/projects/$CANDIDATE_PROJECT_ID/pipelines/$UPSTREAM_PIPELINE_ID")
+      test "$(printf '%s' "$pipeline" | jq -r .sha)" = "$CANDIDATE_SHA"
+      git -C "$CANDIDATE" init
+      git -C "$CANDIDATE" remote add origin "$APPROVED_REPOSITORY_URL"
+      # Use provisioned read-only Git authentication; never put it in this URL.
+      git -C "$CANDIDATE" fetch --depth=1 origin "$CANDIDATE_SHA"
+      git -C "$CANDIDATE" checkout --detach FETCH_HEAD
+      unset SOURCE_READ_TOKEN
+      cp -a "$install_root/policy/." "$PROTECTED_ROOT/"
+      export OBSTUDIO_BIN="$install_root/bin/obstudio"
+      result=0
+      bash "$install_root/run.sh" || result=$?
+      artifacts="$PROTECTED_ROOT/.reports-for-upload"
+      mkdir -p "$artifacts"
+      for file in "$PROTECTED_ROOT"/organization-rules-ci.{json,md} "$PROTECTED_ROOT"/otel-*.{json,md,html} "$PROTECTED_ROOT"/skill-workspace*/*-agent.{jsonl,txt}; do
+        [[ ! -f "$file" ]] || cp "$file" "$artifacts/"
+      done
+      python3 "$report_helper" publish --project "$CI_PROJECT_DIR" --directory "$report_directory" --source "$artifacts" >/dev/null
+      exit "$result"
+  artifacts:
+    when: always
+    paths: ['$ORG_RULES_REPORT_DIRECTORY/']

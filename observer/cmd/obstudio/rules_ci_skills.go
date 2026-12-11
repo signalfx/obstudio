@@ -40,7 +40,7 @@ func prepareCISkills(protected string) (string, error) {
 	return workspace, nil
 }
 
-func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, config organizationrules.RuntimeConfig) (string, []organizationrules.CISkillExecution, error) {
+func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, config organizationrules.RuntimeConfig, sourceRulesHash string) (string, []organizationrules.CISkillExecution, error) {
 	if len(config.ReviewCommand) > 0 {
 		return "", nil, errors.New("agent CI now invokes Studio skills; replace prompt-only reviewCommand with a structured-result skillCommand, or select codex or claude-code")
 	}
@@ -57,7 +57,16 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 			return "", nil, errors.New("skillCommand must be installed outside the candidate")
 		}
 	}
-	workspace, err := prepareCISkills(protected)
+	var workspace string
+	var err error
+	if sourceRulesHash == "" {
+		workspace, err = prepareCISkills(protected)
+	} else {
+		workspace, err = filepath.Abs(protected)
+		if err == nil {
+			workspace, err = os.MkdirTemp(workspace, "skill-workspace-*")
+		}
+	}
 	if err != nil {
 		return "", nil, err
 	}
@@ -66,6 +75,11 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 		return workspace, nil, err
 	}
 	request.Rules = ciRulesPath(cmd.Context(), protected)
+	request.SourceRulesHash = sourceRulesHash
+	if sourceRulesHash != "" {
+		request.SkillPath = ""
+		request.TestInputs = ""
+	}
 	// Discovery always comes from this skill run, never a submitted audit.
 	for _, path := range []string{request.Audit, request.Report} {
 		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -92,8 +106,8 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 		return workspace, []organizationrules.CISkillExecution{result}, err
 	}
 	code, _, err := organizationrules.CodeIdentity(cmd.Context(), candidate)
-	if err != nil || !audit.Inventory.Complete || audit.Inventory.CodeHash != code {
-		return workspace, []organizationrules.CISkillExecution{result}, errors.New("audit skill inventory is incomplete or describes different code")
+	if err != nil || (!audit.Inventory.Complete && sourceRulesHash == "") || audit.Inventory.CodeHash != code {
+		return workspace, []organizationrules.CISkillExecution{result}, errors.New("audit inventory is incomplete or describes different code")
 	}
 	return workspace, []organizationrules.CISkillExecution{result}, nil
 }

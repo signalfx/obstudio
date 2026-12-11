@@ -304,6 +304,40 @@ func TestContainerOwnedSourceRejectsUnpinnedToolchain(t *testing.T) {
 	}
 }
 
+func TestContainerGoBuildBoundsParallelism(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("container source builds require Linux")
+	}
+	root := containerProofSource(t, containerProofApplication)
+	tools := t.TempDir()
+	record := filepath.Join(tools, "docker-arguments")
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GOMAXPROCS", "128")
+	docker := `#!/bin/sh
+case "$1" in
+image) printf 'linux arm64\n' ;;
+run) printf '%s\n' "$@" > "${0%/*}/docker-arguments"; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(tools, "docker"), []byte(docker), 0755); err != nil {
+		t.Fatal(err)
+	}
+	app := ApplicationInput{GoPackage: ".", Image: "sha256:" + strings.Repeat("a", 64)}
+	_, cleanup, err := prepareContainerGoApplication(context.Background(), root, app, RuntimeConfig{TimeoutSeconds: 10})
+	defer cleanup()
+	if err == nil || !strings.Contains(err.Error(), "read Go dependency routing configuration failed") {
+		t.Fatalf("did not reach the containerized Go command: %v", err)
+	}
+	arguments, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := fmt.Sprintf("\n--env\nGOMAXPROCS=%d\n", min(runtime.GOMAXPROCS(0), 4))
+	if !strings.Contains(string(arguments), limit) || !strings.Contains(string(arguments), "\n--pids-limit=128\n") {
+		t.Fatalf("Go build needs bounded parallelism and the existing PID limit, got:\n%s", arguments)
+	}
+}
+
 func TestContainerSourceSnapshotPreservesInventoryIdentity(t *testing.T) {
 	root := runtimeBuildFixture(t, map[string]string{"go.mod": "module snapshot\n\ngo 1.22.0\n", "main.go": "package main\nfunc main(){}\n", "asset.txt": "bound resource", ".gitignore": "ignored.txt\n"})
 	if err := os.WriteFile(filepath.Join(root, "ignored.txt"), []byte("not an input"), 0600); err != nil {

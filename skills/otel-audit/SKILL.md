@@ -32,6 +32,25 @@ and follow the part for this workflow. Load the current rules on every run,
 including runs with existing reports or saved selections. Keep this skill's
 application-edit permissions and selection gates.
 
+### Remote rules unavailable
+
+If a configured remote source still fails to load after any available setup,
+publish the audit with status `Blocked`. Use the existing `scan_blockers`
+section with check `source-scan` and scope `Organization rules`. State the
+reason in plain language, using the loader's status and omitting credentials
+and full URLs from the report.
+
+Set `prerequisite` to “Studio could not pull the remote organization rules.”
+Set `required_action` to “Open Organization standards, restore access to the
+configured source, and load the latest rules. Then rerun the audit.” Include
+that action in the audit handoff.
+
+Keep any OpenTelemetry findings from the current source scan visible. Leave
+organization coverage unfinished and omit earlier organization findings,
+coverage, and rules hashes from this attempt. Finalize the audit JSON and HTML
+with the usual report helper so the blocker is visible in the report. A new
+audit that loads current rules replaces this blocker with its own results.
+
 
 ## Overview
 
@@ -1844,8 +1863,11 @@ Keep these essential input semantics in the canonical JSON:
 renderer. Resolve the helper from the loaded skill directory, never the audited
 repository.
 
-**Chat handoff:** After writing and finalizing the audit artifacts, the final
-response must contain exactly this one line and nothing else:
+**Chat handoff:** After writing and finalizing the audit artifacts, start
+with the report link. For the remote rules blocker, add one sentence after
+the link asking the developer to load the latest rules in Organization
+standards and rerun the audit. For all other audits, the final response must
+contain exactly this one line and nothing else:
 
 ```text
 Review report: [otel.html](http://127.0.0.1:<port>/<token>/otel.html)
@@ -1853,22 +1875,19 @@ Review report: [otel.html](http://127.0.0.1:<port>/<token>/otel.html)
 
 Copy `links.review_report` from successful `finalize-audit` output verbatim
 after the `Review report: ` label. Do not include summary bullets, finding
-counts, recommendations, a machine-report link, artifact-write narration, or
-any other text in the final response. Keep the canonical JSON as an internal
-downstream artifact even though it is not linked in chat.
+counts, recommendations, a machine-report link, or artifact-write
+narration in the final response. Keep the canonical JSON as an internal
+downstream artifact.
 
 If `finalize-audit` instead failed because the sandbox denies binding
-`127.0.0.1`, the final response must contain exactly this one line and
-nothing else, substituting the absolute `otel.html` path that `finalize-audit`
-already wrote to disk:
+`127.0.0.1`, use this report link line, substituting the absolute `otel.html`
+path that `finalize-audit` already wrote to disk:
 
 ```text
 Local review server unavailable (sandbox denies loopback network access). Open the rendered report directly: [otel.html](<absolute-otel-html-path>)
 ```
 
-Do not add a second paragraph, do not mention `otel-audit.json` or its path,
-and do not include summary bullets, finding counts, recommendations, or
-artifact-write narration.
+Apply the same remote rules exception to the local report link.
 
 ### Step 4 -- Downstream Handoff
 

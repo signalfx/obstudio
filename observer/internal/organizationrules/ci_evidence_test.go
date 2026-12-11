@@ -147,6 +147,45 @@ func writeCIJSON(t *testing.T, path string, value any) {
 	}
 }
 
+func TestBasicEvidenceReportsFailedAndBlockedSubmittedChecksOnlyForCurrentInputs(t *testing.T) {
+	root, file, revision := ciEvidenceFixture(t)
+	path := filepath.Join(root, InstrumentationPath)
+	var document struct {
+		Rules Verification `json:"organization_rules"`
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	document.Rules.Status = "BLOCKED"
+	document.Rules.Checks[0].Attempts[0].Status = "FAIL"
+	document.Rules.Checks[0].Attempts[0].Reason = "Required identity is missing"
+	document.Rules.Checks[1].Attempts = nil
+	writeCIJSON(t, path, document)
+	report := CheckEvidence(context.Background(), root, revision, file)
+	if report.Status != "BLOCKED" || len(report.Submitted) != 2 ||
+		report.Submitted[0].Status != "FAIL" || report.Submitted[1].Status != "BLOCKED" {
+		t.Fatalf("expected both issues in the submitted report: %+v", report)
+	}
+	current := document.Rules.Bindings
+	current.TestInputs = "changed during verification"
+	document.Rules.CurrentBindings = &current
+	writeCIJSON(t, path, document)
+	if report := CheckEvidence(context.Background(), root, revision, file); report.Status != "BLOCKED" || len(report.Submitted) != 0 {
+		t.Fatalf("previous failures do not prove the current test inputs: %+v", report)
+	}
+	document.Rules.CurrentBindings = nil
+	document.Rules.Bindings.Code = "old code"
+	writeCIJSON(t, path, document)
+	report = CheckEvidence(context.Background(), root, revision, file)
+	if report.Status != "BLOCKED" || len(report.Submitted) != 0 {
+		t.Fatalf("unexpected stale submitted results: %+v", report)
+	}
+}
+
 func TestCIBasicEvidenceDetectsMissingStaleAndChangedInputs(t *testing.T) {
 	for _, scenario := range []struct {
 		name, code string
@@ -513,5 +552,75 @@ func TestBasicEvidenceRequiresApprovedReviewModeAndRealCitations(t *testing.T) {
 				t.Fatal("unsupported review passed", createErr, gate)
 			}
 		})
+	}
+}
+
+func TestSubmittedOptionalRouteUsesAuditToProveAbsence(t *testing.T) {
+	root, _, _ := ciEvidenceFixture(t)
+	raw := strings.Replace(filteredRule, "    routeFilter:\n", "    routeFilter:\n      whenPresent: true\n", 1)
+	file, err := Validate([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	code, revision, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := Bindings{Code: code, Rules: file.Hash}
+	inventory := Inventory{CodeHash: code, Complete: true, Routes: []Target{}}
+	report := Verification{Status: "PASS", Bindings: bindings, NotApplicableRules: []string{"R1"}}
+	writeCIJSON(t, filepath.Join(root, InstrumentationPath), map[string]any{"organization_rules": report})
+	audit := filepath.Join(root, ".observe", "otel-audit.json")
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	evidence, err := CreateEvidence(ctx, root, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEvidence(root, evidence); err != nil {
+		t.Fatal(err)
+	}
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "PASS" || len(gate.Submitted) != 1 || gate.Submitted[0].Status != "NOT_APPLICABLE" {
+		t.Fatalf("complete audit should prove absence: %+v", gate)
+	}
+	inventory.Complete = false
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("incomplete audit proved absence: %+v", gate)
+	}
+	inventory.Complete = true
+	inventory.Applications = []Target{{ID: "app", Service: "orders", Code: []string{"main.go:1"}}}
+	inventory.Routes = []Target{{ID: "post-order", Service: "orders", ServiceID: "app", Method: "POST", Route: "/orders/{id}", Code: []string{"main.go:2"}}}
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("submitted skip replaced a matching route check: %+v", gate)
+	}
+	absent := Inventory{CodeHash: code, Complete: true, Applications: inventory.Applications, Routes: []Target{}}
+	writeCIJSON(t, audit, map[string]any{
+		"inventory": inventory,
+		"organization_rules": map[string]any{
+			"version": 2, "codeHash": code, "rulesHash": file.Hash,
+			"sourceReview": map[string]any{"codeHash": code, "rulesHash": file.Hash},
+			"currentSource": map[string]any{
+				"inventory": absent, "sourceReview": map[string]any{"codeHash": code, "rulesHash": file.Hash},
+			},
+		},
+	})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("currentSource cannot drop a route from its baseline: %+v", gate)
+	}
+	planned := Plan(file, inventory, bindings)
+	if len(planned.Checks) != 1 {
+		t.Fatalf("expected the current route to be assessed: %+v", planned)
+	}
+	earlier := planned.Checks[0]
+	earlier.Target.Route = "/earlier/{id}"
+	earlier.Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Target: earlier.Target}}
+	report.NotApplicableRules = nil
+	report.Checks = []RequiredCheck{earlier}
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	writeCIJSON(t, filepath.Join(root, InstrumentationPath), map[string]any{"organization_rules": report})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("reused route ID accepted as the current method and template: %+v", gate)
 	}
 }

@@ -1,0 +1,72 @@
+spec:
+  inputs:
+    job-name:
+      default: organization-rules
+      description: Job name
+    reports-directory:
+      default: organization-rules-artifacts
+      description: Untracked report folder relative to the project directory
+    stage:
+      default: test
+    runner-tag:
+      default: organization-rules-verifier
+    installation:
+      default: /opt/organization-rules
+      description: Installed Studio CI bundle on the runner
+    mode:
+      default: ''
+      options: ['', basic, agent, auto, runtime]
+      description: Optional override of installed ciMode
+    rules-url:
+      default: ''
+      description: Optional remote rules link fetched once before checks
+---
+'$[[ inputs.job-name ]]':
+  stage: $[[ inputs.stage ]]
+  tags: ['$[[ inputs.runner-tag ]]']
+  allow_failure: false
+  dependencies: []
+  timeout: 20 minutes
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
+  variables:
+    OBSTUDIO_CI_ROOT: $[[ inputs.installation ]]
+    ORG_RULES_MODE: $[[ inputs.mode ]]
+    APPROVED_RULES_URL: $[[ inputs.rules-url ]]
+    ORG_RULES_REPORT_DIRECTORY: $[[ inputs.reports-directory ]]
+  script:
+    - |
+      set -euo pipefail
+      export CANDIDATE="$CI_PROJECT_DIR" CANDIDATE_SHA="$CI_COMMIT_SHA"
+      job_root="${ORG_RULES_JOB_ROOT:-${TMPDIR:-/tmp}}"
+      [[ "$CI_PROJECT_DIR" = /* && "$CI_PROJECT_DIR" != / && -d "$CI_PROJECT_DIR" ]] || exit 1
+      helper="$OBSTUDIO_CI_ROOT/report_directory.py"
+      [[ -f "$helper" ]] || { printf 'Update the Studio CI bundle before using this component\n' >&2; exit 1; }
+      report_directory="${ORG_RULES_REPORT_DIRECTORY:-organization-rules-artifacts}"
+      python3 "$helper" clear --project "$CI_PROJECT_DIR" --directory "$report_directory" >/dev/null
+      report_job=""
+      published=no
+      cleanup() {
+        status=$?
+        if [[ "$published" != yes ]]; then
+          python3 "$helper" clear --project "$CI_PROJECT_DIR" --directory "$report_directory" >/dev/null || status=1
+        fi
+        if [[ -n "$report_job" ]]; then rm -rf "$report_job"; fi
+        exit "$status"
+      }
+      trap cleanup EXIT
+      [[ "$job_root" = /* && -d "$job_root" ]] || exit 1
+      report_job=$(mktemp -d "$job_root/organization-rules.XXXXXXXX")
+      export ORG_RULES_ARTIFACTS="$report_job/reports"
+      result=0
+      bash "$OBSTUDIO_CI_ROOT/run-package.sh" || result=$?
+      if [[ -d "$ORG_RULES_ARTIFACTS" ]]; then
+        python3 "$helper" publish --project "$CI_PROJECT_DIR" --directory "$report_directory" --source "$ORG_RULES_ARTIFACTS" >/dev/null
+      else
+        python3 "$helper" prepare --project "$CI_PROJECT_DIR" --directory "$report_directory" >/dev/null
+      fi
+      published=yes
+      exit "$result"
+  artifacts:
+    when: always
+    paths: ['$[[ inputs.reports-directory ]]/']

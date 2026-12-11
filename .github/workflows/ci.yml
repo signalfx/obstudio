@@ -159,6 +159,9 @@ jobs:
       - name: Run Splunk Observability Studio plugin hook tests
         run: python3 -m unittest discover -s plugins/obstudio/hooks/tests -p 'test_*.py'
 
+      - name: Test organization rules CI integrations
+        run: python3 -m unittest discover -s integrations/organization-rules -p 'test_*.py'
+
   observer-smoke:
     name: Splunk Observability Studio smoke – ${{ matrix.label }}
     runs-on: ${{ matrix.os }}

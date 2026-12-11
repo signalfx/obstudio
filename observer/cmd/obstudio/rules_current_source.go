@@ -1,12 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
-	"sort"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
@@ -15,20 +12,6 @@ type organizationCurrentSource struct {
 	Inventory    organizationrules.Inventory `json:"inventory"`
 	SourceReview *organizationSourceReview   `json:"sourceReview"`
 	Coverage     []organizationSourceResult  `json:"coverage"`
-}
-
-func sameOrganizationTargets(a, b organizationrules.Inventory) bool {
-	identities := func(targets []organizationrules.Target) []string {
-		result := make([]string, 0, len(targets))
-		for _, target := range targets {
-			target.Code = nil
-			data, _ := json.Marshal(target)
-			result = append(result, string(data))
-		}
-		sort.Strings(result)
-		return result
-	}
-	return slices.Equal(identities(a.Applications), identities(b.Applications)) && slices.Equal(identities(a.Routes), identities(b.Routes))
 }
 
 func compileOrganizationCurrentSource(project string, file *organizationrules.File, baseline organizationrules.Inventory, section organizationAuditSection, bindings organizationrules.Bindings) (*organizationCurrentSource, error) {
@@ -42,15 +25,13 @@ func compileOrganizationCurrentSource(project string, file *organizationrules.Fi
 	if current.Inventory.CodeHash != bindings.Code || current.SourceReview.CodeHash != bindings.Code || current.SourceReview.RulesHash != file.Hash {
 		return nil, errors.New("currentSource describes different code or rules; refresh current source review")
 	}
-	if !sameOrganizationTargets(baseline, current.Inventory) {
+	if !baseline.SameTargets(current.Inventory) {
 		return nil, errors.New("application or route identities changed; create a fresh audit and selection")
 	}
-	plan := organizationrules.PlanSourceAudit(file, current.Inventory, bindings)
-	for _, check := range plan.Checks {
-		if check.Blocked != "" {
-			return nil, fmt.Errorf("currentSource inventory: %s", check.Blocked)
-		}
+	if err := current.Inventory.Validate(bindings.Code); err != nil {
+		return nil, fmt.Errorf("currentSource inventory: %w", err)
 	}
+	plan := organizationrules.PlanSourceAudit(file, current.Inventory, bindings)
 	root, err := os.OpenRoot(project)
 	if err != nil {
 		return nil, err
