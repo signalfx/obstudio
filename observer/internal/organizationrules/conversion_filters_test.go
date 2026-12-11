@@ -118,3 +118,16 @@ func TestConversionRouteConditionsBelongToTheirAction(t *testing.T) {
 		})
 	}
 }
+
+func TestConversionDoesNotBorrowOptionalScopeAcrossActionsInOneSentence(t *testing.T) {
+	unit := SourceUnit{ID: "U", Text: "Record request.duration for routes /orders and emit health.duration for routes /health, if the route exists."}
+	order := conversionAction{Quote: "Record request.duration", Conditions: []conversionEvidence{
+		{Unit: "U", Quote: "for routes /health"},
+		{Unit: "U", Quote: "if the route exists"},
+	}}
+	health := conversionAction{Quote: "emit health.duration"}
+	rule := Rule{AppliesTo: "all_http_routes", RouteFilter: &RouteFilter{Include: []string{"/health"}, WhenPresent: true}}
+	if conversionConditionsCoveredByRule(rule, order, unit, order, health) {
+		t.Fatal("the first obligation borrowed the second obligation's optional route")
+	}
+}
