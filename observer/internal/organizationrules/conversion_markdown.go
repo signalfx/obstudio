@@ -2,6 +2,10 @@ package organizationrules
 
 import (
 	"bytes"
+	"regexp"
+	"sort"
+	"strings"
+
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -10,8 +14,6 @@ import (
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 	"golang.org/x/net/html"
-	"sort"
-	"strings"
 )
 
 type SourceLink struct {
@@ -48,12 +50,15 @@ type locatedSourceGap struct {
 }
 
 type conversionMarkdownLayout struct {
-	headings       map[int]markdownHeading
-	tables         map[int]bool
-	links          []locatedSourceLink
-	gaps           []locatedSourceGap
-	listQualifiers map[int]int
-	listEnds       map[int]int
+	headings        map[int]markdownHeading
+	tables          map[int]bool
+	tableLeadIns    map[int]int
+	metricTables    map[int][]conversionMetricRow
+	attributeTables map[int]map[string]string
+	links           []locatedSourceLink
+	gaps            []locatedSourceGap
+	listQualifiers  map[int]int
+	listEnds        map[int]int
 }
 
 // Goldmark's fenced-code Lines omit the fences, including an empty block.
@@ -130,7 +135,7 @@ func markdownConversionLayout(source string) conversionMarkdownLayout {
 		spans[node] = [2]int{start, end}
 		return start, end
 	}
-	layout := conversionMarkdownLayout{headings: map[int]markdownHeading{}, tables: map[int]bool{}, listQualifiers: map[int]int{}, listEnds: map[int]int{}}
+	layout := conversionMarkdownLayout{headings: map[int]markdownHeading{}, tables: map[int]bool{}, tableLeadIns: map[int]int{}, metricTables: map[int][]conversionMetricRow{}, attributeTables: map[int]map[string]string{}, listQualifiers: map[int]int{}, listEnds: map[int]int{}}
 	linkBytes := 0
 	// Register before Goldmark's default fenced-code parser (priority 700).
 	document := goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(parser.WithBlockParsers(util.Prioritized(fences, 699)))).Parser().Parse(text.NewReader(data))
@@ -160,6 +165,9 @@ func markdownConversionLayout(source string) conversionMarkdownLayout {
 				}
 			}
 		case *ast.Image:
+			if conversionReadableBadge(node.Destination, node.Text(data)) {
+				break
+			}
 			start, end := span(node)
 			if start >= end {
 				start, end = span(node.Parent())
@@ -197,8 +205,22 @@ func markdownConversionLayout(source string) conversionMarkdownLayout {
 		case *extast.Table:
 			start, end := span(node)
 			if start < end {
-				for line := lineAt(start); line <= lineAt(end-1); line++ {
+				first, last := lineAt(start), lineAt(end-1)
+				for line := first; line <= last; line++ {
 					layout.tables[line] = true
+				}
+				if rows := conversionMetricTableRows(node, data); len(rows) > 0 {
+					layout.metricTables[first] = rows
+				}
+				if types := conversionAttributeTableTypes(node, data); len(types) > 0 {
+					layout.attributeTables[first] = types
+				}
+				// Keep an explicit pointer to the adjacent table with its rows.
+				if lead, ok := node.PreviousSibling().(*ast.Paragraph); ok && node.Parent() == document {
+					leadStart, leadEnd := span(lead)
+					if leadStart < leadEnd && conversionTablePointer.Match(data[leadStart:leadEnd]) {
+						layout.tableLeadIns[lineAt(leadStart)] = last
+					}
 				}
 			}
 		case *ast.Link:
@@ -219,6 +241,184 @@ func markdownConversionLayout(source string) conversionMarkdownLayout {
 	})
 	sort.SliceStable(layout.gaps, func(i, j int) bool { return layout.gaps[i].offset < layout.gaps[j].offset })
 	return layout
+}
+
+var conversionTablePointer = regexp.MustCompile(`(?i)\b(?:following (?:[a-z]+ ){0,2}table|(?:[a-z]+ )?table below)\b`)
+
+// This static badge format encodes its complete label in both the URL and alt
+// text. Other images still need their contents to be supplied as source text.
+var conversionStaticTextBadge = regexp.MustCompile(`^https://img\.shields\.io/badge/-?([a-z0-9]+)-[a-z0-9]+$`)
+
+func conversionReadableBadge(destination, alt []byte) bool {
+	match := conversionStaticTextBadge.FindSubmatch(destination)
+	if len(match) != 2 {
+		return false
+	}
+	label := strings.TrimSpace(string(alt))
+	if strings.EqualFold(string(match[1]), label) {
+		return true
+	}
+	// Some static badges use initials while their alt text spells out the label.
+	words := strings.Fields(label)
+	if len(words) < 2 || len(words) != len(match[1]) {
+		return false
+	}
+	var initials strings.Builder
+	for _, word := range words {
+		initials.WriteByte(word[0])
+	}
+	return strings.EqualFold(string(match[1]), initials.String())
+}
+
+type conversionMetricRow struct {
+	Name                     string `json:"name"`
+	DataType                 string `json:"dataType,omitempty"`
+	InstrumentType           string `json:"instrumentType,omitempty"`
+	Unit                     string `json:"unit,omitempty"`
+	Temporality              string `json:"temporality,omitempty"`
+	Monotonic                *bool  `json:"monotonic,omitempty"`
+	hasUnitColumn            bool
+	hasTypeColumn            bool
+	hasTemporalityColumn     bool
+	hasMonotonicColumn       bool
+	needsAggregationGuidance bool
+	definitionOnly           bool
+}
+
+func conversionAttributeTableTypes(table *extast.Table, source []byte) map[string]string {
+	header, ok := table.FirstChild().(*extast.TableHeader)
+	if !ok {
+		return nil
+	}
+	keyColumn, typeColumn := -1, -1
+	for i, cell := 0, header.FirstChild(); cell != nil; i, cell = i+1, cell.NextSibling() {
+		switch strings.ToLower(strings.Join(strings.Fields(string(cell.Text(source))), " ")) {
+		case "key", "attribute", "attribute key":
+			keyColumn = i
+		case "value type":
+			typeColumn = i
+		}
+	}
+	if keyColumn < 0 || typeColumn < 0 {
+		return nil
+	}
+	types := map[string]string{}
+	for row := header.NextSibling(); row != nil; row = row.NextSibling() {
+		key, declared := "", ""
+		for i, cell := 0, row.FirstChild(); cell != nil; i, cell = i+1, cell.NextSibling() {
+			switch i {
+			case keyColumn:
+				key = strings.TrimSpace(string(cell.Text(source)))
+			case typeColumn:
+				declared = strings.ToLower(strings.TrimSpace(string(cell.Text(source))))
+			}
+		}
+		if key == "" || declared == "" {
+			continue
+		}
+		if declared == "int" {
+			declared = "integer"
+		}
+		if declared == "bool" {
+			declared = "boolean"
+		}
+		addConversionAttributeType(types, key, declared)
+	}
+	return types
+}
+
+func addConversionAttributeType(types map[string]string, key, declared string) {
+	if existing, seen := types[key]; seen && existing != declared {
+		// Conflicting declarations cannot establish a trusted scalar type.
+		types[key] = ""
+		return
+	}
+	types[key] = declared
+}
+
+func conversionMetricTableRows(table *extast.Table, source []byte) []conversionMetricRow {
+	header, ok := table.FirstChild().(*extast.TableHeader)
+	if !ok {
+		return nil
+	}
+	nameColumn, unitColumn, typeColumn := -1, -1, -1
+	temporalityColumn, monotonicColumn := -1, -1
+	metricHeader, instrumentColumn := false, false
+	for index, cell := 0, header.FirstChild(); cell != nil; index, cell = index+1, cell.NextSibling() {
+		label := strings.ToLower(strings.Join(strings.Fields(string(cell.Text(source))), " "))
+		switch label {
+		case "metric", "metric name":
+			metricHeader = true
+			fallthrough
+		case "name":
+			nameColumn = index
+		case "unit", "unit (ucum)":
+			unitColumn = index
+		case "temporality", "aggregation temporality":
+			temporalityColumn = index
+		case "monotonic":
+			monotonicColumn = index
+		case "instrument type", "metric type", "data type", "type":
+			typeColumn = index
+			instrumentColumn = label == "instrument type"
+			metricHeader = metricHeader || label == "instrument type" || label == "metric type"
+		}
+	}
+	if nameColumn < 0 || (unitColumn < 0 && typeColumn < 0) || (!metricHeader && unitColumn < 0) {
+		return nil
+	}
+	definitionOnly := header.ChildCount() == 3 && nameColumn >= 0 && unitColumn >= 0 && typeColumn >= 0
+	var rows []conversionMetricRow
+	for row := header.NextSibling(); row != nil; row = row.NextSibling() {
+		candidate := conversionMetricRow{
+			definitionOnly: definitionOnly,
+			hasUnitColumn:  unitColumn >= 0, hasTypeColumn: typeColumn >= 0,
+			hasTemporalityColumn: temporalityColumn >= 0, hasMonotonicColumn: monotonicColumn >= 0,
+		}
+		for index, cell := 0, row.FirstChild(); cell != nil; index, cell = index+1, cell.NextSibling() {
+			value := strings.TrimSpace(string(cell.Text(source)))
+			switch index {
+			case nameColumn:
+				candidate.Name = value
+			case unitColumn:
+				candidate.Unit = value
+			case temporalityColumn:
+				if value := strings.ToLower(value); value == "delta" || value == "cumulative" {
+					candidate.Temporality = value
+				} else if value != "" && value != "-" && value != "—" {
+					candidate.needsAggregationGuidance = true
+				}
+			case monotonicColumn:
+				switch strings.ToLower(value) {
+				case "true", "monotonic":
+					candidate.Monotonic = new(true)
+				case "false", "non-monotonic":
+					candidate.Monotonic = new(false)
+				case "", "-", "—":
+				default:
+					candidate.needsAggregationGuidance = true
+				}
+			case typeColumn:
+				switch kind := strings.ToLower(value); kind {
+				case "gauge", "histogram":
+					if instrumentColumn {
+						candidate.InstrumentType = value
+					} else {
+						candidate.DataType = kind
+					}
+				case "exponential_histogram", "sum":
+					candidate.DataType = kind
+				case "counter", "updowncounter", "asynchronous counter", "asynchronous updowncounter", "asynchronous gauge",
+					"observable counter", "observable updowncounter", "observable gauge":
+					candidate.InstrumentType = value
+				}
+			}
+		}
+		if candidate.Name != "" {
+			rows = append(rows, candidate)
+		}
+	}
+	return rows
 }
 
 func conversionHTMLHasMedia(content []byte) bool {

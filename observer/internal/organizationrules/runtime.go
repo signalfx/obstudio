@@ -364,13 +364,45 @@ type ApplicationInput struct {
 }
 
 type RequestInput struct {
-	Target         string            `json:"target"`
-	Case           string            `json:"case"`
-	Method         string            `json:"method"`
-	Path           string            `json:"path"`
-	Body           string            `json:"body,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	ExpectedStatus int               `json:"expectedStatus"`
+	Target           string                   `json:"target"`
+	Case             string                   `json:"case"`
+	Method           string                   `json:"method"`
+	Path             string                   `json:"path"`
+	Body             string                   `json:"body,omitempty"`
+	Headers          map[string]string        `json:"headers,omitempty"`
+	ExpectedStatus   int                      `json:"expectedStatus,omitempty"`
+	ExpectedResponse *HTTPResponseExpectation `json:"expectedResponse,omitempty"`
+}
+
+// HTTPResponseExpectation gives a test case an inclusive HTTP status range.
+type HTTPResponseExpectation struct {
+	MinStatus int `json:"minStatus"`
+	MaxStatus int `json:"maxStatus"`
+}
+
+func (r RequestInput) responseExpectation() (HTTPResponseExpectation, error) {
+	expected := HTTPResponseExpectation{MinStatus: r.ExpectedStatus, MaxStatus: r.ExpectedStatus}
+	if r.ExpectedResponse != nil {
+		if r.ExpectedStatus != 0 {
+			return expected, errors.New("test request must use either expectedStatus or expectedResponse")
+		}
+		expected = *r.ExpectedResponse
+	}
+	if expected.MinStatus < 200 || expected.MaxStatus > 599 || expected.MinStatus > expected.MaxStatus ||
+		r.Case == "success" && expected.MaxStatus >= 400 || r.Case == "server_error" && expected.MinStatus < 500 {
+		return expected, errors.New("test response status does not establish the required case")
+	}
+	return expected, nil
+}
+
+func (e HTTPResponseExpectation) check(status int) error {
+	if status >= e.MinStatus && status <= e.MaxStatus {
+		return nil
+	}
+	if e.MinStatus == e.MaxStatus {
+		return fmt.Errorf("test request returned %d; expected %d", status, e.MinStatus)
+	}
+	return fmt.Errorf("test request returned %d; expected HTTP status %d through %d", status, e.MinStatus, e.MaxStatus)
 }
 
 type TestInputs struct {
@@ -554,8 +586,9 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 			return Capture{}, fmt.Errorf("application shutdown path: %w", err)
 		}
 	}
-	if request.ExpectedStatus < 200 || request.ExpectedStatus > 599 || request.Case == "success" && request.ExpectedStatus >= 400 || request.Case == "server_error" && request.ExpectedStatus < 500 {
-		return Capture{}, errors.New("test response status does not establish the required case")
+	expectedResponse, err := request.responseExpectation()
+	if err != nil {
+		return Capture{}, err
 	}
 	if target.Method != "" && request.Method != target.Method {
 		return Capture{}, errors.New("test method differs from audited route")
@@ -680,11 +713,11 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	}
 	_, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
 	response.Body.Close()
-	if readErr != nil || response.StatusCode != request.ExpectedStatus {
-		if readErr != nil {
-			return data, fmt.Errorf("read test response: %w", readErr)
-		}
-		return data, fmt.Errorf("test request returned %d; expected %d", response.StatusCode, request.ExpectedStatus)
+	if readErr != nil {
+		return data, fmt.Errorf("read test response: %w", readErr)
+	}
+	if err := expectedResponse.check(response.StatusCode); err != nil {
+		return data, err
 	}
 	if app.ShutdownPath != "" {
 		shutdown, err := http.NewRequestWithContext(ctx, "POST", base+app.ShutdownPath, bytes.NewReader(nil))

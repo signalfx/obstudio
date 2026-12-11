@@ -19,6 +19,7 @@ require (
 	github.com/evanw/esbuild v0.28.0
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/godbus/dbus/v5 v5.1.0
+	github.com/giraffesyo/pdf v0.7.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/open-telemetry/opentelemetry-collector-contrib/exporter/splunkhecexporter v0.149.0
 	github.com/ulikunitz/xz v0.5.15

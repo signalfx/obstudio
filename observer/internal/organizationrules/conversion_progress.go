@@ -16,7 +16,7 @@ func WithConversionProgress(ctx context.Context, report func(ConversionProgress)
 }
 
 func reportConversionProgress(ctx context.Context, phase string, completed, total int) {
-	if report, ok := ctx.Value(conversionProgressKey{}).(func(ConversionProgress)); ok {
+	if report, ok := ctx.Value(conversionProgressKey{}).(func(ConversionProgress)); ok && report != nil {
 		report(ConversionProgress{Phase: phase, Completed: completed, Total: total})
 	}
 }

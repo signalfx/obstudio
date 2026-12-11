@@ -614,6 +614,53 @@
               "all_applications",
               "all_http_routes"
             ]
+          },
+          "routeFilter": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "methods": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]{0,31}$"
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "include": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(/[^\\x00-\\x20]*|\\*)$",
+                  "maxLength": 512
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "exclude": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(/[^\\x00-\\x20]*|\\*)$",
+                  "maxLength": 512
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "if": {
+          "required": ["routeFilter"]
+        },
+        "then": {
+          "properties": {
+            "appliesTo": {"const": "all_http_routes"}
           }
         },
         "required": [
@@ -627,6 +674,7 @@
       }
     },
     "scope": {
+      "description": "Accepted for compatibility with existing rules files.",
       "const": "organization"
     },
     "guidance": {
@@ -670,7 +718,6 @@
   },
   "required": [
     "apiVersion",
-    "scope",
     "rules"
   ],
   "additionalProperties": false,

@@ -184,14 +184,14 @@ async function ready() {
     expect(screen.getByRole("button", { name: "Change source" }).hasAttribute("disabled")).toBe(false),
   );
 }
-async function upload(name: string, text: string, type = "text/plain", chooseModel = true) {
+async function upload(name: string, contents: BlobPart, type = "text/plain", chooseModel = true) {
   const user = userEvent.setup();
   if (screen.queryByRole("button", { name: "Change source" })) await user.click(screen.getByRole("button", { name: "Change source" }));
   await user.click(screen.getByRole("radio", { name: "Local file" }));
   await user.click(screen.getByRole("button", { name: "Choose file" }));
   await user.upload(
     screen.getByLabelText("Choose file", { selector: "input" }),
-    new File([text], name, { type }),
+    new File([contents], name, { type }),
   );
   if (chooseModel && screen.queryByRole("combobox", {name: "Model"})) {
     await screen.findByRole("option", {name:"Test model"});
@@ -262,6 +262,19 @@ describe("simple organization rules workspace", () => {
     expect(saveButton().textContent).toBe("Save rules");
     expect(saveButton().getAttribute("aria-disabled")).toBe("false");
     expect(screen.queryByText("Rules saved.")).toBeNull();
+  });
+  it("saves a rule with route filters without adding the legacy scope field", async () => {
+    await ready();
+    const routeFilter = { methods: ["POST"], include: ["/orders/{id}"], exclude: ["/ready"] };
+    const yaml = JSON.stringify({
+      apiVersion: "obstudio.rules/v1alpha5",
+      rules: [{ ...rule, routeFilter }],
+    });
+    fireEvent.change(editor(), { target: { value: yaml } });
+    await userEvent.click(saveButton());
+    await screen.findByRole("button", { name: "Saved" });
+    expect(saved).toBe(yaml);
+    expect(requests.find(request => request.action === "save")?.body.yaml).toBe(yaml);
   });
   it("keeps failed saves editable and retries with the same button without showing success", async () => {
     await ready();
@@ -449,6 +462,54 @@ describe("simple organization rules workspace", () => {
       expect(saveButton().getAttribute("aria-disabled")).toBe("false");
     },
   );
+  it.each([
+    ["policy.PDF", "pdf"],
+    ["policy.docx", "docx"],
+  ])("converts %s through the existing file picker and previews extracted text", async (name, format) => {
+    await ready();
+    await upload(name, new Uint8Array([255, 254, 0, 42]));
+    await screen.findByRole("heading", { name });
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    await screen.findByText("Draft ready. Review rules before saving.");
+    expect(requests.find(request => request.action === "convert")?.body.source).toEqual({
+      name, format, content: "", data: "//4AKg==", issues: [],
+    });
+    expect(editor().value).toBe(conversion.yaml);
+    await userEvent.click(screen.getByRole("tab", { name: "Original document" }));
+    expect(screen.getByText(conversion.original)).toBeTruthy();
+    expect(screen.queryByText("//4AKg==")).toBeNull();
+  });
+  it("keeps an unfinished PDF upload available for retry after reopening", async () => {
+    let state: unknown = null;
+    vi.spyOn(transport, "readObserverViewState").mockImplementation(async () => state);
+    vi.spyOn(transport, "writeObserverViewState").mockImplementation(async (_key, value) => { state = value; return true; });
+    const previousRules = saved;
+    conversion = {
+      ...conversion,
+      yaml: "",
+      status: "needs_review",
+      issues: [{ kind: "unreadable", source: "PDF page 1", reason: "Part of the page is scanned." }],
+      coverage: { units: 1, accounted: 1, completeness: "partial", byOutcome: {} },
+    };
+    await ready();
+    await upload("policy.pdf", new Uint8Array([255, 254, 0, 42]));
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    await screen.findByText("Conversion is unfinished. Try converting the document again.");
+    await waitFor(() => expect(state).toMatchObject({
+      source: { format: "pdf", data: "//4AKg==" },
+      conversion: { original: conversion.original },
+    }));
+    cleanup();
+    await ready();
+    await userEvent.click(screen.getByRole("tab", { name: "Original document" }));
+    expect(screen.getByText(conversion.original)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    await screen.findByText("Conversion is unfinished. Try converting the document again.");
+    const attempts = requests.filter(request => request.action === "convert");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].body.source).toEqual(attempts[0].body.source);
+    expect(saved).toBe(previousRules);
+  });
   it("reports a complete non-policy document without a fabricated rules file or validation error", async () => {
     conversion = {
       ...conversion,
@@ -536,10 +597,10 @@ describe("simple organization rules workspace", () => {
     await screen.findByRole("button", { name: "Saved" });
     expect(saved).toBe(updated);
   });
-  it("ignores a late conversion response after cancellation and permits a fresh retry", async () => {
+  it("opens a PDF draft that Studio completed before cancellation", async () => {
     await ready();
     const originalRules = saved;
-    await upload("policy.md", "Required telemetry.");
+    await upload("policy.pdf", new Uint8Array([255, 254, 0, 42]));
     let finish!: (result: Conversion) => void;
     let signal: AbortSignal | undefined;
     conversionOperation.run.mockImplementationOnce((_action, _input, current: AbortSignal) => {
@@ -552,14 +613,9 @@ describe("simple organization rules workspace", () => {
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("Stopping conversion…");
     expect(screen.getByRole("button", { name: "Cancel conversion" }).getAttribute("aria-disabled")).toBe("true");
     await act(async () => finish(conversion));
-    await screen.findByText("Conversion stopped. Your document is ready to retry.");
-    expect(screen.queryByText("Draft ready. Review rules before saving.")).toBeNull();
-    expect(editor().value).toBe(originalRules);
-    expect(screen.getByRole("heading", { name: "policy.md" })).toBeTruthy();
-    expect(saved).toBe(originalRules);
-    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
     await screen.findByText("Draft ready. Review rules before saving.");
-    expect(editor().value).toContain("CONVERTED-RULE");
+    expect(screen.queryByText("Conversion stopped. Your document is ready to retry.")).toBeNull();
+    expect(editor().value).toBe(conversion.yaml);
     expect(saved).toBe(originalRules);
   });
   it("keeps an empty failed conversion distinct from a non-policy document", async () => {
