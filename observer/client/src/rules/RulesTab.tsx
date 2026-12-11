@@ -451,10 +451,12 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
       conversionAbort.current = null;
       setConvertingSince(null);
     }
-    if (controller.signal.aborted) {
+    if (result) {
+      await openConversion(result, localImport);
+    } else {
       setMessage("Conversion stopped. Your document is ready to retry.");
       setFocusTarget("document");
-    } else if (result) await openConversion(result, localImport);
+    }
   }
   function cancelConversion() {
     const controller = conversionAbort.current;

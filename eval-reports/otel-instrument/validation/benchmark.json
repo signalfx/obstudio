@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-instrument",
-    "run_id": "20261211T204730488115Z",
+    "run_id": "20261211T205749810244Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -1026,7 +1026,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "ba16bfd65e5eecbf84f4c1fb786ef48100878d30bb0edfc6550b0140d2fd0694",
+    "digest": "fbe934ff041aeec807c81accda4b8d66e9ec5c23d66b7d1abb498668596683de",
     "eval_kinds": [
       "rubric",
       "runtime",
@@ -1206,8 +1206,8 @@
       "observer/client/src/rules/ModelSelector.tsx": "9577a6dceeba6c766c0ceb0c7f25345a0d302146bb4cffd20b89bc9a3921f08b",
       "observer/client/src/rules/RulesSourceSettings.test.tsx": "3d43f7e249c0c6543320ea7bb02894fa1a9136df14bd78ed138eb2aec260a541",
       "observer/client/src/rules/RulesSourceSettings.tsx": "ac5df5cf9daba9057b5427cb9aa3466b831012762b4df4a618be55c39e1247e8",
-      "observer/client/src/rules/RulesTab.test.tsx": "18f7e8e379c9d1be23d418d1304228594e78eadec3191c590646877844ab3bb5",
-      "observer/client/src/rules/RulesTab.tsx": "1b04439d316cbc0977eeae6922865667a730d4693e97b75b6758d364b5eb3462",
+      "observer/client/src/rules/RulesTab.test.tsx": "6b12f5f2fc23029b8e91abf627588b3137dd7595ce0e6ab554de029c12af22b2",
+      "observer/client/src/rules/RulesTab.tsx": "f21251ee0f9cd847fd5ce5f31df071ee4002c6dcf9e4ef10f215e5cef0308c1a",
       "observer/client/src/rules/SavedConnection.test.tsx": "0022642453857ac2bcff1a3c4a9af7ca8f2894efe6d490c0d1d800d66671d9f2",
       "observer/client/src/rules/SavedConnection.tsx": "5855a8bca791abd05e9ccce6b9142eb391e88317ae5fc0912563912284a776e1",
       "observer/client/src/rules/SignInHandoff.test.tsx": "c221c1a1dd2d4d2a5430ae5e7173be959b6fa3dac9244597b3859a205e4364ae",

@@ -584,10 +584,10 @@ describe("simple organization rules workspace", () => {
     await screen.findByRole("button", { name: "Saved" });
     expect(saved).toBe(updated);
   });
-  it("ignores a late conversion response after cancellation and permits a fresh retry", async () => {
+  it("opens a PDF draft that Studio completed before cancellation", async () => {
     await ready();
     const originalRules = saved;
-    await upload("policy.md", "Required telemetry.");
+    await upload("policy.pdf", new Uint8Array([255, 254, 0, 42]));
     let finish!: (result: Conversion) => void;
     let signal: AbortSignal | undefined;
     conversionOperation.run.mockImplementationOnce((_action, _input, current: AbortSignal) => {
@@ -600,14 +600,9 @@ describe("simple organization rules workspace", () => {
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("Stopping conversion…");
     expect(screen.getByRole("button", { name: "Cancel conversion" }).getAttribute("aria-disabled")).toBe("true");
     await act(async () => finish(conversion));
-    await screen.findByText("Conversion stopped. Your document is ready to retry.");
-    expect(screen.queryByText("Draft ready. Review rules before saving.")).toBeNull();
-    expect(editor().value).toBe(originalRules);
-    expect(screen.getByRole("heading", { name: "policy.md" })).toBeTruthy();
-    expect(saved).toBe(originalRules);
-    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
     await screen.findByText("Draft ready. Review rules before saving.");
-    expect(editor().value).toContain("CONVERTED-RULE");
+    expect(screen.queryByText("Conversion stopped. Your document is ready to retry.")).toBeNull();
+    expect(editor().value).toBe(conversion.yaml);
     expect(saved).toBe(originalRules);
   });
   it("keeps an empty failed conversion distinct from a non-policy document", async () => {
