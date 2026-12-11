@@ -620,6 +620,10 @@
             "minProperties": 1,
             "additionalProperties": false,
             "properties": {
+              "whenPresent": {
+                "type": "boolean",
+                "description": "Apply only when at least one route matches a complete audit."
+              },
               "methods": {
                 "type": "array",
                 "items": {
