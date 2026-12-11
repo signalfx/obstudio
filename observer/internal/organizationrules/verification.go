@@ -150,37 +150,39 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 		if rule.AppliesTo == "all_http_routes" || rule.Target == "http.route" {
 			targets = inventory.Routes
 		}
-		ruleProblem := problem
+		var filterProblem string
 		filter := rule.RouteFilter
 		if filter != nil {
 			targets = slices.DeleteFunc(slices.Clone(targets), func(target Target) bool {
 				methodKnown := auditedHTTPMethod.MatchString(target.Method)
 				routeKnown := auditedHTTPRoute.MatchString(target.Route)
 				if !methodKnown || !routeKnown {
-					if ruleProblem == "" && (!methodKnown || filter.matchesMethod(target.Method)) &&
+					if (!methodKnown || filter.matchesMethod(target.Method)) &&
 						(!routeKnown || filter.matchesTemplate(target.Route)) {
-						ruleProblem = "audit routes need explicit HTTP methods and templates to evaluate this filter"
+						filterProblem = "audit routes need explicit HTTP methods and templates to evaluate this filter"
 					}
 					return true
 				}
 				return !filter.matches(target.Method, target.Route)
 			})
 		}
-		if len(targets) == 0 {
-			if filter != nil && filter.WhenPresent && ruleProblem == "" && inventory.Complete && inventory.Routes != nil {
+		if len(targets) == 0 || filterProblem != "" && problem == "" {
+			if filter != nil && filter.WhenPresent && problem == "" && filterProblem == "" && inventory.Complete && inventory.Routes != nil {
 				report.NotApplicableRules = append(report.NotApplicableRules, rule.ID)
 				continue
 			}
-			targets = []Target{{ID: "missing-target"}}
+			targets = append(targets, Target{ID: "missing-target"})
 		}
 		for _, target := range targets {
 			for _, testCase := range rule.Cases {
-				blocked := ruleProblem
+				blocked := problem
 				if target.ID == "missing-target" {
 					switch {
 					case filter == nil:
 						blocked = "rule has no audited application or route"
 					case blocked != "":
+					case filterProblem != "":
+						blocked = filterProblem
 					case filter.WhenPresent:
 						blocked = "audit inventory is incomplete; cannot determine whether the route exists"
 					default:
