@@ -108,6 +108,8 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 	source := strings.Replace(filteredRule, "    routeFilter:\n", "    routeFilter:\n      whenPresent: true\n", 1)
 	wildcard := match
 	wildcard.Method = "*"
+	invalidTemplate := match
+	invalidTemplate.Route = "orders/{id}"
 	for _, test := range []struct {
 		name, codeHash string
 		routes         []Target
@@ -119,6 +121,7 @@ func TestWhenPresentRequiresCompleteCurrentRouteInventory(t *testing.T) {
 		{name: "matching route", routes: []Target{nonmatch, match}, complete: true, rules: source, checks: 1},
 		{name: "another method only", routes: []Target{nonmatch}, complete: true, rules: source, skip: true},
 		{name: "no HTTP routes", routes: []Target{}, complete: true, rules: source, skip: true},
+		{name: "invalid route template", routes: []Target{invalidTemplate}, complete: true, rules: source, checks: 1, blocked: true},
 		{name: "ambiguous method", routes: []Target{wildcard}, complete: true, rules: source, checks: 1, blocked: true},
 		{name: "missing route list", complete: true, rules: source, checks: 1, blocked: true},
 		{name: "incomplete scan", routes: []Target{nonmatch}, rules: source, checks: 1, blocked: true},
