@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 var conversionMethodClause = regexp.MustCompile(`^(?:(?i:only for|only on|for|on|only) )?([A-Z][A-Z0-9!#$%&'*+.^_|` + "`" + `~-]*(?:(?:, ?| and )[A-Z][A-Z0-9!#$%&'*+.^_|` + "`" + `~-]*)*)(?: (?i:HTTP))? (?i:methods?|requests?|routes?)$`)
@@ -90,7 +91,13 @@ func optionalRouteScopeFullyCited(unit SourceUnit, conditions []conversionEviden
 			remaining = strings.Replace(remaining, condition.Quote, " ", 1)
 		}
 	}
-	remaining = strings.Join(strings.Fields(strings.ReplaceAll(remaining, "`", "")), " ")
+	remaining = strings.Map(func(r rune) rune {
+		if r == '`' || unicode.Is(unicode.Quotation_Mark, r) {
+			return -1
+		}
+		return r
+	}, remaining)
+	remaining = strings.Join(strings.Fields(remaining), " ")
 	return !uncitedRouteQualifier.MatchString(remaining)
 }
 
