@@ -93,6 +93,7 @@ type Verification struct {
 	Status             string               `json:"status"`
 	Reason             string               `json:"reason,omitempty"`
 	Bindings           Bindings             `json:"bindings"`
+	CurrentBindings    *Bindings            `json:"currentBindings,omitempty"`
 	Checks             []RequiredCheck      `json:"checks"`
 	NotApplicableRules []string             `json:"notApplicableRules,omitempty"`
 	Guidance           []GuidanceAssessment `json:"guidance,omitempty"`
@@ -494,6 +495,7 @@ func matchesInteger(assertion map[string]any, value int64) bool {
 // Finish requires a current PASS for every unblocked planned check. Resumed
 // history cannot complete a stale or currently blocked plan.
 func (report *Verification) Finish(current Bindings) {
+	report.CurrentBindings = &current
 	defer func() {
 		if len(report.Guidance) == 0 {
 			return
@@ -505,13 +507,7 @@ func (report *Verification) Finish(current Bindings) {
 		}
 		report.GuidanceStatus = "agent_reviewed"
 		for _, g := range report.Guidance {
-			validEvidence := len(g.Evidence) > 0
-			for _, evidence := range g.Evidence {
-				if strings.TrimSpace(evidence.Path) == "" || evidence.Line < 1 || strings.TrimSpace(evidence.Quote) == "" {
-					validEvidence = false
-				}
-			}
-			if report.Bindings != current || g.Bindings != current || guidanceReview(g.Review) == "human" || !validEvidence {
+			if report.Bindings != current || !guidanceHasCurrentEvidence(g, current) {
 				report.GuidanceStatus = "not_assessed"
 				continue
 			}

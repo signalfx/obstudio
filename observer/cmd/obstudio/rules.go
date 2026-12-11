@@ -49,6 +49,7 @@ func newRulesCmd() *cobra.Command {
 		},
 	}
 	root.AddCommand(importCommand, validateCommand)
+	root.AddCommand(newRulesConvertCmd(), newRulesModelsCmd())
 	return root
 }
 
