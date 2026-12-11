@@ -84,7 +84,14 @@ func completeRouteFilterClause(unit SourceUnit, quote string, conditions []conve
 		return false
 	}
 	for before, after, found := strings.Cut(unit.Text, quote); found; before, after, found = strings.Cut(after, quote) {
-		if conversionNegatedFilterContext.MatchString(before) {
+		context := strings.TrimSpace(before)
+		if previous, separated := strings.CutSuffix(context, ","); separated && slices.ContainsFunc(conditions, func(item conversionEvidence) bool {
+			return item.Unit == unit.ID && item.Quote != "" && strings.HasSuffix(strings.TrimSpace(previous), item.Quote)
+		}) {
+			// The previous cited qualifier is checked against its own context.
+			context = ""
+		}
+		if conversionNegatedFilterContext.MatchString(context) {
 			continue
 		}
 		if after == "" || strings.HasPrefix(after, "\n\n") {

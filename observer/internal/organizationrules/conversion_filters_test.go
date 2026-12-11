@@ -59,6 +59,7 @@ func TestConversionRejectsIncompleteOrOverlappingRouteClauses(t *testing.T) {
 		filter       RouteFilter
 		accepted     bool
 	}{
+		{"optional route with exclusion", "Record duration for routes /orders and /ready, except /ready, if those routes exist.", []string{"for routes /orders and /ready", "except /ready", "if those routes exist"}, RouteFilter{Include: []string{"/orders", "/ready"}, Exclude: []string{"/ready"}, WhenPresent: true}, true},
 		{"optional route", "Record duration for routes `/orders`, if those routes exist.", []string{"for routes `/orders`", "if those routes exist"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, true},
 		{"invented optional route", "Record duration for routes `/orders`.", []string{"for routes `/orders`"}, RouteFilter{Include: []string{"/orders"}, WhenPresent: true}, false},
 		{"discarded optional route", "Record duration for routes `/orders`, if those routes exist.", []string{"for routes `/orders`", "if those routes exist"}, RouteFilter{Include: []string{"/orders"}}, false},
