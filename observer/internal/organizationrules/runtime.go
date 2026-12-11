@@ -432,13 +432,14 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	for _, check := range report.Checks {
 		history[check.ID] = check.Attempts
 	}
+	// A run can record failures before the final input check can confirm a pass.
+	report.Status = "BLOCKED"
 	for index := range report.Checks {
 		if err := ctx.Err(); err != nil {
 			for remaining := index; remaining < len(report.Checks); remaining++ {
 				check := &report.Checks[remaining]
 				check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: "verification interrupted before this check completed"})
 			}
-			report.Status = "BLOCKED"
 			if persist != nil {
 				if persistErr := persist(*report); persistErr != nil {
 					return errors.Join(err, persistErr)
@@ -508,7 +509,9 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 			}
 		}
 		check.Attempts = append(history[check.ID], attempt)
-		report.Status = "BLOCKED"
+		if attempt.Status == "FAIL" {
+			report.Status = "FAIL"
+		}
 		if persist != nil {
 			if err := persist(*report); err != nil {
 				return err

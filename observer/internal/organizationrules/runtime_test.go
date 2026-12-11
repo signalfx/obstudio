@@ -485,37 +485,61 @@ func TestTypedRuntimeBlocksUnprovenContainerEvidence(t *testing.T) {
 }
 
 func TestTypedRuntimeCancellationPreservesHistoryAndUnfinishedChecks(t *testing.T) {
-	root := runtimeSDKFixture(t)
-	file, inventory, bindings, _ := verificationFixture(t)
-	inventory.Routes[0].Route = "/orders/{id}"
-	bindings = runtimeSourceBindings(t, root, bindings)
-	inventory.CodeHash = bindings.Code
-	report := Plan(file, inventory, bindings)
-	for index := range report.Checks {
-		check := &report.Checks[index]
-		check.Attempts = []Attempt{{Bindings: bindings, Rule: check.Rule, Target: check.Target, Status: "PASS", Reason: "prior attempt"}}
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	persisted := 0
-	err := RunChecks(ctx, root, &report, runtimeSDKInputs(nil), RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 60, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}, func(Verification) error { persisted++; cancel(); return nil })
-	if !errors.Is(err, context.Canceled) {
-		t.Fatal("cancellation did not reach caller", err)
-	}
-	report.Finish(bindings)
-	if report.Status != "BLOCKED" || persisted == 0 {
-		t.Fatal("interrupted verification reused prior PASS", report.Status)
-	}
-	for index, check := range report.Checks {
-		if len(check.Attempts) != 2 || check.Attempts[0].Reason != "prior attempt" {
-			t.Fatal("lost prior attempt history", check.ID)
-		}
-		if index == 0 && check.Attempts[1].Status != "PASS" {
-			t.Fatal("completed runtime attempt lost its PASS", check.ID)
-		}
-		if index > 0 && !strings.Contains(check.Attempts[1].Reason, "interrupted") {
-			t.Fatal("remaining check did not stay unfinished", check.ID)
-		}
+	for _, test := range []struct {
+		name        string
+		env         map[string]string
+		wantCheck   string
+		wantSummary string
+	}{
+		{name: "completed_pass", wantCheck: "PASS", wantSummary: "BLOCKED"},
+		{name: "completed_failure", env: map[string]string{"SOURCE_RESOURCE_MODE": "default_service"}, wantCheck: "FAIL", wantSummary: "FAIL"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := runtimeSDKFixture(t)
+			file, inventory, bindings, _ := verificationFixture(t)
+			inventory.Routes[0].Route = "/orders/{id}"
+			bindings = runtimeSourceBindings(t, root, bindings)
+			inventory.CodeHash = bindings.Code
+			report := Plan(file, inventory, bindings)
+			for index := range report.Checks {
+				check := &report.Checks[index]
+				check.Attempts = []Attempt{{Bindings: bindings, Rule: check.Rule, Target: check.Target, Status: "PASS", Reason: "prior attempt"}}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			var saved Verification
+			writes := 0
+			persist := func(value Verification) error {
+				saved = value
+				writes++
+				if writes == 1 {
+					cancel()
+				}
+				return nil
+			}
+			config := RuntimeConfig{Sampling: "always_on", TimeoutSeconds: 60, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}
+			err := RunChecks(ctx, root, &report, runtimeSDKInputs(test.env), config, persist)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal("cancellation did not reach caller", err)
+			}
+			if writes != 2 || saved.Status != test.wantSummary {
+				t.Fatalf("saved summary = %q in %d writes, want %q in 2 writes", saved.Status, writes, test.wantSummary)
+			}
+			for index, check := range saved.Checks {
+				if len(check.Attempts) != 2 || check.Attempts[0].Reason != "prior attempt" {
+					t.Fatal("lost prior attempt history", check.ID)
+				}
+				attempt := check.Attempts[1]
+				if index == 0 {
+					if attempt.Status != test.wantCheck || attempt.Capture == nil || !attempt.Capture.Complete {
+						t.Fatalf("completed check status = %q, want %q with a complete capture: %s", attempt.Status, test.wantCheck, attempt.Reason)
+					}
+				} else if attempt.Status != "BLOCKED" || !strings.Contains(attempt.Reason, "interrupted") {
+					t.Fatalf("unfinished check status = %q, want BLOCKED with interruption reason: %s", attempt.Status, attempt.Reason)
+				}
+			}
+		})
 	}
 }
 
