@@ -32,6 +32,27 @@ def report():
 
 
 class SummaryTests(unittest.TestCase):
+    def test_optional_route_keeps_passing_runtime_summary(self):
+        row = {"ruleId": "R1", "status": "NOT_APPLICABLE", "reason": "No matching route"}
+        for outcome in ({"runtime": {"status": "PASS", "checks": [row]}}, {"submittedChecks": [row]}):
+            with self.subTest(outcome=outcome):
+                report = {"status": "PASS", **outcome}
+                text = ci_summary.render_summary(report, "a" * 40, "https://git.example/report")
+                self.assertIn("| R1 | Not applicable | No matching route |", text)
+        self.assertEqual(ci_summary.render_summary({"status": "PASS"}, "a" * 40, "https://git.example/report"), "")
+
+    def test_optional_route_is_visible_without_a_failure(self):
+        report = {
+            "status": "PASS",
+            "instrumentation": {"status": "PASS", "checks": [
+                {"ruleId": "R1", "status": "NOT_APPLICABLE", "reason": "No matching HTTP route"},
+            ]},
+            "runtime": {"status": "NOT_APPLICABLE"},
+        }
+        text = ci_summary.render_summary(report, "a" * 40, "https://git.example/report")
+        self.assertIn("| R1 | Not applicable | No matching HTTP route |", text)
+        self.assertIn("0 passed · 0 failed · 0 blocked · 1 not applicable", text)
+
     def test_totals_and_problems_are_visible_and_passing_checks_are_collapsed(self):
         text = ci_summary.render_summary(report(), REVISION, URL)
         self.assertIn("## Organization standards", text)

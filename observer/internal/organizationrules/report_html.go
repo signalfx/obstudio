@@ -222,7 +222,8 @@ func WriteReportHTMLAt(root, jsonPath string, value any, suppliedLabels ...map[s
 			CodeChanges        []string        `json:"codeChanges"`
 			RemainingGaps      []string        `json:"remainingGaps"`
 		} `json:"findings"`
-		Checks []RequiredCheck `json:"checks"`
+		Checks             []RequiredCheck `json:"checks"`
+		NotApplicableRules []string        `json:"notApplicableRules"`
 	}
 	if err := json.Unmarshal(encoded, &report); err != nil {
 		return err
@@ -274,6 +275,11 @@ func WriteReportHTMLAt(root, jsonPath string, value any, suppliedLabels ...map[s
 		for _, check := range report.Checks {
 			status, reason := check.result(current)
 			row(check.Rule.ID, check.FindingID, check.Target, check.Case, status, reason)
+		}
+	}
+	if report.CurrentBindings == nil || *report.CurrentBindings == report.Bindings {
+		for _, id := range report.NotApplicableRules {
+			row(id, "", Target{}, "", "Not applicable", NoMatchingRouteReason)
 		}
 	}
 	fmt.Fprint(&section, "</tbody></table></div></section>", end)

@@ -50,7 +50,10 @@ def install(archive, digest, destination):
                 with package.extractfile(member) as source, target.open("wb") as output:
                     shutil.copyfileobj(source, output)
                 target.chmod(member.mode & 0o777)
-        required = {"bin/obstudio", "run.sh", "run-package.sh", "policy/rules.yaml", "policy/configuration.json"}
+        required = {
+            "bin/obstudio", "run.sh", "run-package.sh", "report_directory.py",
+            "policy/rules.yaml", "policy/configuration.json",
+        }
         if not required.issubset(names):
             raise ValueError("Bundle is missing required runner files")
         staging.chmod(0o755)

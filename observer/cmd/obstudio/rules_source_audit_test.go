@@ -756,3 +756,26 @@ func TestSourceAuditConfigurationInputBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceAuditShowsOptionalRouteApplicability(t *testing.T) {
+	project, file, _, _ := sourceAuditFixture(t)
+	file.Rules = file.Rules[:1]
+	file.Rules[0].RouteFilter = &organizationrules.RouteFilter{Include: []string{"/orders"}, WhenPresent: true}
+	for _, complete := range []bool{true, false} {
+		inventory := organizationrules.Inventory{CodeHash: "code", Complete: complete, Routes: []organizationrules.Target{}}
+		bindings := organizationrules.Bindings{Rules: file.Hash, Code: inventory.CodeHash}
+		plan := organizationrules.PlanSourceAudit(file, inventory, bindings)
+		section, err := compileOrganizationSourceAudit(project, file, plan, nil, organizationAuditSection{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(section.Findings) != 0 || len(section.Coverage) != 1 {
+			t.Fatalf("applicability must appear as coverage without a finding: %+v", section)
+		}
+		row := section.Coverage[0]
+		if complete && (row.Status != "not_applicable" || row.Target.ID != "" || row.Case != "") ||
+			!complete && (row.Status != "not_assessed" || !strings.Contains(row.Reason, "incomplete")) {
+			t.Fatalf("complete=%t: unexpected coverage row %+v", complete, row)
+		}
+	}
+}

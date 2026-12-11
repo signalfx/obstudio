@@ -7,30 +7,30 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | organization-rules |
-| Run ID | 20261209T185221884218Z |
+| Run ID | 20261211T214611231737Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
 | Workers | 1 |
-| Config | evals/codex-evals.toml |
+| Config | evals/codex-evals.organization-rules.toml |
 
 ## Rubric Summary
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-source-assessment | go/chi-basic | 1 | 100% (8/8), avg score 100 | 130.3K | 3.0m | - | - | - |
+| with_skill | go/chi-basic/qual/organization-rules-conversion-meaning | go/chi-basic | 1 | 100% (6/6), avg score 100 | 406.3K | 4.2m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-source-assessment | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 124219 | 110592 | 0 | 6126 | 619 | unknown | 130345 |
+| with_skill | go/chi-basic/qual/organization-rules-conversion-meaning | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 399241 | 381184 | 0 | 7077 | 488 | unknown | 406318 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-source-assessment | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 164687 | 128768 | 0 | 1740 | 209 | unknown | 166427 |
+| with_skill | go/chi-basic/qual/organization-rules-conversion-meaning | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 229555 | 175616 | 0 | 1623 | 50 | unknown | 231178 |
 
 ## Rubric Failures
 

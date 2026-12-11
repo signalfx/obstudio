@@ -352,6 +352,22 @@ fi
             self.assertIn("Mode must be basic, agent, auto, or runtime", result.stderr)
             self.assertFalse(reports.exists())
 
+    def test_install_rejects_bundle_missing_report_directory_helper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, _ = self.build(root)
+            incomplete = root / "incomplete.tar.gz"
+            with tarfile.open(archive, "r:gz") as original, tarfile.open(incomplete, "w:gz") as bundle:
+                for member in original.getmembers():
+                    if member.name != "report_directory.py":
+                        with original.extractfile(member) as source:
+                            bundle.addfile(member, source)
+            destination = root / "installed"
+            digest = hashlib.sha256(incomplete.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "missing required runner files"):
+                installer.install(incomplete, digest, destination)
+            self.assertFalse(destination.exists())
+
     def test_invalid_archive_members_are_rejected_without_partial_install(self):
         for name, link in [("../escape", False), ("/absolute", False), ("linked", True)]:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:

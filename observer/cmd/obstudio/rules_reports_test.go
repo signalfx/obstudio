@@ -763,3 +763,74 @@ func TestOrganizationAuditRenderKeepsOnlyCurrentSelection(t *testing.T) {
 		t.Fatal("rendering changed the saved selection", err)
 	}
 }
+
+func TestStudioOptionalRouteReportsPreserveDiscoveryOutcome(t *testing.T) {
+	for _, complete := range []bool{true, false} {
+		t.Run(fmt.Sprintf("complete=%t", complete), func(t *testing.T) {
+			project, inputs := t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(project, "source.go"), []byte("package application\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx := organizationrules.WithSourceAdapter(context.Background(), &exportedCISource{})
+			code, _, err := organizationrules.CodeIdentity(ctx, project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := []byte(`apiVersion: obstudio.rules/v1alpha5
+rules:
+  - id: R1
+    description: Record order duration on POST routes.
+    appliesTo: all_http_routes
+    cases: [success]
+    routeFilter:
+      methods: [POST]
+      include: ["/orders"]
+      whenPresent: true
+    check: {type: metric.required, name: order.duration}
+`)
+			inventory := organizationrules.Inventory{Complete: complete, CodeHash: code, Routes: []organizationrules.Target{}}
+			audit, _ := json.Marshal(map[string]any{"inventory": inventory})
+			for name, data := range map[string][]byte{
+				"rules.yaml": rules, "audit.json": audit,
+				"inputs.json":        []byte(`{"applications":{},"requests":[]}`),
+				"configuration.json": []byte(`{"sampling":"always_on","timeoutSeconds":1,"isolation":"process"}`),
+			} {
+				if err := os.WriteFile(filepath.Join(inputs, name), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Seed a prior report for an application that previously had the route.
+			// A complete current audit can show absence without reusing that check.
+			prior := organizationrules.Verification{Checks: []organizationrules.RequiredCheck{{
+				ID: "prior", Rule: organizationrules.Rule{ID: "R1"}, Case: "success",
+				Target: organizationrules.Target{ID: "old-order", Method: "POST", Route: "/orders"},
+			}}}
+			verification := filepath.Join(inputs, "otel-verify.json")
+			if err := organizationrules.MergeSection(verification, "organization_rules", prior, inputs); err != nil {
+				t.Fatal(err)
+			}
+			command := newRulesExecutionCommands()[0]
+			command.SetOut(io.Discard)
+			command.SetErr(io.Discard)
+			command.SetArgs([]string{
+				"--project", project, "--rules", filepath.Join(inputs, "rules.yaml"),
+				"--audit", filepath.Join(inputs, "audit.json"), "--test-inputs", filepath.Join(inputs, "inputs.json"),
+				"--configuration", filepath.Join(inputs, "configuration.json"), "--output", verification,
+				"--instrumentation-output", filepath.Join(inputs, "otel-instrumentation.json"),
+			})
+			if err := command.ExecuteContext(ctx); (err == nil) != complete {
+				t.Fatalf("unexpected verifier exit: %v", err)
+			}
+			for _, name := range []string{"otel-verify.html", "otel-instrumentation.html"} {
+				report, err := os.ReadFile(filepath.Join(inputs, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if complete && !bytes.Contains(report, []byte(">Not applicable</strong>")) ||
+					!complete && (!bytes.Contains(report, []byte(">BLOCKED</strong>")) || bytes.Contains(report, []byte(">Not applicable</strong>"))) {
+					t.Fatalf("wrong applicability status in %s: %s", name, report)
+				}
+			}
+		})
+	}
+}

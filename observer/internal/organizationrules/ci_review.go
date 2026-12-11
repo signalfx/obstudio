@@ -42,11 +42,15 @@ type CIInstrumentationSummary struct {
 
 func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File, verification *Verification) CIGateReport {
 	bindings := verification.Bindings
+	current := bindings
+	if verification.CurrentBindings != nil {
+		current = *verification.CurrentBindings
+	}
 	report := CIGateReport{Mode: "runtime", Revision: revision, RulesHash: file.Hash, RulesVersion: file.APIVersion, CodeHash: bindings.Code, Bindings: &bindings, Status: "BLOCKED", Issues: []CIIssue{}}
 	inputsBlocked := verification.ChecksStatus == "BLOCKED" && verification.ChecksReason != ""
 	machine := *verification
 	machine.Guidance = nil
-	machine.Finish(bindings)
+	machine.Finish(current)
 	summary := &CIRuntimeSummary{Status: machine.Status, Checks: []CIRuntimeCheck{}}
 	if len(file.Rules) == 0 && len(machine.Checks) == 0 {
 		summary.Status = "NOT_RUN"
@@ -59,7 +63,7 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 	}
 	seen := map[string]bool{}
 	for _, check := range machine.Checks {
-		status, reason := check.result(bindings)
+		status, reason := check.result(current)
 		row := CIRuntimeCheck{ID: check.ID, RuleID: check.Rule.ID, Target: check.Target, Case: check.Case, Status: status, Reason: reason}
 		if check.Blocked == "" && len(check.Attempts) > 0 {
 			last := check.Attempts[len(check.Attempts)-1]
@@ -81,8 +85,18 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 		seen[check.Rule.ID] = true
 		summary.Checks = append(summary.Checks, row)
 	}
+	skipped := make(map[string]bool, len(machine.NotApplicableRules))
+	if current == bindings {
+		for _, id := range machine.NotApplicableRules {
+			skipped[id] = true
+		}
+	}
 	for _, rule := range file.Rules {
-		if !seen[rule.ID] {
+		if !seen[rule.ID] && rule.RouteFilter != nil && rule.RouteFilter.WhenPresent && skipped[rule.ID] {
+			summary.Checks = append(summary.Checks, CIRuntimeCheck{
+				RuleID: rule.ID, Status: "NOT_APPLICABLE", Reason: NoMatchingRouteReason,
+			})
+		} else if !seen[rule.ID] {
 			if summary.Status != "FAIL" {
 				summary.Status = "BLOCKED"
 			}
@@ -113,7 +127,7 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 	}
 
 	if !inputsBlocked {
-		verification.Finish(bindings)
+		verification.Finish(current)
 	}
 	if summary.Status == "FAIL" {
 		report.Status = "FAIL"

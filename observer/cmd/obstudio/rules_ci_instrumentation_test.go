@@ -17,10 +17,21 @@ import (
 
 func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEvidence(t *testing.T) {
 	for _, test := range []struct {
-		name, sourceStatus, want, wantRuntime, mode string
-		stale, ignored, runtimeIncomplete           bool
+		name, sourceStatus, want, wantRuntime, mode                            string
+		stale, ignored, runtimeIncomplete, filtered                            bool
+		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance bool
 	}{
+		{name: "basic skips optional route after complete audit", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
+		{name: "agent skips optional route after complete audit", mode: "agent", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
+		{name: "agent with optional route and covered guidance needs no runtime", mode: "agent", filtered: true, optional: true, noMatch: true, guidance: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
+		{name: "basic blocks incomplete optional route audit", filtered: true, optional: true, incomplete: true, noMatch: true, want: "BLOCKED", wantRuntime: "BLOCKED"},
+		{name: "agent blocks incomplete optional route audit", mode: "agent", filtered: true, optional: true, incomplete: true, noMatch: true, want: "BLOCKED", wantRuntime: "BLOCKED"},
+		{name: "matching optional route still requires instrumentation", filtered: true, optional: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
 		{name: "agent mode uses submitted audit without an agent", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", mode: "agent"},
+		{name: "runtime report describes changed test inputs", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", staleRuntimeInputs: true},
+		{name: "runtime report target ID reused for another route", filtered: true, sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", oldTarget: true},
+		{name: "filtered rule with matching instrumentation", sourceStatus: "covered", want: "PASS", wantRuntime: "PASS", filtered: true},
+		{name: "filtered rule missing matching instrumentation", sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL", filtered: true},
 		{name: "instrumented, runtime failed", sourceStatus: "covered", want: "PASS", wantRuntime: "FAIL"},
 		{name: "instrumented, complete runtime", sourceStatus: "covered", want: "PASS", wantRuntime: "PASS"},
 		{name: "incomplete runtime", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", runtimeIncomplete: true},
@@ -40,6 +51,31 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 			if err != nil {
 				t.Fatal(err)
 			}
+			if test.filtered {
+				raw = []byte(`apiVersion: obstudio.rules/v1alpha5
+rules:
+  - id: R1
+    description: Record order duration on matching POST routes.
+    appliesTo: all_http_routes
+    cases: [conflict_response]
+    routeFilter:
+      methods: [POST]
+      include: ["/orders/{id}", "/ready"]
+      exclude: ["/ready"]
+    check:
+      type: metric.required
+      name: http.server.request.duration
+`)
+				if test.optional {
+					raw = bytes.Replace(raw, []byte("    routeFilter:\n"), []byte("    routeFilter:\n      whenPresent: true\n"), 1)
+				}
+				if test.guidance {
+					raw = append(raw, []byte("guidance:\n  - id: G-DATA\n    text: Keep request data out of telemetry.\n")...)
+				}
+				if err := os.WriteFile(filepath.Join(protected, "rules.yaml"), raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			file, err := organizationrules.Validate(raw)
 			if err != nil {
 				t.Fatal(err)
@@ -58,7 +94,22 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 				Applications: []organizationrules.Target{{ID: "app", Service: "test", Code: []string{"app.go:1"}}},
 				Routes:       []organizationrules.Target{{ID: "route", Service: "test", ServiceID: "app", Method: "GET", Route: "/", Code: []string{"app.go:1"}}},
 			}
+			if test.filtered {
+				inventory.Routes = []organizationrules.Target{
+					{ID: "get-order", Service: "test", ServiceID: "app", Method: "GET", Route: "/orders/{id}", Code: []string{"app.go:1"}},
+					{ID: "post-order", Service: "test", ServiceID: "app", Method: "POST", Route: "/orders/{id}", Code: []string{"app.go:1"}},
+					{ID: "post-report", Service: "test", ServiceID: "app", Method: "POST", Route: "/reports", Code: []string{"app.go:1"}},
+					{ID: "post-ready", Service: "test", ServiceID: "app", Method: "POST", Route: "/ready", Code: []string{"app.go:1"}},
+				}
+			}
+			if test.noMatch {
+				inventory.Routes = slices.DeleteFunc(inventory.Routes, func(route organizationrules.Target) bool { return route.ID == "post-order" })
+			}
+			inventory.Complete = !test.incomplete
 			plan := organizationrules.PlanSourceAudit(file, inventory, bindings)
+			if test.filtered && !test.noMatch && (len(plan.Checks) != 1 || plan.Checks[0].Target.ID != "post-order") {
+				t.Fatalf("audit must assess only the included POST route: %+v", plan.Checks)
+			}
 			review := organizationSourceReview{CodeHash: code, RulesHash: file.Hash}
 			for index, check := range plan.Checks {
 				item := organizationSourceItem{RuleID: check.Rule.ID, Targets: []string{check.Target.ID}, Cases: []string{check.Case}, Status: "covered", Reason: "Identified instrumentation in source", Evidence: []organizationrules.GuidanceEvidence{citation}}
@@ -66,6 +117,9 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 					item.Status, item.Gap, item.Fix, item.Location = test.sourceStatus, "Instrumentation missing", "Wire the required telemetry", citation
 				}
 				review.Items = append(review.Items, item)
+			}
+			if test.guidance {
+				review.Items = append(review.Items, organizationSourceItem{RuleID: "G-DATA", Status: "covered", Reason: "Reviewed the application", Evidence: []organizationrules.GuidanceEvidence{citation}})
 			}
 			if test.stale {
 				review.RulesHash = "different rules"
@@ -94,8 +148,14 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 						break
 					}
 				}
-			} else if test.wantRuntime != "PASS" {
-				plan.Checks[0].Attempts = []organizationrules.Attempt{{Bindings: bindings, Status: "FAIL", Reason: "Observed telemetry was missing"}}
+			} else if test.staleRuntimeInputs {
+				changed := bindings
+				changed.TestInputs = "new test inputs"
+				plan.CurrentBindings = &changed
+			} else if test.oldTarget {
+				plan.Checks[0].Target.Route = "/earlier-order"
+			} else if len(plan.Checks) > 0 && test.wantRuntime != "PASS" {
+				plan.Checks[0].Attempts = []organizationrules.Attempt{{Bindings: bindings, Status: test.wantRuntime, Reason: "Runtime did not prove emitted telemetry"}}
 			}
 			write(filepath.Join(candidate, organizationrules.InstrumentationPath), map[string]any{"organization_rules": plan})
 			// A commit that adds only reports does not change the source identity.
@@ -131,6 +191,23 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 			}
 			if result.Status != test.want || result.Instrumentation.Status != test.want || (runErr == nil) != (test.want == "PASS") {
 				t.Fatalf("status=%s want=%s error=%v report=%s", result.Status, test.want, runErr, data)
+			}
+			if test.noMatch {
+				want := "NOT_APPLICABLE"
+				if test.incomplete {
+					want = "BLOCKED"
+				}
+				checks := result.Instrumentation.Checks
+				if !slices.ContainsFunc(checks, func(check organizationrules.CIInstrumentationCheck) bool {
+					return check.RuleID == "R1" && check.Status == want
+				}) {
+					t.Fatalf("expected %s rule R1, got %+v", want, checks)
+				}
+			} else if test.filtered {
+				checks := result.Instrumentation.Checks
+				if len(checks) != 1 || checks[0].Target.ID != "post-order" || checks[0].Case != "conflict_response" {
+					t.Fatalf("CI did not preserve the planned route and case: %+v", checks)
+				}
 			}
 			if result.SourceAssessment != nil || len(result.Skills) != 0 {
 				t.Fatalf("submitted evidence should not need an agent or skill: %s", data)

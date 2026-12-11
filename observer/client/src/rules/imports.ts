@@ -3,8 +3,9 @@ import { yamlLanguage } from "@codemirror/lang-yaml";
 
 export interface SourceDocument {
   name: string;
-  format: "text" | "md" | "html" | "adf";
+  format: "text" | "md" | "html" | "adf" | "pdf" | "docx";
   content: string;
+  data?: string;
   issues: Conversion["issues"];
   url?: string;
   version?: number;
@@ -61,17 +62,31 @@ function rulesFileContent(content: string): string | null {
 export async function readRulesImport(file: File): Promise<ImportedFile> {
   if (file.size > 1024 * 1024)
     throw new Error("Choose a document smaller than 1 MiB or a rules file smaller than 256 KiB.");
+  const extension = file.name.split(".").at(-1)?.toLowerCase();
+  if (extension === "doc")
+    throw new Error("Save this Word document as .docx and upload it again.");
+  if (!file.size)
+    throw new Error("This file is empty. Choose a file with rules or document text.");
+  if (extension === "pdf" || extension === "docx") {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let start = 0; start < bytes.length; start += 8192)
+      binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
+    return {
+      kind: "document",
+      source: { name: file.name, format: extension, content: "", data: btoa(binary), issues: [] },
+    };
+  }
   let content: string;
   try {
     content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
   } catch {
     throw new Error(
-      "This file could not be read as text. Upload YAML, JSON, Markdown, HTML, or a text file.",
+      "This file could not be read as text. Upload YAML, JSON, Markdown, HTML, PDF, Word (.docx), or a text file.",
     );
   }
   if (!content.trim())
     throw new Error("This file is empty. Choose a file with rules or document text.");
-  const extension = file.name.split(".").at(-1)?.toLowerCase();
   const readyRules = rulesFileContent(content);
   if (readyRules !== null) {
     if (file.size > 256 * 1024) throw new Error("Rules files must be smaller than 256 KiB.");
@@ -126,7 +141,7 @@ export async function readRulesImport(file: File): Promise<ImportedFile> {
     if (file.size > 256 * 1024) throw new Error("Rules files must be smaller than 256 KiB.");
     return { kind: "rules", name: file.name, yaml: content };
   }
-  if (!format) throw new Error("Upload YAML, JSON, Markdown, HTML, or a text file.");
+  if (!format) throw new Error("Upload YAML, JSON, Markdown, HTML, PDF, Word (.docx), or a text file.");
   return {
     kind: "document",
     source: { name: file.name, format, content, issues: [] },

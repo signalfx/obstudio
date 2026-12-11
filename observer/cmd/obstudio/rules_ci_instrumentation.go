@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
@@ -58,7 +59,16 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 		} else {
 			report.Status = report.Instrumentation.Status
 		}
-		if mode == "basic" {
+		checks := report.Instrumentation.Checks
+		hasSkippedRules := slices.ContainsFunc(checks, func(check organizationrules.CIInstrumentationCheck) bool {
+			return check.Status == "NOT_APPLICABLE"
+		})
+		hasRuntimeChecks := slices.ContainsFunc(checks, func(check organizationrules.CIInstrumentationCheck) bool {
+			return check.Case != ""
+		})
+		if err == nil && hasSkippedRules && !hasRuntimeChecks {
+			report.Runtime = &organizationrules.CIRuntimeSummary{Status: "NOT_APPLICABLE", Reason: organizationrules.NoMatchingRouteReason}
+		} else if mode == "basic" {
 			report.Runtime = submittedCIRuntime(ctx, candidate, revision, file, report.CodeHash, report.Instrumentation.Checks)
 		} else {
 			report.Runtime = optionalCIRuntime(ctx, candidate, protected, revision, audit, rules, file, config)
@@ -133,6 +143,10 @@ func assessCIInstrumentation(ctx context.Context, candidate, audit, revision str
 		}
 		coverage = compiled.Coverage
 	}
+	optional := make(map[string]bool)
+	for _, rule := range file.Rules {
+		optional[rule.ID] = rule.RouteFilter != nil && rule.RouteFilter.WhenPresent
+	}
 	human := make(map[string]bool)
 	for _, guidance := range file.Guidance {
 		human[guidance.ID] = guidance.Review == "human"
@@ -145,6 +159,8 @@ func assessCIInstrumentation(ctx context.Context, candidate, audit, revision str
 			check.Status, check.Reason = "BLOCKED", "Source citation is outside the files covered by codeHash"
 		case human[row.RuleID]:
 			check.Status, check.Reason = "BLOCKED", "Written rule requires owner approval"
+		case row.Status == "not_applicable" && optional[row.RuleID]:
+			check.Status = "NOT_APPLICABLE"
 		case row.Status == "covered" || row.Status == "not_applicable":
 			check.Status = "PASS"
 		case row.Status == "missing" || row.Status == "partial":
@@ -191,10 +207,15 @@ func submittedCIRuntime(ctx context.Context, candidate, revision string, file *o
 		result.Status, result.Reason = "BLOCKED", "Submitted runtime results are unavailable or describe other inputs"
 		return result
 	}
-	pending := make(map[string]bool)
+	pending := make(map[string]organizationrules.Target)
+	// The current source audit proves absence. Submitted runtime results
+	// cannot skip a route that the approved rule applies to.
+	document.Runtime.NotApplicableRules = nil
 	for _, check := range expected {
-		if check.Case != "" {
-			pending[sourceAssessmentKey(check.RuleID, check.Target.ID, check.Case)] = true
+		if check.Status == "NOT_APPLICABLE" {
+			document.Runtime.NotApplicableRules = append(document.Runtime.NotApplicableRules, check.RuleID)
+		} else if check.Case != "" {
+			pending[sourceAssessmentKey(check.RuleID, check.Target.ID, check.Case)] = check.Target
 		}
 	}
 	checks := document.Runtime.Checks
@@ -202,7 +223,7 @@ func submittedCIRuntime(ctx context.Context, candidate, revision string, file *o
 	incomplete := len(pending) == 0
 	for _, check := range checks {
 		key := sourceAssessmentKey(check.Rule.ID, check.Target.ID, check.Case)
-		if !pending[key] {
+		if target, ok := pending[key]; !ok || !check.MatchesAuditedTarget(target) {
 			incomplete = true
 			continue
 		}

@@ -18,8 +18,8 @@ SUCCESS = {"PASS", "REVIEWED"}
 STALE_INPUTS = {"inputs_changed", "rules_changed", "runtime_inputs_mismatch", "source_changed"}
 SUMMARY_LIMIT = 6
 DETAIL_LIMIT = 30
-RESULT_LABELS = {"FAIL": "Failed", "BLOCKED": "Blocked", "PASS": "Passed"}
-INSTRUMENTATION_LABELS = {"FAIL": "🔴 Failed", "BLOCKED": "🟡 Blocked", "PASS": "🟢 Passed"}
+RESULT_LABELS = {"FAIL": "Failed", "BLOCKED": "Blocked", "PASS": "Passed", "NOT_APPLICABLE": "Not applicable"}
+INSTRUMENTATION_LABELS = {**RESULT_LABELS, "FAIL": "🔴 Failed", "BLOCKED": "🟡 Blocked", "PASS": "🟢 Passed"}
 
 
 def markdown(value, limit=250):
@@ -54,7 +54,7 @@ def check_table(checks, labels):
 def append_check_tables(lines, rows, detail_label, labels=RESULT_LABELS):
     visible_checks = [
         (status, title, reason)
-        for status in ("FAIL", "BLOCKED")
+        for status in ("FAIL", "BLOCKED", "NOT_APPLICABLE")
         for title, reason in islice(rows[status], SUMMARY_LIMIT)
     ]
     if visible_checks:
@@ -99,7 +99,8 @@ def render_instrumentation_gate(report, revision, report_url, report_available):
             if check["status"] in rows:
                 rows[check["status"]][check_title(check), check.get("reason") or ""] = None
         if any(rows.values()):
-            counts = (f"{len(rows[outcome])} {RESULT_LABELS[outcome].lower()}" for outcome in ("PASS", "FAIL", "BLOCKED"))
+            outcomes = ("PASS", "FAIL", "BLOCKED") + (("NOT_APPLICABLE",) if rows["NOT_APPLICABLE"] else ())
+            counts = (f"{len(rows[outcome])} {RESULT_LABELS[outcome].lower()}" for outcome in outcomes)
             lines.extend(("", " · ".join(counts)))
         if key == "instrumentation":
             for issue in issues:
@@ -113,19 +114,20 @@ def render_instrumentation_gate(report, revision, report_url, report_available):
 def render_summary(report, revision, report_url, report_available=True):
     if report.get("instrumentation") is not None:
         return render_instrumentation_gate(report, revision, report_url, report_available)
-    if report["status"] in SUCCESS:
-        return ""
     issues = report.get("issues") or []
     if any(issue.get("code") in STALE_INPUTS for issue in issues):
         issues = [issue for issue in issues if issue.get("code") in STALE_INPUTS]
         report = {}
+    runtime = (report.get("runtime") or {}).get("checks") or []
+    checks = runtime + (report.get("submittedChecks") or [])
+    if report.get("status") in SUCCESS and not any(check["status"] == "NOT_APPLICABLE" for check in checks):
+        return ""
     rows = {status: {} for status in RESULT_LABELS}
 
     def add(status, title, reason):
         rows[status][title, reason] = None
 
-    runtime = (report.get("runtime") or {}).get("checks") or []
-    for check in runtime + (report.get("submittedChecks") or []):
+    for check in checks:
         if check["status"] in rows:
             label = check_title(check)
             default_reason = "Check passed." if check["status"] == "PASS" else "Verification did not finish this check."

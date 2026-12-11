@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -77,19 +78,25 @@ func (check RequiredCheck) result(current Bindings) (string, string) {
 	}
 }
 
+// An audited method must identify one method, not an all-methods placeholder.
+var auditedHTTPMethod = regexp.MustCompile(`^[A-Z][A-Z0-9!#$%&'*+.^_` + "`" + `|~-]{0,31}$`)
+
+const NoMatchingRouteReason = "No matching HTTP route was found in the complete audit"
+
 type Verification struct {
-	routeInventory  *Inventory
-	AuditVersion    int                  `json:"auditVersion,omitempty"`
-	RulesSource     *RulesSource         `json:"rulesSource,omitempty"`
-	Status          string               `json:"status"`
-	Reason          string               `json:"reason,omitempty"`
-	Bindings        Bindings             `json:"bindings"`
-	CurrentBindings *Bindings            `json:"currentBindings,omitempty"`
-	Checks          []RequiredCheck      `json:"checks"`
-	Guidance        []GuidanceAssessment `json:"guidance,omitempty"`
-	ChecksStatus    string               `json:"checksStatus,omitempty"`
-	ChecksReason    string               `json:"checksReason,omitempty"`
-	GuidanceStatus  string               `json:"guidanceStatus,omitempty"`
+	routeInventory     *Inventory
+	AuditVersion       int                  `json:"auditVersion,omitempty"`
+	RulesSource        *RulesSource         `json:"rulesSource,omitempty"`
+	Status             string               `json:"status"`
+	Reason             string               `json:"reason,omitempty"`
+	Bindings           Bindings             `json:"bindings"`
+	CurrentBindings    *Bindings            `json:"currentBindings,omitempty"`
+	Checks             []RequiredCheck      `json:"checks"`
+	NotApplicableRules []string             `json:"notApplicableRules,omitempty"`
+	Guidance           []GuidanceAssessment `json:"guidance,omitempty"`
+	ChecksStatus       string               `json:"checksStatus,omitempty"`
+	ChecksReason       string               `json:"checksReason,omitempty"`
+	GuidanceStatus     string               `json:"guidanceStatus,omitempty"`
 }
 
 func (rule Rule) appliesToRoutes() bool {
@@ -134,7 +141,7 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 	for _, route := range inventory.Routes {
 		app := services[route.ServiceID]
 		key := route.Service + ":" + route.Method + ":" + route.Route
-		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || route.Method == "" || route.Method != strings.ToUpper(route.Method) || route.Route == "" || len(route.Code) == 0 {
+		if route.ID == "" || ids[route.ID] || ids[key] || app.ID == "" || app.Service != route.Service || !auditedHTTPMethod.MatchString(route.Method) || route.Route == "" || len(route.Code) == 0 {
 			problem = "audit routes need unique IDs, method, pattern, code and owning service"
 		}
 		ids[route.ID] = true
@@ -145,14 +152,37 @@ func planChecks(file *File, inventory Inventory, bindings Bindings, requireCompl
 		if rule.appliesToRoutes() {
 			targets = inventory.Routes
 		}
+		if rule.RouteFilter != nil {
+			targets = slices.DeleteFunc(slices.Clone(targets), func(target Target) bool {
+				return !rule.RouteFilter.matches(target.Method, target.Route)
+			})
+		}
+		missingTargetReason := ""
 		if len(targets) == 0 {
+			if rule.RouteFilter != nil && rule.RouteFilter.WhenPresent {
+				switch {
+				case problem != "":
+					missingTargetReason = problem
+				case !inventory.Complete || inventory.Routes == nil:
+					missingTargetReason = "audit inventory is incomplete; cannot determine whether the route exists"
+				default:
+					report.NotApplicableRules = append(report.NotApplicableRules, rule.ID)
+					continue
+				}
+			}
 			targets = []Target{{ID: "missing-target"}}
 		}
 		for _, target := range targets {
 			for _, testCase := range rule.Cases {
 				blocked := problem
 				if target.ID == "missing-target" {
-					blocked = "rule has no audited application or route"
+					if missingTargetReason != "" {
+						blocked = missingTargetReason
+					} else if rule.RouteFilter == nil {
+						blocked = "rule has no audited application or route"
+					} else if blocked == "" {
+						blocked = "route filter matches no audited HTTP route"
+					}
 				}
 				key, _ := json.Marshal([]string{rule.ID, target.ID, target.ServiceID, target.Service, target.Method, target.Route, testCase})
 				id := Digest(key)
@@ -502,10 +532,13 @@ func (report *Verification) Finish(current Bindings) {
 	}()
 	report.Status = "PASS"
 	report.Reason = ""
-	if len(report.Checks) == 0 || current != report.Bindings {
+	if current != report.Bindings || len(report.Checks) == 0 && len(report.NotApplicableRules) == 0 {
 		report.Status = "BLOCKED"
 		report.Reason = "verification inputs changed or no required checks were enumerated; refresh audit and rerun"
 		return
+	}
+	if len(report.Checks) == 0 {
+		report.Reason = "No organization rule matched the audited routes"
 	}
 	for _, check := range report.Checks {
 		status, _ := check.result(current)
