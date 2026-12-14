@@ -27,6 +27,27 @@ Codex or Claude Code may still send prompts, file context, tool output, and
 user-approved command results according to that host's settings and product
 behavior.
 
+## GenAI content in instrumented applications
+
+When you select GenAI findings from `$otel-audit`, `$otel-instrument` writes
+redacted, truncated prompt, response, system instruction, retrieval, and tool
+content into your application's telemetry. This is the default for those
+findings. There is no separate approval step: selecting a finding that lists
+content attributes is what enables them, and the audit report and the
+instrumentation summary disclose the attributes written.
+
+The attributes are `gen_ai.input.messages`, `gen_ai.output.messages`,
+`gen_ai.system_instructions`, `gen_ai.retrieval.documents`,
+`gen_ai.retrieval.query.text`, `gen_ai.tool.definitions`,
+`gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`. Content is limited
+to 16 messages, 64 parts per message, and 8192 UTF-8 bytes per attribute, and
+credentials, tokens, email addresses, and sensitive identity are redacted before
+any exporter sees them. Raw, unredacted content is never recorded. Secrets,
+user identifiers, and tenant identifiers are never recorded, and none of this
+content appears in metric dimensions or span names. Where the telemetry goes
+depends on the exporters configured for your application. To keep content out,
+do not select the GenAI findings that list content attributes.
+
 ## Region detection for Free Edition signup
 
 When you start a Splunk Observability Cloud Free Edition signup, region
