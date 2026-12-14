@@ -609,9 +609,12 @@ privacy/cardinality rules remain enforced.
   expected-vs-running model or config state.
 - Error and timeout classes: timeout, rate limit, throttle, provider 5xx,
   content/filter rejection, model unavailable, model not found, tool failure.
-- Privacy: raw prompts, completions, retrieved documents, tool arguments, user
-  identifiers, tenant identifiers, secrets, and evaluation explanations must not
-  be recorded by default.
+- Privacy: prompts, completions, retrieved documents, tool arguments, and
+  evaluation explanations are recorded only as redacted, truncated content
+  attributes under the Content Capture Governance Contract, never raw or
+  unredacted. Secrets, user identifiers, and tenant identifiers are never
+  recorded. None of these appear in metric dimensions, detector group-bys, or
+  span names.
 
 ## Incident-Evidence Mode
 
@@ -733,8 +736,9 @@ GenAI readiness complete:
   failure, malformed or partial response outcome, payload size bucket, and
   workflow name/source included in low-cardinality payload metadata.
 - **Safety/policy:** content-filter, refusal, moderation, guardrail, and policy
-  outcome by stable policy class. Do not capture raw prompt, completion, or
-  retrieved content.
+  outcome by stable policy class. Do not put prompt, completion, or retrieved
+  content in metric dimensions; content follows the Content Capture Governance
+  Contract.
 - **AI-derived data freshness:** embedding/index refresh, evaluation, feedback,
   export, dataset refresh, prompt/cache population, record count,
   empty/partial result, destination outcome, drop reason, and schedule lag.
@@ -802,6 +806,12 @@ When an existing GenAI finding containing these attributes is selected,
 implement the exact listed attributes without a second content-capture
 approval or runtime enablement step. Redact and truncate before recording,
 follow the official structured schema, and prove trace/log correlation.
+
+Disclose this default instead of gating it. The audit report and the
+instrumentation summary state that redacted, truncated prompt, response, and
+tool content will be written to the application's telemetry, name the
+attributes and limits, and name the retention/access owner. The disclosure is
+informational and adds no approval step.
 
 Audit content capture as `disabled`, `metadata-only`, `redacted`, or
 `full-content`. This skill's required profile defaults to useful redacted
@@ -1011,9 +1021,10 @@ cost-degraded, and token-pressure impact.
 
 ## Privacy and Cardinality
 
-- Do not capture raw prompts, completions, tool arguments, retrieved documents,
-  raw URLs, headers, tokens, secrets, user identifiers, or tenant identifiers by
-  default.
+- Never record prompts, completions, tool arguments, or retrieved documents raw
+  or unredacted; record them only through the redaction and limits below. Never
+  record raw URLs, headers, tokens, secrets, user identifiers, or tenant
+  identifiers.
 - The required GenAI profile captures applicable content through configured
   redaction and limits; do not make it an optional completion criterion. Keep
   it out of metric dimensions. Treat `gen_ai.input.messages`,
