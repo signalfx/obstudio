@@ -4,16 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
 
 func TestRulesConnectionAPI(t *testing.T) {
-	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
 	t.Setenv("RULES_API_TOKEN", "file-read-credential")
 	raw, _ := os.ReadFile("../organizationrules/testdata/rules.yaml")
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +29,7 @@ func TestRulesConnectionAPI(t *testing.T) {
 	}))
 	defer provider.Close()
 	workspace := organizationrules.NewWorkspace(t.TempDir())
+	workspace.RepositoryConnections = &organizationrules.ConnectionStore{Root: t.TempDir(), Secrets: savedAPICredentials{}}
 	mux := http.NewServeMux()
 	registerOrganizationRules(mux, workspace)
 	call := func(method, path string, body any) *httptest.ResponseRecorder {
@@ -41,13 +42,24 @@ func TestRulesConnectionAPI(t *testing.T) {
 		return response
 	}
 	link := provider.URL + "/org/rules/-/blob/main/rules.yaml"
-	input := map[string]any{"name": "Private GitLab", "provider": "gitlab", "serverUrl": provider.URL, "tokenEnv": "RULES_API_TOKEN", "url": link}
-	connected := call("POST", "/connections/save", input)
-	if connected.Code != 200 {
+	for _, value := range []any{"RULES_API_TOKEN", "", nil} {
+		result := call("POST", "/connections/save", map[string]any{"tokenEnv": value})
+		if result.Code != http.StatusBadRequest || !strings.Contains(result.Body.String(), "Studio CLI") {
+			t.Fatalf("expected web Save to reject tokenEnv, got %d %s", result.Code, result.Body)
+		}
+	}
+	connected := call("POST", "/connections/save", map[string]string{
+		"name": "Private GitLab", "provider": "gitlab", "serverUrl": provider.URL, "token": "file-read-credential", "url": link,
+	})
+	if connected.Code != http.StatusOK {
 		t.Fatal(connected.Code, connected.Body)
 	}
-	var c organizationrules.Connection
-	_ = json.Unmarshal(connected.Body.Bytes(), &c)
+	c, err := workspace.RepositoryConnections.Save(context.Background(), organizationrules.ConnectionInput{
+		Connection: organizationrules.Connection{Name: "CLI-managed GitLab", Provider: "gitlab", ServerURL: provider.URL, TokenEnv: "RULES_API_TOKEN"},
+	}, link)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, response := range []*httptest.ResponseRecorder{connected, call("GET", "/connections", nil)} {
 		if strings.Contains(response.Body.String(), "file-read-credential") {
 			t.Fatal("API exposed token")
