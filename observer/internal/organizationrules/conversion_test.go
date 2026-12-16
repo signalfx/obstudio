@@ -684,12 +684,6 @@ func TestConversionInvalidOutputAndInstructionsStayData(t *testing.T) {
 	if result, err := convertBatchWithRefinerForTest(context.Background(), "codex", source, model, invalidRefiner); err != nil || result.Coverage.Completeness != "partial" {
 		t.Fatal("unstructured answer did not preserve unfinished source", result, err)
 	}
-	if _, err := CommandDocumentReader("")(context.Background(), "https://example.com/policy"); err == nil {
-		t.Fatal("unconfigured access claimed success")
-	}
-	if _, err := CommandDocumentReader("unused")(context.Background(), "https://user:secret@example.com/policy"); err == nil {
-		t.Fatal("URL credentials accepted")
-	}
 }
 
 func TestLiteralMediaMarkupIsNotAnUnreadImage(t *testing.T) {

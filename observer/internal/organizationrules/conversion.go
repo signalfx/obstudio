@@ -9,7 +9,6 @@ import (
 	"github.com/BurntSushi/toml"
 	"golang.org/x/net/html"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,7 +88,7 @@ func documentContentIssues(source SourceDocument) ([]ConversionIssue, error) {
 			if node.Type == html.ElementNode {
 				switch node.Data {
 				case "img", "iframe", "object", "embed", "video", "audio", "svg", "canvas", "picture":
-					issues = append(issues, ConversionIssue{Kind: "unreadable", Source: source.Name + " <" + node.Data + ">", Reason: "embedded media was not read; provide its requirements as text or through the configured document reader"})
+					issues = append(issues, ConversionIssue{Kind: "unreadable", Source: source.Name + " <" + node.Data + ">", Reason: "embedded media was not read; provide its requirements as text"})
 				}
 			}
 			for child := node.FirstChild; child != nil; child = child.NextSibling {
@@ -119,7 +118,7 @@ func documentContentIssues(source SourceDocument) ([]ConversionIssue, error) {
 			kind, _ := node["type"].(string)
 			switch kind {
 			case "media", "mediaSingle", "mediaGroup", "mediaInline", "embedCard", "extension", "bodiedExtension", "inlineExtension":
-				issues = append(issues, ConversionIssue{Kind: "unreadable", Source: source.Name + " " + kind, Reason: "embedded content or linked material was not read; provide its requirements as text or through the configured document reader"})
+				issues = append(issues, ConversionIssue{Kind: "unreadable", Source: source.Name + " " + kind, Reason: "embedded content or linked material was not read; provide its requirements as text"})
 			}
 			if children, ok := node["content"].([]any); ok {
 				for _, child := range children {
@@ -887,37 +886,6 @@ type Conversion struct {
 	Requirements []RequirementOutcome `json:"requirements"`
 	Coverage     ConversionCoverage   `json:"coverage"`
 	Attempts     []ConversionAttempt  `json:"attempts"`
-}
-
-type DocumentReader func(context.Context, string) (SourceDocument, error)
-
-func CommandDocumentReader(executable string) DocumentReader {
-	return func(ctx context.Context, link string) (SourceDocument, error) {
-		ctx, cancel := context.WithTimeout(ctx, ConversionTimeout)
-		defer cancel()
-		var source SourceDocument
-		u, err := url.Parse(link)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return source, errors.New("document links must be HTTPS URLs without embedded credentials")
-		}
-		if executable == "" {
-			return source, errors.New("document access is not configured; configure OBSTUDIO_DOCUMENT_READER or upload/paste the document")
-		}
-		encoded, _ := json.Marshal(map[string]string{"url": link})
-		cmd := exec.CommandContext(ctx, executable)
-		cmd.Stdin = bytes.NewReader(encoded)
-		out := &boundedOutput{limit: MaxDocumentBytes * 2}
-		cmd.Stdout = out
-		cmd.Stderr = io.Discard
-		boundConversionProcess(cmd)
-		if err := cmd.Run(); err != nil {
-			return source, errors.New("configured document reader could not read the page; check its access")
-		}
-		if err := json.Unmarshal(out.Bytes(), &source); err != nil {
-			return source, errors.New("document reader returned an invalid source document")
-		}
-		return source, nil
-	}
 }
 
 func Convert(ctx context.Context, agent string, source SourceDocument, model DraftModel) (Conversion, error) {
