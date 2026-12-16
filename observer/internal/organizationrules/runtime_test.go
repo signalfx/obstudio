@@ -232,6 +232,9 @@ func TestRuntimeLifecycleHelper(t *testing.T) {
 			_, _ = w.Write([]byte("short"))
 			return
 		}
+		if mode == "delayed-accept" {
+			w.Header().Set("Connection", "close")
+		}
 		w.WriteHeader(200)
 	})
 	mux.HandleFunc("/shutdown", func(w http.ResponseWriter, _ *http.Request) {
@@ -240,7 +243,7 @@ func TestRuntimeLifecycleHelper(t *testing.T) {
 			return
 		}
 		w.WriteHeader(200)
-		if mode == "success" || mode == "nonzero-exit" {
+		if mode == "success" || mode == "nonzero-exit" || mode == "delayed-accept" || mode == "retry-collector" {
 			go func() {
 				time.Sleep(20 * time.Millisecond)
 				if mode == "nonzero-exit" {
@@ -250,7 +253,26 @@ func TestRuntimeLifecycleHelper(t *testing.T) {
 			}()
 		}
 	})
-	if err := http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), mux); err != nil {
+	address := "127.0.0.1:" + os.Getenv("PORT")
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		if mode == "retry-collector" {
+			client := &http.Client{Timeout: 2 * time.Second}
+			endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") + "/v1/traces"
+			response, err := client.Post(endpoint, "application/json", strings.NewReader("{"))
+			if err == nil {
+				response.Body.Close()
+				if response.StatusCode == http.StatusBadRequest {
+					_ = os.WriteFile(os.Getenv("REJECTED_FILE"), []byte("rejected"), 0600)
+				}
+			}
+		}
+		os.Exit(8)
+	}
+	if mode == "delayed-accept" {
+		time.Sleep(1300 * time.Millisecond)
+	}
+	if err := http.Serve(listener, mux); err != nil {
 		os.Exit(8)
 	}
 	os.Exit(0)

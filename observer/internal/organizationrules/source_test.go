@@ -378,3 +378,53 @@ func TestDanglingSourceLinksBindTextAndLaterContent(t *testing.T) {
 		t.Fatal("dangling external escape was accepted")
 	}
 }
+
+func TestRuntimeSourceDigestReusesUnchangedFiles(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "source.go")
+	if err := os.WriteFile(path, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &testSourceAdapter{revision: "revision", names: []string{"source.go"}}
+	ctx := WithSourceAdapter(context.Background(), adapter)
+	digests := make(sourceDigests)
+	_, first, _, err := sourceIdentity(ctx, directory, digests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached, cacheAvailable := digests["source.go"]
+	_, repeated, _, err := sourceIdentity(ctx, directory, digests)
+	if err != nil || repeated != first {
+		t.Fatalf("unchanged source identity = %q, want %q (%v)", repeated, first, err)
+	}
+	if cacheAvailable && digests["source.go"].info != cached.info {
+		t.Fatal("unchanged file was hashed again")
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A same-size edit that restores mtime still changes the file's status
+	// timestamp. The runtime must produce the same identity as a fresh hash.
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	_, changed, _, err := sourceIdentity(ctx, directory, digests)
+	fresh, _, freshErr := CodeIdentity(ctx, directory)
+	if err != nil || freshErr != nil || changed == first || changed != fresh {
+		t.Fatalf("cached identity failed to observe edit: cached=%q fresh=%q before=%q errors=%v, %v", changed, fresh, first, err, freshErr)
+	}
+
+	if err := os.WriteFile(filepath.Join(directory, "new.go"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	adapter.names = append(adapter.names, "new.go")
+	_, added, _, err := sourceIdentity(ctx, directory, digests)
+	if err != nil || added == changed {
+		t.Fatalf("new file did not invalidate identity: %v", err)
+	}
+}
