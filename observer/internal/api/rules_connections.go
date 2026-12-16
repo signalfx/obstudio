@@ -36,12 +36,18 @@ func registerRulesConnections(mux *http.ServeMux, workspace *organizationrules.W
 			var input struct {
 				organizationrules.ConnectionInput
 				URL string `json:"url"`
+				// Detect the field without populating the connection's credential lookup.
+				RequestedTokenEnv json.RawMessage `json:"tokenEnv"`
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 			decoder := json.NewDecoder(r.Body)
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&input); err != nil {
 				rulesAPIError(w, 400, errors.New("invalid repository connection settings"))
+				return
+			}
+			if action == "save" && input.RequestedTokenEnv != nil {
+				rulesAPIError(w, http.StatusBadRequest, errors.New("use the Studio CLI to configure an environment-backed connection"))
 				return
 			}
 			store, err := workspace.Connections()
