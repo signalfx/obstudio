@@ -106,7 +106,7 @@ func newRulesCICmd() *cobra.Command {
 			return errors.New("required CI checks require container isolation; process mode is local development only")
 		}
 		if runtime.GOOS != "linux" {
-			return errors.New("required CI checks need a Linux Docker runner with host networking")
+			return errors.New("required CI checks need a Linux Docker runner")
 		}
 		selected, err := resolve()
 		if err != nil {
@@ -115,6 +115,7 @@ func newRulesCICmd() *cobra.Command {
 		cmd.SetContext(context.WithValue(cmd.Context(), ciSourceKey{}, selected))
 		return runRuntimeRulesCI(cmd, candidate, protected, commit, mode, config)
 	}}
+	cmd.Long = "Check an exact source revision against approved organization rules. Basic mode checks submitted reports for consistency with current source and rules. It relies on the submitted target inventory and written-rule assessments."
 	cmd.Flags().StringVar(&candidate, "candidate", ".", "Read-only candidate checkout")
 	cmd.Flags().StringVar(&protected, "protected-root", "", "Protected rules, audit, test inputs, configuration and output directory")
 	cmd.Flags().StringVar(&commit, "commit", "", "Exact commit for the required check")

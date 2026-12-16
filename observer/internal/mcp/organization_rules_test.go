@@ -18,6 +18,32 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/store"
 )
 
+func TestOrganizationRulesToolHintsDescribeSideEffects(t *testing.T) {
+	checked := 0
+	for _, tool := range buildToolDefs(false) {
+		switch tool.Name {
+		case "observer_organization_rules":
+			checked++
+			if tool.Annotations.ReadOnlyHint || tool.Annotations.IdempotentHint || !tool.Annotations.OpenWorldHint {
+				t.Fatal("loading rules can fetch remote data and write execution files", tool.Annotations)
+			}
+		case "observer_organization_rules_convert":
+			checked++
+			if tool.Annotations.ReadOnlyHint || tool.Annotations.IdempotentHint || !tool.Annotations.DestructiveHint || !tool.Annotations.OpenWorldHint {
+				t.Fatal("conversion starts an agent and replaces the existing draft", tool.Annotations)
+			}
+		case "observer_organization_rules_validate":
+			checked++
+			if !tool.Annotations.ReadOnlyHint || !tool.Annotations.IdempotentHint {
+				t.Fatal("YAML validation should remain read-only", tool.Annotations)
+			}
+		}
+	}
+	if checked != 3 {
+		t.Fatalf("checked %d organization rules tools, want 3", checked)
+	}
+}
+
 func TestOrganizationRulesSharedByHTTPAndStdio(t *testing.T) {
 	root := t.TempDir()
 	w := organizationrules.NewWorkspace(root)
