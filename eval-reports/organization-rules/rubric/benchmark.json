@@ -7,7 +7,7 @@
     "mode": "with_skill",
     "eval_kind": "rubric",
     "skill": "organization-rules",
-    "run_id": "20261211T214611231737Z",
+    "run_id": "20261216T063156014924Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "gpt-6.1-sol",
     "rubric_enabled": true,
@@ -18,14 +18,14 @@
   "summary": {
     "eval_count": 1,
     "prompt_count": 1,
-    "failure_count": 0,
+    "failure_count": 2,
     "with_skill": {
       "prompt_count": 1,
-      "command_count": 17,
-      "duration_seconds": 250.665,
-      "agent_duration_seconds": 215.631,
-      "tokens": 637496,
-      "agent_tokens": 406318,
+      "command_count": 15,
+      "duration_seconds": 314.887,
+      "agent_duration_seconds": 234.173,
+      "tokens": 753051,
+      "agent_tokens": 544597,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
@@ -33,14 +33,14 @@
         "observed": true,
         "usage_record_count": 1,
         "selected_record_count": 1,
-        "input_tokens": 399241,
-        "cached_input_tokens": 381184,
+        "input_tokens": 534108,
+        "cached_input_tokens": 490624,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 7077,
-        "reasoning_output_tokens": 488,
+        "output_tokens": 10489,
+        "reasoning_output_tokens": 1847,
         "provider_total_tokens": null,
-        "derived_total_tokens": 406318,
-        "effective_total_tokens": 406318,
+        "derived_total_tokens": 544597,
+        "effective_total_tokens": 544597,
         "coverage": {
           "record_count": 1,
           "modeled_count": 1,
@@ -59,26 +59,26 @@
         }
       },
       "rubric": {
-        "passed": 6,
-        "total": 6,
-        "average_score": 100.0
+        "passed": 5,
+        "total": 7,
+        "average_score": 80.0
       },
-      "rubric_tokens": 231178,
-      "rubric_duration_seconds": 34.838,
+      "rubric_tokens": 208454,
+      "rubric_duration_seconds": 80.425,
       "rubric_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
         "usage_record_count": 1,
         "selected_record_count": 1,
-        "input_tokens": 229555,
-        "cached_input_tokens": 175616,
+        "input_tokens": 205530,
+        "cached_input_tokens": 156032,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 1623,
-        "reasoning_output_tokens": 50,
+        "output_tokens": 2924,
+        "reasoning_output_tokens": 647,
         "provider_total_tokens": null,
-        "derived_total_tokens": 231178,
-        "effective_total_tokens": 231178,
+        "derived_total_tokens": 208454,
+        "effective_total_tokens": 208454,
         "coverage": {
           "record_count": 1,
           "modeled_count": 1,
@@ -101,21 +101,21 @@
   },
   "evals": [
     {
-      "id": "go/chi-basic/qual/organization-rules-conversion-meaning",
+      "id": "go/chi-basic/qual/organization-rules-document-preparation",
       "case": "go/chi-basic",
       "language": "go",
       "service": "chi-basic",
       "prompt_count": 1,
       "prompts": [
-        "preserve-source-meaning-without-guesses"
+        "prepare-structured-documents-with-resolved-references"
       ],
       "with_skill": {
         "prompt_count": 1,
-        "command_count": 17,
-        "duration_seconds": 250.665,
-        "agent_duration_seconds": 215.631,
-        "tokens": 637496,
-        "agent_tokens": 406318,
+        "command_count": 15,
+        "duration_seconds": 314.887,
+        "agent_duration_seconds": 234.173,
+        "tokens": 753051,
+        "agent_tokens": 544597,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -123,14 +123,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 399241,
-          "cached_input_tokens": 381184,
+          "input_tokens": 534108,
+          "cached_input_tokens": 490624,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 7077,
-          "reasoning_output_tokens": 488,
+          "output_tokens": 10489,
+          "reasoning_output_tokens": 1847,
           "provider_total_tokens": null,
-          "derived_total_tokens": 406318,
-          "effective_total_tokens": 406318,
+          "derived_total_tokens": 544597,
+          "effective_total_tokens": 544597,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -149,26 +149,26 @@
           }
         },
         "rubric": {
-          "passed": 6,
-          "total": 6,
-          "average_score": 100.0
+          "passed": 5,
+          "total": 7,
+          "average_score": 80.0
         },
-        "rubric_tokens": 231178,
-        "rubric_duration_seconds": 34.838,
+        "rubric_tokens": 208454,
+        "rubric_duration_seconds": 80.425,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 229555,
-          "cached_input_tokens": 175616,
+          "input_tokens": 205530,
+          "cached_input_tokens": 156032,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 1623,
-          "reasoning_output_tokens": 50,
+          "output_tokens": 2924,
+          "reasoning_output_tokens": 647,
           "provider_total_tokens": null,
-          "derived_total_tokens": 231178,
-          "effective_total_tokens": 231178,
+          "derived_total_tokens": 208454,
+          "effective_total_tokens": 208454,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -190,16 +190,35 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/organization-rules/20261211T214611231737Z/results/go/chi-basic/qual-organization-rules-conversion-meaning/eval.json",
-        "with_skill": ".workspace/codex-evals/organization-rules/20261211T214611231737Z/results/go/chi-basic/qual-organization-rules-conversion-meaning/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/organization-rules/20261211T214611231737Z/results/go/chi-basic/qual-organization-rules-conversion-meaning/with_baseline.json"
+        "eval": ".workspace/codex-evals/organization-rules/20261216T063156014924Z/results/go/chi-basic/qual-organization-rules-document-preparation/eval.json",
+        "with_skill": ".workspace/codex-evals/organization-rules/20261216T063156014924Z/results/go/chi-basic/qual-organization-rules-document-preparation/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/organization-rules/20261216T063156014924Z/results/go/chi-basic/qual-organization-rules-document-preparation/with_baseline.json"
       }
     }
   ],
-  "failures": [],
+  "failures": [
+    {
+      "service": "go/chi-basic",
+      "side": "with_skill",
+      "prompt": "prepare-structured-documents-with-resolved-references",
+      "category": "rubric",
+      "result": "rubric:rubric-2 FAIL",
+      "evidence": "policy.convert.stdout.json has empty yaml, agent_failed:permission during document_intent, and all 35 units not_processed. Duration source unit u-19487e0ec5eb correctly preserves the requirement at offsets [63,205).",
+      "mode": "with_skill"
+    },
+    {
+      "service": "go/chi-basic",
+      "side": "with_skill",
+      "prompt": "prepare-structured-documents-with-resolved-references",
+      "category": "rubric",
+      "result": "rubric:rubric-3 FAIL",
+      "evidence": "Unit u-a41ae88402b5 at [228,479) contains the production lead-in, organization.owner/nonempty string/traces table, and health-only exception together. review.md accurately describes the required guidance and acknowledges that none was generated.",
+      "mode": "with_skill"
+    }
+  ],
   "source": {
     "digest_version": 4,
-    "digest": "a3f2446d183e1483571e2c9c79f0ce88961e3c8788ea79b72790fd7bedc7f291",
+    "digest": "931ee482c700b4616327b831e19cf5a78f976373a8ccd463cd254d164e4ff917",
     "eval_kinds": [
       "rubric"
     ],
@@ -208,12 +227,12 @@
       "evals/codex-evals.organization-rules.toml": "af9dbf2cdf56bb00dad5cc6a4844193cd89f1c72654d2d4843e6579b68a30c9b",
       "evals/go/chi-basic/Makefile": "1e53822fa0d1cf738f061685fad30cf9af1c8a48c7992e226e2737bb8079c7de",
       "evals/go/chi-basic/README.md": "fc32b153461e31fd3cfeac069a48988fb7ba4c6d110c0554f91ab8ab9bab756a",
-      "evals/go/chi-basic/eval/qual/organization-rules-conversion-meaning.json": "9c0445df89b1967ce90c83f4ffa6fe8b5c658964d52ffb3c2caa1838d631bc10",
+      "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "6f1be035687be978605dca538ad6ed8809dee56dc3314a731c3988b95252d5ad",
       "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
       "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
       "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
       "skills/organization-rules/SKILL.md": "9bfa0f84b444656af4b9e43755f95b56ea21da8612b42585c87908fe9842a1a4",
-      "skills/organization-rules/references/document-conversion.md": "3d0c3e1eb5cb8ac85d6fec7967a5e1f59353395c666f4e2cb73136c5283cde06",
+      "skills/organization-rules/references/document-conversion.md": "043c02a578876d5f3a1c150af6adf530d097e09d8ec055c5a7301f667f4f8ff6",
       "skills/references/consumers.json": "69bc8375f637a0e491b6fa7deb2cca09b496e015a49dbd1b224b98730fb38a4c",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
@@ -249,9 +268,9 @@
     ],
     "selections": [
       {
-        "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-conversion-meaning.json",
+        "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json",
         "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "preserve-source-meaning-without-guesses",
+        "prompt_id": "prepare-structured-documents-with-resolved-references",
         "eval_kind": "rubric",
         "eval_inputs": []
       }
