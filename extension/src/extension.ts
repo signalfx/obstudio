@@ -1,3 +1,4 @@
+import { recoverableRulesDraft } from '../../shared/rules-draft.cjs';
 import { cloudMutationTimeoutMs, logsMutationTimeoutMs } from '../../shared/connection-limits.cjs';
 import * as cp from 'node:child_process';
 import * as crypto from 'node:crypto';
@@ -2499,10 +2500,15 @@ async function performObserverHostRequest(
 	if (request.kind === 'view-state') {
 		const key = 'obstudio.ui.' + request.key;
 		if (Object.prototype.hasOwnProperty.call(request, 'state')) {
-			await context.workspaceState.update(key, request.state ?? undefined);
+			await context.workspaceState.update(key, recoverableRulesDraft(request.state) ?? undefined);
 			return null;
 		}
-		return context.workspaceState.get(key) ?? null;
+		const previous = context.workspaceState.get(key) ?? null;
+		const draft = recoverableRulesDraft(previous);
+		if (JSON.stringify(previous) !== JSON.stringify(draft)) {
+			await context.workspaceState.update(key, draft ?? undefined);
+		}
+		return draft;
 	}
 	if (request.kind === 'save-file') {
 		return saveObserverHostFile(request, {

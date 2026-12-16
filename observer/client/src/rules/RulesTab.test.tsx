@@ -479,7 +479,7 @@ describe("simple organization rules workspace", () => {
     expect(screen.getByText(conversion.original)).toBeTruthy();
     expect(screen.queryByText("//4AKg==")).toBeNull();
   });
-  it("keeps an unfinished PDF upload available for retry after reopening", async () => {
+  it("retries an unfinished PDF in the open panel without saving it for recovery", async () => {
     let state: unknown = null;
     vi.spyOn(transport, "readObserverViewState").mockImplementation(async () => state);
     vi.spyOn(transport, "writeObserverViewState").mockImplementation(async (_key, value) => { state = value; return true; });
@@ -495,12 +495,8 @@ describe("simple organization rules workspace", () => {
     await upload("policy.pdf", new Uint8Array([255, 254, 0, 42]));
     await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
     await screen.findByText("Conversion is unfinished. Try converting the document again.");
-    await waitFor(() => expect(state).toMatchObject({
-      source: { format: "pdf", data: "//4AKg==" },
-      conversion: { original: conversion.original },
-    }));
-    cleanup();
-    await ready();
+    await waitFor(() => expect(state).toMatchObject({ reviewDocument: "partial" }));
+    expect(JSON.stringify(state)).not.toContain("//4AKg==");
     await userEvent.click(screen.getByRole("tab", { name: "Original document" }));
     expect(screen.getByText(conversion.original)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
@@ -509,6 +505,11 @@ describe("simple organization rules workspace", () => {
     expect(attempts).toHaveLength(2);
     expect(attempts[1].body.source).toEqual(attempts[0].body.source);
     expect(saved).toBe(previousRules);
+    cleanup();
+    await ready();
+    expect(screen.getByText("Reopen the original document to resume review.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Convert to rules" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Original document" })).toBeNull();
   });
   it("reports a complete non-policy document without a fabricated rules file or validation error", async () => {
     conversion = {
@@ -730,38 +731,41 @@ describe("simple organization rules workspace", () => {
     await screen.findByText("Rules saved.");
     expect(saved).toBe(uploaded);
   });
-  it("keeps the exact unresolved text and missing references after reopening the editor", async () => {
-    let state:unknown=null;
-    vi.spyOn(transport,"readObserverViewState").mockImplementation(async()=>state);
-    vi.spyOn(transport,"writeObserverViewState").mockImplementation(async(_key,value)=>{state=value;return true;});
-    const text="Follow the approved service contract.";
-    conversion={...conversion,original:text,units:[{id:"source-1",line:9,start:0,end:new TextEncoder().encode(text).length,text}],
-      requirements:[{unit:"source-1",outcome:"needs_input",rules:[],guidance:["R1"],uncovered:[],missing:["Approved service contract"],reason:"The required contract was not provided."}],
-      coverage:{units:1,accounted:1,completeness:"partial",byOutcome:{needs_input:1}}};
-    await ready();await upload("policy.md",text);
-    await userEvent.click(screen.getByRole("button",{name:"Convert to rules"}));
-    await screen.findByRole("region",{name:"Unresolved conversion items"});
-    await waitFor(()=>expect((state as {conversion?:Conversion})?.conversion?.requirements).toHaveLength(1));
-    expect((state as {conversion:Conversion}).conversion.units?.[0].text).toBeUndefined();
-    cleanup();render(<RulesTab/>);
-    const notice=await screen.findByRole("region",{name:"Unresolved conversion items"});
+  it("keeps conversion details in the open editor and recovers only edited YAML", async () => {
+    let state: unknown = null;
+    vi.spyOn(transport, "readObserverViewState").mockImplementation(async () => state);
+    vi.spyOn(transport, "writeObserverViewState").mockImplementation(async (_key, value) => {
+      state = value;
+      return true;
+    });
+    const text = "Follow the approved service contract.";
+    conversion = {
+      ...conversion,
+      original: text,
+      units: [{ id: "source-1", line: 9, start: 0, end: new TextEncoder().encode(text).length, text }],
+      requirements: [{ unit: "source-1", outcome: "needs_input", rules: [], guidance: ["R1"], uncovered: [], missing: ["Approved service contract"], reason: "The required contract was not provided." }],
+      coverage: { units: 1, accounted: 1, completeness: "partial", byOutcome: { needs_input: 1 } },
+    };
+    await ready();
+    await upload("policy.md", text);
+    await waitFor(() => expect(state).toMatchObject({ reviewDocument: true }));
+    expect(JSON.stringify(state)).not.toContain(text);
+    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
+    const notice = await screen.findByRole("region", { name: "Unresolved conversion items" });
     expect(within(notice).getByText(text)).toBeTruthy();
     expect(within(notice).getByText("Approved service contract")).toBeTruthy();
-    expect(within(notice).queryByText("source-1")).toBeNull();
-  });
-  it.each([true,false])("restores older draft details only for the same document (%s), preserving edits", async sameDocument => {
-    const text="Follow the approved service contract.";
-    const coverage:Conversion["coverage"]={units:1,accounted:1,completeness:"partial",byOutcome:{needs_input:1}};
-    agentDraft={...conversion,original:sameDocument?text:"A different document",coverage,
-      units:[{id:"source-1",line:9,start:0,end:new TextEncoder().encode(text).length,text}],
-      requirements:[{unit:"source-1",outcome:"needs_input",rules:[],guidance:["R1"],uncovered:[],missing:["Approved service contract"],reason:"The required contract was not provided."}]};
-    const edited=conversion.yaml+"\n# keep my edit";
-    vi.spyOn(transport,"readObserverViewState").mockResolvedValue({version:1,yaml:edited,saved,savedHash:`hash:${saved}`,source:null,
-      conversion:{original:text,yaml:"",status:"needs_review",coverage,issues:[],diagnostics:[]}});
+    const edited = conversion.yaml + "\n# keep my edit";
+    fireEvent.change(editor(), { target: { value: edited } });
+    await waitFor(() => expect(state).toMatchObject({ yaml: edited, reviewDocument: "partial" }));
+    expect(JSON.stringify(state)).not.toContain("Approved service contract");
+    cleanup();
     await ready();
-    if(sameDocument) await screen.findByText("Approved service contract");
-    else await screen.findByText("Conversion details unavailable");
     expect(editor().value).toBe(edited);
+    expect(screen.getByText("Incomplete conversion draft restored. Reopen the original document to review it.")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Original document" })).toBeNull();
+    await userEvent.click(saveButton());
+    await screen.findByText("Rules saved.");
+    await waitFor(() => expect(state).toBeNull());
   });
   it("restores an IDE draft and preserves stale-write protection after the panel reopens", async () => {
     const baseline = saved!;
@@ -905,7 +909,7 @@ describe("simple organization rules workspace", () => {
       expect(requests.filter(request => request.action === "save")).toHaveLength(0);
     }
   });
-  it("keeps a restored document bound to its folder during conversion", async () => {
+  it("leaves an uploaded document in its original panel when another Studio opens", async () => {
     let studioFolder = "/studio-a";
     let state: unknown = null;
     vi.spyOn(transport, "readObserverViewState").mockImplementation(async () => state);
@@ -919,14 +923,12 @@ describe("simple organization rules workspace", () => {
     }));
     await ready();
     await upload("policy.md", "Every HTTP route records request duration.");
-    await waitFor(() => expect(state).toMatchObject({ source: { name: "policy.md" } }));
+    await waitFor(() => expect(state).toMatchObject({ studioFolder: "/studio-a", reviewDocument: true }));
     cleanup();
     studioFolder = "/studio-b";
     await ready();
-    await userEvent.click(screen.getByRole("button", { name: "Convert to rules" }));
-    await screen.findByText("Draft ready. Review rules before saving.");
-    expect(saveButton().getAttribute("aria-disabled")).toBe("true");
-    await userEvent.click(saveButton());
+    expect(screen.queryByRole("heading", { name: "policy.md" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Convert to rules" })).toBeNull();
     expect(requests.filter(request => request.action === "save")).toHaveLength(0);
   });
   it("restores a stored draft after the initial backend read fails and Retry succeeds", async () => {

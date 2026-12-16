@@ -80,6 +80,35 @@ describe("Splunk Observability Studio host transport", () => {
     await writeObserverViewState("organization-rules-draft", null);
     expect(state).toEqual({ otherPanel: { enabled: true }, "organization-rules-draft": null });
   });
+  it("removes original text and file bytes from legacy and new draft snapshots", async () => {
+    const legacy = {
+      version: 1, yaml: "draft", saved: "", savedHash: "",
+      source: { format: "docx", data: "private-file-bytes" },
+      conversion: { original: "private document text", issues: ["private excerpt"] },
+    };
+    const recovered = { version: 1, yaml: "draft", saved: "", savedHash: "", reviewDocument: true };
+    let state: unknown = { otherPanel: true, "organization-rules-draft": legacy };
+    const posted: PostedMessage[] = [];
+    vi.stubGlobal("acquireVsCodeApi", () => ({
+      postMessage: (value: PostedMessage) => posted.push(value),
+      getState: () => state,
+      setState: (next: unknown) => { state = next; },
+    }));
+    const meta = document.createElement("meta");
+    meta.name = "obstudio-host-capabilities";
+    meta.content = "view-state";
+    document.head.append(meta);
+    const read = readObserverViewState("organization-rules-draft");
+    respond(posted.at(-1), true, legacy);
+    expect(await read).toEqual(recovered);
+    expect(state).toMatchObject({ otherPanel: true, "organization-rules-draft": recovered });
+    expect(JSON.stringify(state)).not.toContain("private");
+    const write = writeObserverViewState("organization-rules-draft", legacy);
+    expect(posted.at(-1)?.request).toEqual({ kind: "view-state", key: "organization-rules-draft", state: recovered });
+    respond(posted.at(-1), true, null);
+    expect(await write).toBe(true);
+    expect(JSON.stringify(state)).not.toContain("private");
+  });
   it.each(["other-panel", 3, ["other-panel"]])("does not claim a draft was saved over an incompatible host snapshot (%j)", async state => {
     const setState = vi.fn();
     vi.stubGlobal("acquireVsCodeApi", () => ({ postMessage: vi.fn(), getState: () => state, setState }));

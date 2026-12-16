@@ -3915,8 +3915,12 @@ suite('VS Code Host', () => {
 			await vscode.commands.executeCommand('observability-studio.openObserver');
 			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 			await waitFor(() => Promise.resolve(vscode.commands.executeCommand<RuntimeState>('observability-studio.internal.getRuntimeState')), value => !value?.panelVisible, 5000);
-			const draft = {version: 1, yaml: '# recovered draft', saved: '', savedHash: '', source: null, conversion: null};
-			await requestObserverHostForTest({kind: 'view-state', key: stateKey, state: draft});
+			const draft = {version: 1, yaml: '# recovered draft', saved: '', savedHash: '', reviewDocument: true};
+			await requestObserverHostForTest({kind: 'view-state', key: stateKey, state: {
+				...draft,
+				source: {format: 'pdf', data: 'private-file-bytes'},
+				conversion: {original: 'private document text'},
+			}});
 			await vscode.commands.executeCommand('observability-studio.openObserver');
 			assert.deepStrictEqual(await requestObserverHostForTest({kind: 'view-state', key: stateKey}), draft);
 			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
