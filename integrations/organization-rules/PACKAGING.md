@@ -43,9 +43,11 @@ For LLM-on jobs, use:
 
 Use `claude-code` for Claude Code. Install and [authenticate the agent](README.md#agent-authentication)
 to assess code when the submitted audit is missing or when an agent runs the
-explicit runtime gate. Runtime checks need Docker, an application image or
-supported startup configuration, and requests in `test-inputs.json`.
-The [runner guide](README.md#prepare-the-runner-files) explains these inputs.
+explicit runtime gate. To run the application in Studio's verifier, configure
+Docker, a supported application build, and the requests in `test-inputs.json`.
+With the instrumentation gate, an
+[existing application test job](README.md#use-runtime-evidence-from-an-existing-ci-job)
+can provide a telemetry artifact.
 
 The command writes an archive and a `.sha256` file. Store both in the
 organization's release repository or artifact store. Review the checksum with
@@ -235,11 +237,11 @@ output outside the application checkout so they do not change `codeHash`.
 Use the [deployment checklist](TESTING.md) to check both modes on the target
 GitHub or GitLab runner.
 
-Run a passing and failing PR or MR in each enabled mode. With LLM off, confirm
-that CI accepts a current source audit and blocks a missing, failing, or stale
-audit. With LLM on, confirm that CI reports missing instrumentation from its
-source audit and blocks the change. Inspect the reports for the selected commit,
-`codeHash`, `rulesHash`, and rule results.
+Run one PR or MR that should pass and one that should fail in each mode.
+With LLM off, confirm that CI accepts a current passing audit and blocks a
+missing, failing, or stale audit. With LLM on, confirm that CI reports missing
+instrumentation from its source audit and blocks the change. Check the reports
+for the selected commit, `codeHash`, `rulesHash`, and rule results.
 
 For the instrumentation gate, check that a runtime failure remains visible
 alongside a passing instrumentation result and the change can still merge.
