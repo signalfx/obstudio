@@ -12,9 +12,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,20 +22,25 @@ import (
 // Git includes uncommitted and untracked nonignored files. Reports and active
 // rules have separate bindings and do not invalidate the source identity.
 func CodeIdentity(ctx context.Context, directory string) (string, string, error) {
+	_, code, commit, err := sourceIdentity(ctx, directory, nil)
+	return code, commit, err
+}
+
+func sourceIdentity(ctx context.Context, directory string, digests sourceDigests) ([]EvidenceFile, string, string, error) {
 	commit, err := sourceAdapter(ctx).Revision(ctx, directory)
 	if err != nil {
-		return "", "", err
+		return nil, "", "", err
 	}
 	if commit == "" {
-		return "", "", errors.New("source adapter returned an empty revision")
+		return nil, "", "", errors.New("source adapter returned an empty revision")
 	}
-	_, code, err := EvidenceSource(ctx, directory)
-	return code, commit, err
+	files, code, err := evidenceSource(ctx, directory, digests)
+	return files, code, commit, err
 }
 
 // Directory links bind their link text; the adapter inventories actual files.
 // Following them again would include ignored output and permit recursive walks.
-func digestLinkedSource(root *os.Root, name string) (string, error) {
+func digestLinkedSource(root *os.Root, name string, digests sourceDigests) (string, error) {
 	info, excluded, err := SourceFileInfo(root, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -49,11 +54,7 @@ func digestLinkedSource(root *os.Root, name string) (string, error) {
 	if !info.Mode().IsRegular() || info.Size() > 64<<20 {
 		return "", errors.New("linked source must be a regular file of at most 64 MiB")
 	}
-	data, err := root.ReadFile(name)
-	if err != nil {
-		return "", err
-	}
-	return Digest(data), nil
+	return digests.read(root, name, info)
 }
 
 // SourceFileInfo resolves inside root and identifies generated metadata targets.
@@ -443,12 +444,14 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	if config.TimeoutSeconds <= 0 || config.TimeoutSeconds > 120 {
 		return errors.New("timeoutSeconds must be between 1 and 120")
 	}
+	digests := make(sourceDigests)
+	var sourceFiles []EvidenceFile
 	sourceReason := ""
 	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
 		sourceReason = "isolation must be process or container"
 	}
 	if sourceReason == "" && len(report.Checks) > 0 {
-		sourceReason = runtimeSourceReason(ctx, directory, report.Bindings)
+		sourceFiles, sourceReason = runtimeSourceReason(ctx, directory, report.Bindings, digests)
 	}
 	if report.routeInventory != nil && report.routeInventory.CodeHash != report.Bindings.Code {
 		sourceReason = "audit route inventory describes different code; refresh audit"
@@ -507,7 +510,7 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 				if ready, ok := prepared[appID]; ok {
 					app = ready
 				} else if _, attempted := buildErrors[appID]; !attempted {
-					built, cleanup, err := prepareGoApplication(ctx, directory, app, config)
+					built, cleanup, err := prepareGoApplicationWithInventory(ctx, directory, app, config, sourceFiles)
 					buildErrors[appID] = err
 					if err == nil {
 						app = built
@@ -524,7 +527,8 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 			} else if config.Sampling != "always_on" {
 				attempt.Reason = "application sampling configuration must be always_on"
 			} else {
-				if changed := runtimeSourceReason(ctx, directory, report.Bindings); changed != "" {
+				if _, changed := runtimeSourceReason(ctx, directory, report.Bindings, digests); changed != "" {
+					sourceReason = changed
 					attempt.Reason = changed
 				} else {
 					capture, err := captureRequest(ctx, directory, app, *request, check.Target, report.routeInventory, config)
@@ -532,7 +536,8 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 					if err != nil {
 						attempt.Reason = err.Error()
 					} else {
-						if changed := runtimeSourceReason(ctx, directory, report.Bindings); changed != "" {
+						if _, changed := runtimeSourceReason(ctx, directory, report.Bindings, digests); changed != "" {
+							sourceReason = changed
 							attempt.Reason = changed
 						} else {
 							attempt.Status, attempt.Reason = Evaluate(*check, capture)
@@ -554,18 +559,22 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	return ctx.Err()
 }
 
-func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings) string {
-	code, revision, err := CodeIdentity(ctx, directory)
+func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings, digests sourceDigests) ([]EvidenceFile, string) {
+	files, code, revision, err := sourceIdentity(ctx, directory, digests)
 	if err != nil {
-		return "audited source identity is unavailable: " + err.Error()
+		return nil, "audited source identity is unavailable: " + err.Error()
 	}
 	if code != bindings.Code || revision != bindings.Commit {
-		return "audited source changed since planning; refresh audit and verification inputs"
+		return nil, "audited source changed since planning; refresh audit and verification inputs"
 	}
-	return ""
+	return files, ""
 }
 
-func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, inventory *Inventory, config RuntimeConfig) (result Capture, resultErr error) {
+func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, inventory *Inventory, config RuntimeConfig) (Capture, error) {
+	return captureRequestWithPort(parent, directory, app, request, target, inventory, config, chooseRuntimePort)
+}
+
+func captureRequestWithPort(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, inventory *Inventory, config RuntimeConfig, choosePort func() (int, error)) (result Capture, resultErr error) {
 	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
 		return Capture{}, errors.New("isolation must be process or container")
 	}
@@ -599,58 +608,12 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(config.TimeoutSeconds)*time.Second)
 	defer cancel()
-	artifact := app.artifact
-	data := Capture{Artifact: artifact, Sampling: config.Sampling, Isolated: true, Started: uint64(time.Now().UnixNano()), TraceID: randomHex(16), ParentID: randomHex(8), Observations: []Observation{}}
-	collector := NewRawCapture(data)
-	dialer := net.Dialer{Timeout: time.Second}
-	dial := dialer.DialContext
-	var listener net.Listener
-	var relay *containerRuntimeNetwork
-	var applicationAddress, otlpAddress string
-	if config.Isolation == "container" {
-		relay, err = newContainerRuntimeNetwork(ctx, app.container)
-		if err != nil {
-			return data, err
-		}
-		defer relay.close()
-		listener, err = relay.listen()
-		applicationAddress, otlpAddress = containerApplicationAddress, containerOTLPAddress
-		dial = relay.dial
-	} else {
-		listener, err = net.Listen("tcp", "127.0.0.1:0")
-	}
-	if err != nil {
-		return data, err
-	}
-	server := &http.Server{Handler: collector, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Duration(config.TimeoutSeconds) * time.Second}
-	complete := false
-	defer func() {
-		_ = server.Close()
-		result = collector.Snapshot(complete)
-	}()
-	go func() { _ = server.Serve(listener) }()
-	if relay != nil {
-		if err := relay.start(ctx); err != nil {
-			return data, err
-		}
-	} else {
-		portListener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return data, err
-		}
-		applicationAddress, otlpAddress = portListener.Addr().String(), listener.Addr().String()
-		_ = portListener.Close()
-	}
-	_, port, err := net.SplitHostPort(applicationAddress)
-	if err != nil {
-		return data, err
-	}
-	cmd := exec.CommandContext(ctx, app.Command[0], app.Command[1:]...)
-	cmd.Dir = directory
+	data := Capture{Artifact: app.artifact, Sampling: config.Sampling, Isolated: true, Observations: []Observation{}}
+	var environment []string
 	// Provider and CI credentials do not enter the application process.
 	for _, key := range []string{"PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"} {
 		if value, ok := os.LookupEnv(key); ok {
-			cmd.Env = append(cmd.Env, key+"="+value)
+			environment = append(environment, key+"="+value)
 		}
 	}
 	for key, value := range app.Env {
@@ -658,66 +621,113 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		if strings.ContainsAny(key, "=\x00") || (strings.HasPrefix(name, "OTEL_") && name != "OTEL_SERVICE_NAME" && name != "OTEL_RESOURCE_ATTRIBUTES") || name == "PORT" {
 			return data, errors.New("application env cannot override verifier telemetry settings or PORT")
 		}
-		cmd.Env = append(cmd.Env, key+"="+value)
+		environment = append(environment, key+"="+value)
 	}
-	cmd.Env = append(cmd.Env, "PORT="+port, "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+otlpAddress, "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
-	if relay != nil {
-		containerCommand, cleanup, err := app.container.command(ctx, app, cmd.Env, "container:"+relay.name)
+	var collector *RawCapture
+	var server *http.Server
+	var relay *containerRuntimeNetwork
+	complete := false
+	defer func() {
+		if server != nil {
+			_ = server.Close()
+			result = collector.Snapshot(complete)
+		}
+		if relay != nil {
+			relay.close()
+		}
+	}()
+	serveCapture := func(listener net.Listener) {
+		if server != nil {
+			_ = server.Close()
+		}
+		data.Started = uint64(time.Now().UnixNano())
+		data.TraceID, data.ParentID = randomHex(16), randomHex(8)
+		collector = NewRawCapture(data)
+		attemptServer := &http.Server{Handler: collector, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Duration(config.TimeoutSeconds) * time.Second}
+		server = attemptServer
+		go func() { _ = attemptServer.Serve(listener) }()
+	}
+	captureEnvironment := func(address string) []string {
+		env := append([]string(nil), environment...)
+		return append(env, "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+address, "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
+	}
+
+	var process *runtimeProcess
+	var readyConnection net.Conn
+	if config.Isolation == "container" {
+		relay, err = newContainerRuntimeNetwork(ctx, app.container)
+		if err != nil {
+			return data, err
+		}
+		listener, err := relay.listen()
+		if err != nil {
+			return data, err
+		}
+		serveCapture(listener)
+		if err := relay.start(ctx); err != nil {
+			return data, err
+		}
+		_, port, err := net.SplitHostPort(containerApplicationAddress)
+		if err != nil {
+			return data, err
+		}
+		env := append(captureEnvironment(containerOTLPAddress), "PORT="+port)
+		cmd, cleanup, err := app.container.command(ctx, app, env, "container:"+relay.name)
 		if err != nil {
 			return data, err
 		}
 		defer cleanup()
-		cmd = containerCommand
+		process, err = launchRuntimeProcess(cmd, containerApplicationAddress)
+		if err != nil {
+			return data, err
+		}
 	} else {
-		boundConversionProcess(cmd)
-	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return data, err
-	}
-	defer stdin.Close()
-	if err := cmd.Start(); err != nil {
-		return data, fmt.Errorf("start verification application: %w", err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	waited := false
-	defer func() {
-		_ = stdin.Close()
-		_ = cmd.Cancel()
-		if !waited {
-			select {
-			case <-done:
-			case <-time.After(3 * time.Second):
-				complete = false
-				if resultErr == nil {
-					resultErr = errors.New("application cleanup did not finish")
-				}
+		environmentForAttempt := func() ([]string, error) {
+			// Each startup attempt gets a fresh collector. Bind its port
+			// before selecting the application port.
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				return nil, err
 			}
+			serveCapture(listener)
+			return captureEnvironment(listener.Addr().String()), nil
+		}
+		process, readyConnection, err = startRuntimeApplication(ctx, directory, app, environmentForAttempt, choosePort)
+		if err != nil {
+			return data, err
+		}
+	}
+	defer func() {
+		if err := process.stop(); err != nil {
+			complete = false
+			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	base := "http://" + applicationAddress
-	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: &http.Transport{DialContext: dial}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer client.CloseIdleConnections()
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		// TCP readiness sends no HTTP traffic that could pre-populate a route
-		// metric and accidentally satisfy the subsequent case.
-		connection, err := dial(ctx, "tcp", applicationAddress)
-		if err == nil {
-			connection.Close()
-			break
+
+	var dial func(context.Context, string, string) (net.Conn, error)
+	if relay != nil {
+		if err := relay.waitForApplication(ctx, process); err != nil {
+			return data, err
 		}
-		select {
-		case err := <-done:
-			waited = true
-			return data, fmt.Errorf("application exited before ready: %v", err)
-		case <-ctx.Done():
-			return data, errors.New("application readiness timed out or was interrupted")
-		case <-ticker.C:
+		dial = relay.dial
+	} else {
+		defer readyConnection.Close()
+		var useReady sync.Once
+		dial = func(_ context.Context, _, address string) (net.Conn, error) {
+			if address != process.address {
+				return nil, errors.New("test request address differs from the verification application")
+			}
+			var connection net.Conn
+			useReady.Do(func() { connection = readyConnection })
+			if connection != nil {
+				return connection, nil
+			}
+			return process.waitForConnection(ctx)
 		}
 	}
+	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: &http.Transport{DialContext: dial}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	base := "http://" + process.address
 	requestStarted := uint64(time.Now().UnixNano())
 	collector.mu.Lock()
 	collector.data.RequestStarted = requestStarted
@@ -759,15 +769,14 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 			return data, errors.New("application did not accept shutdown/flush")
 		}
 	} else {
-		if _, err := io.WriteString(stdin, "obstudio:flush-and-stop\n"); err != nil {
+		if _, err := io.WriteString(process.stdin, "obstudio:flush-and-stop\n"); err != nil {
 			return data, errors.New("application did not accept shutdown/flush control")
 		}
-		stdin.Close()
+		process.stdin.Close()
 	}
 	select {
-	case err := <-done:
-		waited = true
-		if err != nil {
+	case <-process.done:
+		if process.exitErr != nil {
 			return data, errors.New("application exited without successful telemetry flush")
 		}
 	case <-ctx.Done():

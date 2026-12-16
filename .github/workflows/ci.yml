@@ -199,9 +199,9 @@ jobs:
         working-directory: observer
         run: go run ./cmd/stage-skills
 
-      - name: Verify isolated application environment
+      - name: Verify native application startup and cleanup
         working-directory: observer
-        run: go test ./internal/organizationrules -run '^TestRuntime(RejectsProtectedEnvironmentOverrides|PreservesAllowedApplicationEnvironment)$' -count=1 -timeout=60s -v
+        run: go test ./internal/organizationrules -run '^TestRuntime(RejectsProtectedEnvironmentOverrides|PreservesAllowedApplicationEnvironment|OwnedPortConflictAndCleanup|OwnedPortWaitsForAcceptAndReconnects|OwnedPortRetrySeparatesTelemetry|LifecycleFailuresRemainIncompleteAndBounded|SourceDigestReusesUnchangedFiles)$' -count=1 -timeout=60s -v
 
       - name: Verify external CI runtime evidence
         working-directory: observer
