@@ -1,4 +1,5 @@
 import { cloudInitializeHostRequestTimeoutMs, cloudHostRequestTimeoutMs, logsHostRequestTimeoutMs } from "../../../../shared/connection-limits.cjs";
+import { recoverableRulesDraft } from "../../../../shared/rules-draft.cjs";
 import type { O11yOAuthSessionStatus, RegistrationAndAuthProtocol, SISCIMDSessionStatus, SplunkExportStatus } from "../api/types";
 
 export const observerHostCloudActions = [
@@ -237,24 +238,37 @@ export async function readObserverViewState(key: "organization-rules-draft"): Pr
   const api = observerHostAPI();
   const initial = viewStateSnapshot(api);
   const before = viewStateRecovery(initial);
-  if (before?.pending) return initial?.[key];
+  function recoverWebviewDraft(state: Record<string, unknown> | undefined) {
+    const raw = state?.[key];
+    if (raw === undefined) return undefined;
+    const draft = recoverableRulesDraft(raw);
+    if (JSON.stringify(draft) !== JSON.stringify(raw)) {
+      try { api?.setState?.({ ...state, [key]: draft }); } catch { /* The returned draft is already filtered. */ }
+    }
+    return draft;
+  }
+  const initialDraft = recoverWebviewDraft(initial);
+  if (before?.pending) return initialDraft;
   if (api && hasHostCapability("view-state")) {
     try {
       const stored = await callObserverHost({ kind: "view-state", key });
       const latest = viewStateSnapshot(api);
       const recovery = viewStateRecovery(latest);
-      return recovery && (recovery.pending || recovery.operation !== before?.operation) ? latest?.[key] : stored;
+      if (recovery && (recovery.pending || recovery.operation !== before?.operation)) {
+        return recoverWebviewDraft(latest);
+      }
+      return recoverableRulesDraft(stored);
     } catch { /* Use the webview snapshot if host storage is unavailable. */ }
   }
-  return viewStateSnapshot(api)?.[key];
+  return recoverWebviewDraft(viewStateSnapshot(api));
 }
 
 export async function writeObserverViewState(key: "organization-rules-draft", value: unknown): Promise<boolean> {
   const api = observerHostAPI();
   if (!api) return value === null;
-  let supportedSize = false;
-  try { supportedSize = new TextEncoder().encode(JSON.stringify(value)).length <= 3 * 1024 * 1024; } catch { /* Ignore an invalid snapshot without touching other host state. */ }
-  const snapshot = supportedSize ? value : null;
+  const draft = recoverableRulesDraft(value);
+  const supportedSize = new TextEncoder().encode(JSON.stringify(draft)).length <= 3 * 1024 * 1024;
+  const snapshot = supportedSize ? draft : null;
   const persistent = hasHostCapability("view-state");
   const operation = hostRequestId();
   let saved = false;
