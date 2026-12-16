@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -289,28 +288,38 @@ func TestCIBothRulesSources(t *testing.T) {
 	}
 }
 
-func TestCISourceMetadataPreservesReportsWithoutOrganizationSection(t *testing.T) {
-	for _, section := range []string{"", `,"organization_rules":null`, `,"organization_rules":{"notes":"keep"}`} {
-		t.Run(section, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "audit.json")
-			original := []byte(`{"user_notes":"keep"` + section + `}`)
-			if err := os.WriteFile(path, original, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := mergeRulesSource(path, &organizationrules.RulesSource{Mode: "remote", URL: "https://standards.example.test/rules.yaml"}); err != nil {
-				t.Fatal(err)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(section, `"notes"`) {
-				if !bytes.Contains(data, []byte(`"rulesSource"`)) || !bytes.Contains(data, []byte(`"notes": "keep"`)) {
-					t.Fatal("source metadata replaced report details", string(data))
-				}
-			} else if !bytes.Equal(original, data) {
-				t.Fatal("report without an organization section changed", string(data))
-			}
-		})
+func TestCIGateReportKeepsEarlierReportProvenance(t *testing.T) {
+	dir := t.TempDir()
+	siblings := map[string][]byte{
+		"otel-audit.json":           []byte(`{"organization_rules":{"rulesSource":{"mode":"local","path":"earlier.yaml"}}}`),
+		"otel-verify.json":          []byte(`{"unfinished":`),
+		"otel-instrumentation.json": []byte(`{"organization_rules":{"rulesSource":{"mode":"local","path":"earlier.yaml"}}}`),
+	}
+	for name, data := range siblings {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := &organizationrules.RulesSource{Mode: "remote", URL: "https://standards.example.test/rules.yaml"}
+	ctx := context.WithValue(context.Background(), ciSourceKey{}, ciSourceSnapshot{Source: source})
+	path := filepath.Join(dir, "organization-rules-ci.json")
+	report := organizationrules.CIGateReport{Mode: "basic", Status: "FAIL"}
+	if err := writeCISourceReport(ctx, path, report); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual organizationrules.CIGateReport
+	if err := json.Unmarshal(raw, &actual); err != nil || actual.Status != report.Status ||
+		actual.RulesSource == nil || actual.RulesSource.URL != source.URL {
+		t.Fatalf("current report lost its status or rules origin: %s (%v)", raw, err)
+	}
+	for name, expected := range siblings {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !bytes.Equal(got, expected) {
+			t.Errorf("earlier report %s changed: %v", name, err)
+		}
 	}
 }
