@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261211T215601639008Z",
+    "run_id": "20261216T063154672926Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -66,7 +66,7 @@
       "eval_dir": "evals/go/chi-basic",
       "skill_path": "skills/organization-rules",
       "sanity_check_count": 0,
-      "rubric_check_count": 6,
+      "rubric_check_count": 7,
       "runtime_check_count": 0
     },
     {
@@ -124,12 +124,12 @@
     "case_count": 7,
     "prompt_count": 7,
     "sanity_check_count": 0,
-    "rubric_check_count": 58,
+    "rubric_check_count": 59,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "7ee36deb3362be4a772620d6ef048b0463d9f6e2ba6b67fd177bb869308ea02b",
+    "digest": "c15cb0fac89979de2b964b12501feffc9a6b19866b26765bd5dcba08e6d98da1",
     "eval_kinds": [
       "rubric"
     ],
@@ -144,7 +144,7 @@
       "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
       "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
       "skills/organization-rules/SKILL.md": "9bfa0f84b444656af4b9e43755f95b56ea21da8612b42585c87908fe9842a1a4",
-      "skills/organization-rules/references/document-conversion.md": "3d0c3e1eb5cb8ac85d6fec7967a5e1f59353395c666f4e2cb73136c5283cde06",
+      "skills/organization-rules/references/document-conversion.md": "043c02a578876d5f3a1c150af6adf530d097e09d8ec055c5a7301f667f4f8ff6",
       "skills/references/consumers.json": "69bc8375f637a0e491b6fa7deb2cca09b496e015a49dbd1b224b98730fb38a4c",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
@@ -174,7 +174,7 @@
       "skills/references/tests/test_observe_report_organization.py": "aff016753700868b2c621d3e57a8c2a340ec90e4b376996c22c86332402a2f68",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/go/chi-basic/eval/qual/organization-rules-conversion-meaning.json": "9c0445df89b1967ce90c83f4ffa6fe8b5c658964d52ffb3c2caa1838d631bc10",
-      "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "5728be00e341db1fca725fe80c92f726862a9f2e727d44014a18788ebd066a22",
+      "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "6f1be035687be978605dca538ad6ed8809dee56dc3314a731c3988b95252d5ad",
       "evals/go/chi-basic/eval/qual/organization-rules-report-fields.json": "b547993f3be8a2ac4a70281beb3c3e613babee2f7d92a614e335aadacd2b48f3",
       "evals/go/chi-basic/eval/qual/organization-rules-source-assessment.json": "9bb61a9aa0b5df539c72d463bf151c5d2e254a567ab9b78f6d9c85e2c0e3275c",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
