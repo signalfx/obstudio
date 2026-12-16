@@ -154,12 +154,12 @@ func TestOrganizationRulesStdioConversionKeepsUnfinishedDraft(t *testing.T) {
 	}
 }
 
-func TestOrganizationRulesStdioRejectsInvalidSelectionBeforeDocumentFetch(t *testing.T) {
+func TestOrganizationRulesStdioRejectsInvalidConversionSelection(t *testing.T) {
 	for field, want := range map[string]string{"model": "valid coding-agent model", "effort": "valid coding-agent effort"} {
 		t.Run(field, func(t *testing.T) {
 			w := organizationrules.NewWorkspace(t.TempDir())
 			w.SetConversion(organizationrules.Conversion{YAML: "unchanged"})
-			request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "observer_organization_rules_convert", "arguments": map[string]any{"agent": "codex", field: "--invalid", "url": "https://must-not-fetch.test"}}})
+			request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "observer_organization_rules_convert", "arguments": map[string]any{"agent": "codex", field: "--invalid", "text": "Use reviewed telemetry."}}})
 			output := callRulesStdio(t, store.New(), w, string(request)+"\n")
 			if !strings.Contains(string(output), want) || w.Conversion().YAML != "unchanged" {
 				t.Fatal(string(output))
@@ -168,8 +168,7 @@ func TestOrganizationRulesStdioRejectsInvalidSelectionBeforeDocumentFetch(t *tes
 	}
 }
 
-func TestOrganizationRulesMCPValidationAndUnavailableReaderPreserveState(t *testing.T) {
-	t.Setenv("OBSTUDIO_DOCUMENT_READER", "")
+func TestOrganizationRulesMCPValidationAndRejectedURLPreserveState(t *testing.T) {
 	w := organizationrules.NewWorkspace(t.TempDir())
 	w.SetConversion(organizationrules.Conversion{YAML: "unchanged"})
 	s := store.New()
@@ -192,13 +191,13 @@ func TestOrganizationRulesMCPValidationAndUnavailableReaderPreserveState(t *test
 			t.Fatal(doc, err)
 		}
 	}
-	failed := callRulesStdio(t, s, w, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"observer_organization_rules_convert","arguments":{"agent":"codex","url":"https://documents.example/policy"}}}`+"\n")
-	if !strings.Contains(string(failed), "Open Organization standards") || !strings.Contains(string(failed), `\"setup\"`) || w.Conversion().YAML != "unchanged" {
+	failed := callRulesStdio(t, s, w, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"observer_organization_rules_convert","arguments":{"agent":"codex","url":"https://example.invalid/policy","text":"Use reviewed telemetry."}}}`+"\n")
+	if !strings.Contains(string(failed), `"isError":true`) || !strings.Contains(string(failed), "open Organization standards") || !strings.Contains(string(failed), `\"setup\"`) || w.Conversion().YAML != "unchanged" {
 		t.Fatal(string(failed))
 	}
 	status := callRulesStdio(t, s, w, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"observer_status","arguments":{}}}`+"\n")
 	if strings.Contains(string(status), `"isError":true`) || !strings.Contains(string(status), "43210") {
-		t.Fatal("an unavailable document reader broke Studio status", string(status))
+		t.Fatal("rejected conversion broke Studio status", string(status))
 	}
 	if doc, err := w.Read(); err != nil || doc.Exists {
 		t.Fatal("validation or failed conversion changed active rules", err)

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/skillpackage"
@@ -59,7 +58,6 @@ func registerOrganizationRules(mux *http.ServeMux, workspace *organizationrules.
 			Agent  string                           `json:"agent"`
 			Model  string                           `json:"model,omitempty"`
 			Effort string                           `json:"effort,omitempty"`
-			URL    string                           `json:"url"`
 			Source organizationrules.SourceDocument `json:"source"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, organizationrules.MaxDocumentBytes*2)
@@ -78,14 +76,6 @@ func registerOrganizationRules(mux *http.ServeMux, workspace *organizationrules.
 		if err != nil {
 			rulesAPIError(w, 422, err)
 			return
-		}
-		if input.URL != "" {
-			source, err := organizationrules.CommandDocumentReader(os.Getenv("OBSTUDIO_DOCUMENT_READER"))(ctx, input.URL)
-			if err != nil {
-				rulesAPIError(w, 422, err)
-				return
-			}
-			input.Source = source
 		}
 		result, err := organizationrules.Convert(ctx, input.Agent, input.Source, nil)
 		if err != nil {
