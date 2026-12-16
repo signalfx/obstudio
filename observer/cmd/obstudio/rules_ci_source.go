@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -45,50 +43,7 @@ func ciRulesPath(ctx context.Context, protected string) string {
 	return filepath.Join(protected, "rules.yaml")
 }
 func writeCISourceReport(ctx context.Context, path string, report organizationrules.CIGateReport) error {
-	if selected, ok := ctx.Value(ciSourceKey{}).(ciSourceSnapshot); ok {
-		report.RulesSource = selected.Source
-		for _, name := range []string{"otel-audit.json", "otel-verify.json", "otel-instrumentation.json"} {
-			target := filepath.Join(filepath.Dir(path), name)
-			raw, err := organizationrules.ReadReport(target)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			// The report writers retain all other sections and input bindings.
-			if len(raw) > 0 {
-				if err = mergeRulesSource(target, selected.Source); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return organizationrules.WriteCIGateReport(path, report)
-}
-
-func mergeRulesSource(path string, source *organizationrules.RulesSource) error {
-	raw, err := organizationrules.ReadReport(path)
-	if err != nil {
-		return err
-	}
-	var sections map[string]json.RawMessage
-	if err = json.Unmarshal(raw, &sections); err != nil {
-		return err
-	}
-	var org map[string]json.RawMessage
-	if data := sections["organization_rules"]; len(data) > 0 {
-		if err = json.Unmarshal(data, &org); err != nil {
-			return err
-		}
-	} else {
-		return nil
-	}
-	if org == nil {
-		return nil
-	}
-	org["rulesSource"], _ = json.Marshal(source)
-	return organizationrules.MergeSection(path, "organization_rules", org)
+	return organizationrules.WriteCIGateReport(path, ciReportSource(ctx, report))
 }
 
 func ciReportSource(ctx context.Context, report organizationrules.CIGateReport) organizationrules.CIGateReport {

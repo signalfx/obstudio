@@ -24,7 +24,8 @@ func main() {
 	}
 	defer telemetry.Close()
 	fmt.Println("ready")
-	go forward(telemetry, "unix", filepath.Join(sockets, "otlp.sock"))
+	overflow := filepath.Join(sockets, "overflow")
+	go forward(telemetry, "unix", filepath.Join(sockets, "otlp.sock"), overflow)
 
 	// Publish the request socket only after the application accepts TCP.
 	// This readiness check sends no HTTP request to the application.
@@ -41,10 +42,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer requests.Close()
-	forward(requests, "tcp", application)
+	forward(requests, "tcp", application, overflow)
 }
 
-func forward(listener net.Listener, network, address string) {
+func forward(listener net.Listener, network, address, overflow string) {
 	streams := make(chan struct{}, 8)
 	for {
 		incoming, err := listener.Accept()
@@ -54,6 +55,9 @@ func forward(listener net.Listener, network, address string) {
 		select {
 		case streams <- struct{}{}:
 		default:
+			if err := os.WriteFile(overflow, nil, 0600); err != nil {
+				log.Fatal(err)
+			}
 			_ = incoming.Close()
 			continue
 		}

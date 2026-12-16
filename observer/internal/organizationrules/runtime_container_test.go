@@ -571,3 +571,21 @@ func TestContainerRuntimeRelayUsesOnlyItsOwnSocketMount(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerRuntimeRelayReportsLostConnections(t *testing.T) {
+	done := make(chan struct{})
+	network := &containerRuntimeNetwork{sockets: t.TempDir(), done: done}
+	if err := network.checkCapture(); err != nil {
+		t.Fatal(err)
+	}
+	close(done)
+	if err := network.checkCapture(); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatal("relay exit was not reported", err)
+	}
+	if err := os.WriteFile(filepath.Join(network.sockets, "overflow"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := network.checkCapture(); err == nil || !strings.Contains(err.Error(), "connection limit") {
+		t.Fatal("relay overload was not reported", err)
+	}
+}

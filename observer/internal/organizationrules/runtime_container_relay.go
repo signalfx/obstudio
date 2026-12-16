@@ -63,7 +63,7 @@ type containerRuntimeNetwork struct {
 	socketAddress   string
 	command         *exec.Cmd
 	stop            func()
-	done            chan error
+	done            chan struct{}
 }
 
 func newContainerRuntimeNetwork(ctx context.Context, app *containerApplication) (*containerRuntimeNetwork, error) {
@@ -108,14 +108,15 @@ func (network *containerRuntimeNetwork) start(ctx context.Context) error {
 	if err := network.command.Start(); err != nil {
 		return err
 	}
-	network.done = make(chan error, 1)
+	network.done = make(chan struct{})
 	ready := make(chan bool, 1)
 	go func() {
 		reader := bufio.NewReader(io.LimitReader(output, 4096))
 		line, err := reader.ReadString('\n')
 		ready <- err == nil && line == "ready\n"
 		_, _ = io.Copy(io.Discard, output)
-		network.done <- network.command.Wait()
+		_ = network.command.Wait()
+		close(network.done)
 	}()
 	select {
 	case ok := <-ready:
@@ -135,6 +136,21 @@ func (network *containerRuntimeNetwork) listen() (net.Listener, error) {
 func (network *containerRuntimeNetwork) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	dialer := net.Dialer{Timeout: time.Second}
 	return dialer.DialContext(ctx, "unix", filepath.Join(network.socketAddress, "app.sock"))
+}
+
+func (network *containerRuntimeNetwork) checkCapture() error {
+	if _, err := os.Lstat(filepath.Join(network.sockets, "overflow")); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return errors.New("isolated runtime relay reached its connection limit")
+	}
+	select {
+	case <-network.done:
+		return errors.New("isolated runtime relay stopped before capture finished")
+	default:
+		return nil
+	}
 }
 
 func (network *containerRuntimeNetwork) close() {

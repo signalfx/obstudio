@@ -778,6 +778,11 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return data, errors.New("OTLP capture did not finish")
 	}
+	if relay != nil {
+		if err := relay.checkCapture(); err != nil {
+			return data, err
+		}
+	}
 	complete = true
 	return data, nil
 }
