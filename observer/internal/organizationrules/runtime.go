@@ -602,7 +602,23 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 	artifact := app.artifact
 	data := Capture{Artifact: artifact, Sampling: config.Sampling, Isolated: true, Started: uint64(time.Now().UnixNano()), TraceID: randomHex(16), ParentID: randomHex(8), Observations: []Observation{}}
 	collector := NewRawCapture(data)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	dialer := net.Dialer{Timeout: time.Second}
+	dial := dialer.DialContext
+	var listener net.Listener
+	var relay *containerRuntimeNetwork
+	var applicationAddress, otlpAddress string
+	if config.Isolation == "container" {
+		relay, err = newContainerRuntimeNetwork(ctx, app.container)
+		if err != nil {
+			return data, err
+		}
+		defer relay.close()
+		listener, err = relay.listen()
+		applicationAddress, otlpAddress = containerApplicationAddress, containerOTLPAddress
+		dial = relay.dial
+	} else {
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+	}
 	if err != nil {
 		return data, err
 	}
@@ -613,12 +629,22 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		result = collector.Snapshot(complete)
 	}()
 	go func() { _ = server.Serve(listener) }()
-	portListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if relay != nil {
+		if err := relay.start(ctx); err != nil {
+			return data, err
+		}
+	} else {
+		portListener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return data, err
+		}
+		applicationAddress, otlpAddress = portListener.Addr().String(), listener.Addr().String()
+		_ = portListener.Close()
+	}
+	_, port, err := net.SplitHostPort(applicationAddress)
 	if err != nil {
 		return data, err
 	}
-	port := portListener.Addr().(*net.TCPAddr).Port
-	_ = portListener.Close()
 	cmd := exec.CommandContext(ctx, app.Command[0], app.Command[1:]...)
 	cmd.Dir = directory
 	// Provider and CI credentials do not enter the application process.
@@ -634,9 +660,9 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 		}
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	cmd.Env = append(cmd.Env, fmt.Sprintf("PORT=%d", port), "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+listener.Addr().String(), "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
-	if config.Isolation == "container" {
-		containerCommand, cleanup, err := app.container.command(ctx, app, cmd.Env)
+	cmd.Env = append(cmd.Env, "PORT="+port, "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+otlpAddress, "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
+	if relay != nil {
+		containerCommand, cleanup, err := app.container.command(ctx, app, cmd.Env, "container:"+relay.name)
 		if err != nil {
 			return data, err
 		}
@@ -670,16 +696,15 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 			}
 		}
 	}()
-	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	base := "http://" + applicationAddress
+	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: &http.Transport{DialContext: dial}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		// TCP readiness sends no HTTP traffic that could pre-populate a route
 		// metric and accidentally satisfy the subsequent case.
-		dialer := net.Dialer{Timeout: time.Second}
-		connection, err := dialer.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		connection, err := dial(ctx, "tcp", applicationAddress)
 		if err == nil {
 			connection.Close()
 			break

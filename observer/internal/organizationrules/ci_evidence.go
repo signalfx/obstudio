@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"sort"
 )
@@ -205,6 +206,12 @@ func submittedBindingsCurrent(report Verification, code, rules string) bool {
 		(report.CurrentBindings == nil || *report.CurrentBindings == report.Bindings)
 }
 
+func submittedRuleMatches(approved, observed Rule) bool {
+	expected, expectedErr := json.Marshal(approved)
+	actual, actualErr := json.Marshal(observed)
+	return expectedErr == nil && actualErr == nil && bytes.Equal(expected, actual)
+}
+
 func submittedReport(ctx context.Context, directory string, data []byte, file *File, reportCode string) ([]string, error) {
 	var document struct {
 		Rules    Verification   `json:"organization_rules"`
@@ -239,6 +246,10 @@ func submittedReport(ctx context.Context, directory string, data []byte, file *F
 		rule, approved := approvedRules[check.Rule.ID]
 		if !approved {
 			continue
+		}
+		if !submittedRuleMatches(rule, check.Rule) ||
+			(!reflect.DeepEqual(last.Rule, Rule{}) && !submittedRuleMatches(rule, last.Rule)) {
+			return nil, fmt.Errorf("instrumentation results describe a different definition for rule %s; rerun verification", rule.ID)
 		}
 		reportedRules[rule.ID] = true
 		if rule.appliesToRoutes() {

@@ -46,6 +46,7 @@ func TestPlanEnumeratesBeforeTelemetryAndBlocksMissingInventory(t *testing.T) {
 		{"incomplete", func(i *Inventory) { i.Complete = false }},
 		{"stale", func(i *Inventory) { i.CodeHash = "old-code" }},
 		{"missing", func(i *Inventory) { i.Routes = nil }},
+		{"empty complete", func(i *Inventory) { i.Routes = []Target{} }},
 		{"wrong owner", func(i *Inventory) { i.Routes[0].Service = "other" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {

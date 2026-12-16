@@ -37,7 +37,7 @@ func auditedGoCommand(ctx context.Context, tool, directory string, environment [
 }
 
 type containerApplication struct {
-	image, binary, source string
+	image, binary, source, relay string
 }
 
 type snapshotSource struct {
@@ -162,7 +162,7 @@ func prepareContainerGoApplication(parent context.Context, directory string, app
 		return app, noop, errors.New("container Go toolchain image must be pinned by SHA-256 digest")
 	}
 	if runtime.GOOS != "linux" {
-		return app, noop, errors.New("container verification requires a Linux Docker runner with host networking")
+		return app, noop, errors.New("container verification requires a Linux Docker runner")
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(config.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -283,12 +283,20 @@ func prepareContainerGoApplication(parent context.Context, directory string, app
 		return app, noop, fmt.Errorf("container source build is unfinished; prepopulate its approved module cache for offline compilation: %w", err)
 	}
 	containers = append(containers, binaryCleanup)
-	built.container = &containerApplication{image: app.Image, binary: built.Command[0], source: snapshot}
+	relay, err := buildContainerRelay(ctx, work, app.Image, localConfig.GoBinary, platform[1])
+	if err != nil {
+		cleanup()
+		return app, noop, err
+	}
+	built.container = &containerApplication{image: app.Image, binary: built.Command[0], source: snapshot, relay: relay}
 	return built, cleanup, nil
 }
 
 func ownedDockerCommand(ctx context.Context, args ...string) (*exec.Cmd, func()) {
-	name := "obstudio-verifier-" + randomHex(12)
+	return ownedDockerCommandNamed(ctx, "obstudio-verifier-"+randomHex(12), args...)
+}
+
+func ownedDockerCommandNamed(ctx context.Context, name string, args ...string) (*exec.Cmd, func()) {
 	command := exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--pull=never", "--name", name, "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128", "--tmpfs=/tmp:rw,nosuid,nodev,size=536870912"}, args...)...)
 	var stopped sync.Once
 	stop := func() {
@@ -308,7 +316,7 @@ func ownedDockerCommand(ctx context.Context, args ...string) (*exec.Cmd, func())
 	return command, stop
 }
 
-func (container *containerApplication) command(ctx context.Context, app ApplicationInput, environment []string) (*exec.Cmd, func(), error) {
+func (container *containerApplication) command(ctx context.Context, app ApplicationInput, environment []string, network string) (*exec.Cmd, func(), error) {
 	noop := func() {}
 	binary, err := os.ReadFile(container.binary)
 	if err != nil || Digest(binary) != app.artifact || app.Image != container.image {
@@ -317,7 +325,7 @@ func (container *containerApplication) command(ctx context.Context, app Applicat
 	if err := os.Chmod(container.binary, 0555); err != nil {
 		return nil, noop, err
 	}
-	args := []string{"--interactive", "--network", "host", "--user", "65534:65534", "--workdir", "/candidate", "--mount", "type=bind,source=" + container.source + ",target=/candidate,readonly", "--mount", "type=bind,source=" + container.binary + ",target=/obstudio/application,readonly", "--entrypoint", "/obstudio/application"}
+	args := []string{"--interactive", "--network", network, "--memory", "512m", "--memory-swap", "512m", "--cpus", "2", "--user", "65534:65534", "--workdir", "/candidate", "--mount", "type=bind,source=" + container.source + ",target=/candidate,readonly", "--mount", "type=bind,source=" + container.binary + ",target=/obstudio/application,readonly", "--entrypoint", "/obstudio/application"}
 	settings := map[string]string{}
 	for _, entry := range environment {
 		key, value, _ := strings.Cut(entry, "=")

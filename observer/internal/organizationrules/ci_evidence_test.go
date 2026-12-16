@@ -3,6 +3,7 @@ package organizationrules
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -622,5 +623,44 @@ func TestSubmittedOptionalRouteUsesAuditToProveAbsence(t *testing.T) {
 	writeCIJSON(t, filepath.Join(root, InstrumentationPath), map[string]any{"organization_rules": report})
 	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
 		t.Fatalf("reused route ID accepted as the current method and template: %+v", gate)
+	}
+}
+
+func TestBasicEvidenceRequiresApprovedRuleDefinitions(t *testing.T) {
+	for _, stage := range []string{"check", "latest attempt"} {
+		t.Run(stage, func(t *testing.T) {
+			root, file, revision := ciEvidenceFixture(t)
+			path := filepath.Join(root, InstrumentationPath)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Rules Verification `json:"organization_rules"`
+			}
+			if err := json.Unmarshal(raw, &report); err != nil {
+				t.Fatal(err)
+			}
+			check := &report.Rules.Checks[0]
+			last := &check.Attempts[len(check.Attempts)-1]
+			last.Rule = check.Rule
+			writeCIJSON(t, path, report)
+			if result := CheckEvidence(context.Background(), root, revision, file); result.Status != "PASS" {
+				t.Fatal("matching rule definitions were rejected", result)
+			}
+			stale := check.Rule
+			stale.Check = maps.Clone(stale.Check)
+			stale.Check["type"] = "log.required"
+			if stage == "check" {
+				check.Rule = stale
+			} else {
+				last.Rule = stale
+			}
+			writeCIJSON(t, path, report)
+			if result := CheckEvidence(context.Background(), root, revision, file); result.Status != "BLOCKED" ||
+				len(result.Issues) != 1 || !strings.Contains(result.Issues[0].Message, "different definition for rule "+stale.ID) {
+				t.Fatal("report from a different rule definition was accepted", result)
+			}
+		})
 	}
 }
