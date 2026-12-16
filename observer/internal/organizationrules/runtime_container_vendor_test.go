@@ -76,7 +76,7 @@ func TestContainerOwnedSourceBindsVendoredAssemblyHeaders(t *testing.T) {
 			if err != nil {
 				t.Fatal("selected container compiler headers rejected", err)
 			}
-			command, stop, err := built.container.command(context.Background(), built, nil)
+			command, stop, err := built.container.command(context.Background(), built, nil, "none")
 			if err != nil {
 				t.Fatal(err)
 			}

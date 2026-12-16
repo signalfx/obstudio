@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -23,6 +24,15 @@ func main() {
 	}
 	if _, err := os.Stat("/var/run/docker.sock"); err == nil {
 		panic("Docker socket reached application")
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		panic(err)
+	}
+	for _, device := range interfaces {
+		if device.Flags&net.FlagUp != 0 && device.Flags&net.FlagLoopback == 0 {
+			panic("a non-loopback interface is active in the application")
+		}
 	}
 	data, err := os.ReadFile("asset.txt")
 	if err != nil || string(data) != "declared resource" {
