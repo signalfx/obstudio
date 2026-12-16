@@ -1606,7 +1606,7 @@ it("shows parser warnings from a remote conversion without a draft or changing s
 });
 
 it("shows unreadable issues for an image-only document with no text units", async () => {
- conversion={...conversion,yaml:"",status:"needs_review",original:"",units:[],requirements:[],issues:[{kind:"unreadable",source:"image-only-requirements.html <img>",reason:"embedded media was not read; provide its requirements as text or through the configured document reader"},{kind:"unreadable",source:"image-only-requirements.html",reason:"document contains no readable text"}],coverage:{units:0,accounted:0,completeness:"partial",byOutcome:{},unreadableSources:0}};
+ conversion={...conversion,yaml:"",status:"needs_review",original:"",units:[],requirements:[],issues:[{kind:"unreadable",source:"image-only-requirements.html <img>",reason:"embedded media was not read; provide its requirements as text"},{kind:"unreadable",source:"image-only-requirements.html",reason:"document contains no readable text"}],coverage:{units:0,accounted:0,completeness:"partial",byOutcome:{},unreadableSources:0}};
  await ready();const original=saved;
  await upload("image-only-requirements.html",'<img src="required-resource-attributes.png" alt="Required resource attributes">');
  await userEvent.click(screen.getByRole("button",{name:"Convert to rules"}));
