@@ -24,6 +24,10 @@ import (
 // Local verification builds the audited Go source itself. A supplied old
 // executable cannot stand in for the code described by the audit inventory.
 func prepareGoApplication(parent context.Context, directory string, app ApplicationInput, config RuntimeConfig) (ApplicationInput, func(), error) {
+	return prepareGoApplicationWithInventory(parent, directory, app, config, nil)
+}
+
+func prepareGoApplicationWithInventory(parent context.Context, directory string, app ApplicationInput, config RuntimeConfig, files []EvidenceFile) (ApplicationInput, func(), error) {
 	noop := func() {}
 	if app.GoPackage == "" {
 		return app, noop, errors.New("local runtime requires goPackage build inputs; prebuilt commands cannot prove the audited source")
@@ -63,7 +67,7 @@ func prepareGoApplication(parent context.Context, directory string, app Applicat
 		cleanup()
 		return app, noop, err
 	}
-	if err := validateGoBuildInputs(ctx, tool, directory, app.GoPackage, environment); err != nil {
+	if err := validateGoBuildInventory(ctx, tool, directory, app.GoPackage, environment, files); err != nil {
 		cleanup()
 		return app, noop, err
 	}
@@ -191,6 +195,10 @@ type goBuildPackage struct {
 }
 
 func validateGoBuildInputs(ctx context.Context, tool, directory, target string, environment []string) error {
+	return validateGoBuildInventory(ctx, tool, directory, target, environment, nil)
+}
+
+func validateGoBuildInventory(ctx context.Context, tool, directory, target string, environment []string, files []EvidenceFile) error {
 	root, err := filepath.Abs(directory)
 	if err != nil {
 		return err
@@ -199,9 +207,11 @@ func validateGoBuildInputs(ctx context.Context, tool, directory, target string, 
 	if err != nil {
 		return err
 	}
-	files, _, err := EvidenceSource(ctx, directory)
-	if err != nil {
-		return fmt.Errorf("read audited build inventory: %w", err)
+	if files == nil {
+		files, _, err = EvidenceSource(ctx, directory)
+		if err != nil {
+			return fmt.Errorf("read audited build inventory: %w", err)
+		}
 	}
 	inventory := map[string]bool{}
 	for _, file := range files {
