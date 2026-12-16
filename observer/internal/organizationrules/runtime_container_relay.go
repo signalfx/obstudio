@@ -138,6 +138,25 @@ func (network *containerRuntimeNetwork) dial(ctx context.Context, _, _ string) (
 	return dialer.DialContext(ctx, "unix", filepath.Join(network.socketAddress, "app.sock"))
 }
 
+func (network *containerRuntimeNetwork) waitForApplication(ctx context.Context, process *runtimeProcess) error {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		connection, err := network.dial(ctx, "tcp", process.address)
+		if err == nil {
+			connection.Close()
+			return nil
+		}
+		select {
+		case <-process.done:
+			return fmt.Errorf("application exited before ready: %v", process.exitErr)
+		case <-ctx.Done():
+			return errors.New("application readiness timed out or was interrupted")
+		case <-ticker.C:
+		}
+	}
+}
+
 func (network *containerRuntimeNetwork) checkCapture() error {
 	if _, err := os.Lstat(filepath.Join(network.sockets, "overflow")); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
