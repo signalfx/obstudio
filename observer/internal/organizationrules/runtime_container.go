@@ -98,7 +98,7 @@ func snapshotContainerSource(ctx context.Context, directory, destination string)
 			if filepath.IsAbs(link) || !filepath.IsLocal(target) {
 				return ctx, fmt.Errorf("container source link escapes the inventory: %s", file.Path)
 			}
-			hash, err := digestLinkedSource(root, file.Path)
+			hash, err := digestLinkedSource(root, file.Path, nil)
 			if err != nil || Digest([]byte(link+"\x00"+hash)) != file.SHA256 {
 				return ctx, fmt.Errorf("inventoried source link changed while preparing the build: %s", file.Path)
 			}
