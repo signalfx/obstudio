@@ -58,11 +58,14 @@ printf '%s\n' '{"type":"control_response","response":{"subtype":"success","reque
 	if result := call("models", `{"agent":"claude-code","unexpected":true}`, ""); result.Code != 400 {
 		t.Fatal(result.Code, result.Body)
 	}
-	if result := call("convert", `{"agent":"claude-code","model":"chosen","effort":"--bad","url":"https://must-not-fetch.test"}`, ""); result.Code != 422 || !strings.Contains(result.Body.String(), "valid coding-agent effort") {
+	if result := call("convert", `{"agent":"claude-code","model":"chosen","effort":"--bad","source":{"format":"text","content":"Use reviewed telemetry"}}`, ""); result.Code != 422 || !strings.Contains(result.Body.String(), "valid coding-agent effort") {
 		t.Fatal(result.Code, result.Body)
 	}
-	if result := call("convert", `{"agent":"claude-code","model":"--bad","url":"https://must-not-fetch.test"}`, ""); result.Code != 422 || !strings.Contains(result.Body.String(), "valid coding-agent model") {
+	if result := call("convert", `{"agent":"claude-code","model":"--bad","source":{"format":"text","content":"Use reviewed telemetry"}}`, ""); result.Code != 422 || !strings.Contains(result.Body.String(), "valid coding-agent model") {
 		t.Fatal(result.Code, result.Body)
+	}
+	if result := call("convert", `{"agent":"claude-code","url":"https://example.invalid/policy"}`, ""); result.Code != http.StatusBadRequest || !strings.Contains(result.Body.String(), "unknown field") {
+		t.Fatal("conversion API accepted a URL instead of source content", result.Code, result.Body)
 	}
 	if w.Conversion().YAML != "existing draft" {
 		t.Fatal("model metadata or invalid choice replaced the draft")

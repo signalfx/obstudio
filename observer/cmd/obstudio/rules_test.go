@@ -493,6 +493,16 @@ func TestDirectInstallSelectsExplicitRulesAndZIPPreservesThem(t *testing.T) {
 	}
 }
 
+func TestRulesConvertRejectsDirectURL(t *testing.T) {
+	command := newRulesConvertCmd()
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"--url", "https://example.invalid/policy", "--agent", "codex"})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "unknown flag: --url") {
+		t.Fatal("expected the conversion command to require a local document", err)
+	}
+}
+
 func TestRulesConvertPartialPrintsJSONAndFailsWithoutChangingRules(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	root := t.TempDir()

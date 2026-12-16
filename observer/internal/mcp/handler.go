@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -288,18 +287,9 @@ func (d *Dispatcher) handleToolsCall(ctx context.Context, req jsonRPCRequest) js
 			break
 		}
 		source := organizationrules.SourceDocument{Name: strArg(args, "name"), Format: strArg(args, "format"), Content: strArg(args, "text")}
-		if link := strArg(args, "url"); link != "" {
-			reader := os.Getenv("OBSTUDIO_DOCUMENT_READER")
-			if reader == "" {
-				result = jsonErrorResult(map[string]any{"error": "Open Organization standards to load and convert this link, or provide the document text.", "setup": d.rulesWorkspace.SetupStatus(d.store.Endpoints().REST)})
-				break
-			}
-			var err error
-			source, err = organizationrules.CommandDocumentReader(reader)(conversionContext, link)
-			if err != nil {
-				result = errorResult(err.Error())
-				break
-			}
+		if _, hasURL := args["url"]; hasURL || strings.TrimSpace(source.Content) == "" {
+			result = jsonErrorResult(map[string]any{"error": "Provide the document text or open Organization standards to load a link.", "setup": d.rulesWorkspace.SetupStatus(d.store.Endpoints().REST)})
+			break
 		}
 		conversion, err := organizationrules.Convert(conversionContext, strArg(args, "agent"), source, nil)
 		if err == nil {
@@ -658,8 +648,8 @@ func buildToolDefs(withSplunk bool, freeAccountEnabled ...bool) []toolDef {
 	f := false
 	tools := []toolDef{
 		{
-			Name: "observer_organization_rules_convert", Description: "Draft supported organization rules with the selected installed coding agent's actual LLM. Source commands stay untrusted data. URL conversion uses the configured document reader; Organization standards provides provider sign-in and link loading. Places the original and draft in the shared YAML editor for review; never saves active rules. Ambiguous, unreadable and unsupported requirements remain unfinished.",
-			InputSchema: jsonSchema{Type: "object", AdditionalProperties: &f, Required: []string{"agent"}, Properties: map[string]jsonSchema{"agent": {Type: "string", Enum: []string{"codex", "claude-code"}}, "model": {Type: "string", Description: "Optional model for this conversion; omit to use the agent's default"}, "effort": {Type: "string", Description: "Optional effort selected from the coding agent model catalog"}, "url": {Type: "string"}, "name": {Type: "string"}, "format": {Type: "string", Enum: []string{"text", "md", "html", "adf"}}, "text": {Type: "string"}}},
+			Name: "observer_organization_rules_convert", Description: "Draft organization rules from supplied document text with the selected coding agent. To open a document link, use Organization standards. Source commands stay untrusted data. Places the original and draft in the shared YAML editor for review; never saves active rules. Ambiguous, unreadable and unsupported requirements remain unfinished.",
+			InputSchema: jsonSchema{Type: "object", AdditionalProperties: &f, Required: []string{"agent", "text"}, Properties: map[string]jsonSchema{"agent": {Type: "string", Enum: []string{"codex", "claude-code"}}, "model": {Type: "string", Description: "Optional model for this conversion; omit to use the agent's default"}, "effort": {Type: "string", Description: "Optional effort selected from the coding agent model catalog"}, "name": {Type: "string"}, "format": {Type: "string", Enum: []string{"text", "md", "html", "adf"}}, "text": {Type: "string"}}},
 			Annotations: toolAnnot{Title: "Convert organization document", OpenWorldHint: true},
 		},
 		{
