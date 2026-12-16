@@ -16,8 +16,7 @@ interface RulesDraft {
   saved: string;
   savedHash: string;
   remoteSaved?: string;
-  source: SourceDocument | null;
-  conversion: Conversion | null;
+  reviewDocument?: true | "partial";
   agent?: string;
   models?: Record<string, string>;
   efforts?: Record<string, string>;
@@ -31,21 +30,6 @@ function recoverDraft(value: unknown): RulesDraft | null {
     typeof draft.yaml !== "string" ||
     typeof draft.saved !== "string" ||
     typeof draft.savedHash !== "string"
-  )
-    return null;
-  if (
-    draft.source &&
-    (typeof draft.source.name !== "string" ||
-      typeof draft.source.content !== "string" ||
-      !["md", "html", "adf", "text", "pdf", "docx"].includes(draft.source.format) ||
-      (["pdf", "docx"].includes(draft.source.format) && typeof draft.source.data !== "string"))
-  )
-    return null;
-  if (
-    draft.conversion &&
-    (typeof draft.conversion.original !== "string" ||
-      typeof draft.conversion.yaml !== "string" ||
-      typeof draft.conversion.status !== "string")
   )
     return null;
   if (draft.agent !== undefined && !["codex", "claude-code"].includes(draft.agent)) return null;
@@ -83,6 +67,7 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
   const effortKey = `${agent}:${model}`;
   const effort = efforts[effortKey] ?? efforts[`${agent}:`] ?? "";
   const [conversion, setConversion] = useState<Conversion | null>(null);
+  const [reviewDocument, setReviewDocument] = useState<RulesDraft["reviewDocument"]>();
   const [agentDraft, setAgentDraft] = useState<Conversion | null>(null);
   const [convertingSince, setConvertingSince] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -149,6 +134,7 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
     setDiagnostics(next.diagnostics);
     setConversion(null);
     setSource(null);
+    setReviewDocument(undefined);
 
     setReload(false);
     setSaveSucceeded(false);
@@ -165,21 +151,26 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
       setAgent(recovered.agent ?? "codex");
       setModels(recovered.models ?? {});
       setEfforts(recovered.efforts ?? {});
-      setYAML(recovered.yaml as string);
+      if (recovered.yaml === recovered.saved && !recovered.localImport) {
+        if (recovered.reviewDocument) setMessage("Reopen the original document to resume review.");
+        return;
+      }
+      setYAML(recovered.yaml);
       setLocalImport(recovered.localImport ?? false);
-      setSaved(recovered.saved as string);
+      setSaved(recovered.saved);
       setRemoteSaved(recovered.remoteSaved ?? (next.sourceConfig?.mode === "remote" ? recovered.saved : undefined));
-      setSavedHash(recovered.savedHash as string);
+      setSavedHash(recovered.savedHash);
       setDraftStudioFolder(recovered.studioFolder ?? next.setup?.studioFolder);
-      setSource(recovered.source ?? null);
-      setConversion(recovered.conversion ?? null);
-      setEditorView(recovered.conversion?.status === "no_requirements" ? "document" : "yaml");
+      setReviewDocument(recovered.reviewDocument);
       setDiagnostics([]);
       const changed = recovered.savedHash !== (next.localHash ?? (next.exists ? next.hash : "")) ||
         (recovered.remoteSaved ?? recovered.saved) !== (next.exists ? next.yaml : "");
       const differentStudio = Boolean(recovered.studioFolder && next.setup?.studioFolder && recovered.studioFolder !== next.setup.studioFolder);
       setReload(changed || differentStudio);
-      let notice = "Draft restored.";
+      let notice = recovered.reviewDocument
+        ? "Draft restored. Reopen the original document to review it."
+        : "Draft restored.";
+      if (recovered.reviewDocument === "partial") notice = "Incomplete conversion draft restored. Reopen the original document to review it.";
       if (differentStudio) notice = "Draft belongs to another Studio. Download your edits or reload this Studio's saved rules.";
       else if (changed) notice = "Draft restored. Saved rules changed while this editor was closed; download your edits before reloading.";
       setMessage(notice);
@@ -214,8 +205,14 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
   useEffect(() => {
     if (savedHash === null) return;
     let current = true;
+    let documentReview = reviewDocument;
+    if (conversion && !pendingRemoteFeedback.current) {
+      documentReview = conversion.coverage?.completeness === "partial" ? "partial" : true;
+    } else if (source) {
+      documentReview = true;
+    }
     const snapshot =
-      dirty || source || (conversion && !pendingRemoteFeedback.current)
+      dirty || source
         ? {
             version: 1,
             ...(draftStudioFolder ? { studioFolder: draftStudioFolder } : {}),
@@ -226,20 +223,8 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
             agent,
             models,
             efforts,
-            ...(localImport ? { localImport: true } : {}),
-            source,
-            conversion: conversion && !pendingRemoteFeedback.current
-              ? {
-                  original: conversion.original,
-                  yaml: "",
-                  status: conversion.status,
-                  coverage: conversion.coverage,
-                  issues: conversion.issues,
-                  diagnostics: conversion.diagnostics,
-                  units: conversion.units?.map(({id,line,start,end}) => ({id,line,start,end})),
-                  requirements: conversion.requirements,
-                }
-              : null,
+            ...(dirty && localImport ? { localImport: true } : {}),
+            ...(documentReview ? { reviewDocument: documentReview } : {}),
           }
         : null;
     void writeObserverViewState("organization-rules-draft", snapshot).then((stored) => {
@@ -253,7 +238,7 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
     return () => {
       current = false;
     };
-  }, [yaml, saved, savedHash, draftStudioFolder, remoteSaved, source, conversion, dirty, agent, models, efforts, localImport]);
+  }, [yaml, saved, savedHash, draftStudioFolder, remoteSaved, source, conversion, reviewDocument, dirty, agent, models, efforts, localImport]);
   useEffect(() => {
     if (busy || pending || !focusTarget) return;
     const frame = window.requestAnimationFrame(() => {
@@ -284,13 +269,6 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
       window.removeEventListener("focus", probe);
     };
   }, [active]);
-  useEffect(() => {
-    if (!conversion || conversion.requirements || !agentDraft?.requirements ||
-        conversion.original !== agentDraft.original ||
-        JSON.stringify(conversion.coverage) !== JSON.stringify(agentDraft.coverage)) return;
-    setConversion(current => current ? { ...current, units: agentDraft.units,
-      requirements: agentDraft.requirements, issues: agentDraft.issues, diagnostics: agentDraft.diagnostics } : current);
-  }, [conversion, agentDraft]);
   useEffect(() => {
     const listener = (event: BeforeUnloadEvent) => {
       if (dirty) {
@@ -428,6 +406,7 @@ export function RulesTab({ active = true }: { active?: boolean }): React.ReactEl
         setYAML(result.yaml);
         setSaved(result.yaml);
         setSavedHash(result.hash);
+        setReviewDocument(undefined);
         setReload(false);
       }
       setMessage(saveLocalCopy ? "Local copy saved. Update the repository to change shared rules." : "Rules saved.");
