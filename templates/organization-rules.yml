@@ -20,6 +20,9 @@ spec:
     rules-url:
       default: ''
       description: Optional remote rules link fetched once before checks
+    runtime-evidence:
+      default: ''
+      description: Downloaded runtime evidence JSON outside the candidate checkout
 ---
 '$[[ inputs.job-name ]]':
   stage: $[[ inputs.stage ]]
@@ -33,6 +36,7 @@ spec:
     OBSTUDIO_CI_ROOT: $[[ inputs.installation ]]
     ORG_RULES_MODE: $[[ inputs.mode ]]
     APPROVED_RULES_URL: $[[ inputs.rules-url ]]
+    ORG_RULES_RUNTIME_EVIDENCE: $[[ inputs.runtime-evidence ]]
     ORG_RULES_REPORT_DIRECTORY: $[[ inputs.reports-directory ]]
   script:
     - |

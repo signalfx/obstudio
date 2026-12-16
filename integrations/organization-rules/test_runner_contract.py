@@ -240,15 +240,22 @@ elif args[:2] == ['rules','ci']:
                 policy.mkdir()
                 (policy / "rules.yaml").write_text("{}")
                 (policy / "configuration.json").write_text(json.dumps({"ciMode": mode} if mode else {}))
+                evidence = root / "runtime evidence.json"
                 binary = root / "obstudio"
                 binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$CALLS"\n')
                 binary.chmod(0o755)
                 result = subprocess.run(["bash", str(SCRIPT)], env={
                     **os.environ, "OBSTUDIO_BIN": str(binary), "CANDIDATE": str(root / "candidate"),
                     "PROTECTED_ROOT": str(policy), "CANDIDATE_SHA": "a" * 40, "CALLS": str(root / "calls"),
+                    "ORG_RULES_RUNTIME_EVIDENCE": str(evidence) if mode == "basic" else "",
                 }, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("--gate\ninstrumentation", (root / "calls").read_text())
+                arguments = (root / "calls").read_text().splitlines()
+                self.assertEqual(arguments[arguments.index("--gate") + 1], "instrumentation")
+                if mode == "basic":
+                    self.assertEqual(arguments[arguments.index("--runtime-evidence") + 1], str(evidence))
+                else:
+                    self.assertNotIn("--runtime-evidence", arguments)
                 self.assertFalse((policy / "audit.json").exists())
 
     def test_legacy_and_general_revision_inputs_use_the_same_runner(self):

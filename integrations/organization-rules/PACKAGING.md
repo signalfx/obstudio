@@ -138,7 +138,9 @@ Action for its verification step:
 ```
 
 Keep the protected workflow requirement and its App check creation and completion
-around this step. The Action defaults to `github.sha` for a normal checkout.
+around this step. Set `runtime-evidence` to a file downloaded outside the
+candidate checkout to include [runtime results from an existing CI job](README.md#use-runtime-evidence-from-an-existing-ci-job).
+The Action defaults to `github.sha` for a normal checkout.
 Supply `commit` as above when the workflow explicitly checks out the PR head.
 Set `mode: agent` to let a coding agent assess source through read and search
 tools when the submitted audit is missing. The explicit runtime gate keeps
@@ -234,8 +236,12 @@ Use the [deployment checklist](TESTING.md) to check both modes on the target
 GitHub or GitLab runner.
 
 Run a passing and failing PR or MR in each enabled mode. With LLM off, confirm
-that current passing reports succeed and missing, failed, or stale reports
-fail. With LLM on, confirm that healthy telemetry succeeds and a real telemetry
-gap fails. Inspect uploaded reports for the selected commit, `codeHash`,
-`rulesHash`, and rule results. Confirm that required CI settings prevent merging
-the failing change.
+that CI accepts a current source audit and blocks a missing, failing, or stale
+audit. With LLM on, confirm that CI reports missing instrumentation from its
+source audit and blocks the change. Inspect the reports for the selected commit,
+`codeHash`, `rulesHash`, and rule results.
+
+For the instrumentation gate, check that a runtime failure remains visible
+alongside a passing instrumentation result and the change can still merge.
+For an explicit runtime gate, confirm that the same runtime failure blocks
+merging.

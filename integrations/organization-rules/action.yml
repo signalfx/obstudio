@@ -22,6 +22,9 @@ inputs:
   rules-url:
     description: Optional remote rules link, fetched once before checks
     default: ''
+  runtime-evidence:
+    description: Downloaded runtime evidence JSON outside the candidate checkout
+    default: ''
 outputs:
   reports:
     description: Directory containing CI results and skill reports
@@ -41,6 +44,7 @@ runs:
         CANDIDATE_SHA: ${{ inputs.commit }}
         ORG_RULES_MODE: ${{ inputs.mode }}
         APPROVED_RULES_URL: ${{ inputs.rules-url }}
+        ORG_RULES_RUNTIME_EVIDENCE: ${{ inputs.runtime-evidence }}
       run: |
         set -euo pipefail
         export OBSTUDIO_CI_ROOT="$INSTALLATION"

@@ -18,7 +18,7 @@ import (
 )
 
 func newRulesCICmd() *cobra.Command {
-	var candidate, protected, commit, mode, gate string
+	var candidate, protected, commit, mode, gate, runtimeEvidence string
 	cmd := &cobra.Command{Use: "ci", SilenceUsage: true, Short: "Check an exact source revision against approved organization rules", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		previous := cmd.Context()
 		ctx, stop := signal.NotifyContext(previous, os.Interrupt, syscall.SIGTERM)
@@ -56,6 +56,9 @@ func newRulesCICmd() *cobra.Command {
 		}
 		if gate != "" && gate != "instrumentation" && gate != "runtime" {
 			return errors.New("CI gate must be instrumentation or runtime")
+		}
+		if runtimeEvidence != "" && gate != "instrumentation" {
+			return errors.New("--runtime-evidence requires the instrumentation CI gate")
 		}
 		if mode == "" {
 			mode = config.CIMode
@@ -97,7 +100,7 @@ func newRulesCICmd() *cobra.Command {
 				return err
 			}
 			cmd.SetContext(context.WithValue(cmd.Context(), ciSourceKey{}, selected))
-			return runInstrumentationRulesCI(cmd, candidate, protected, commit, mode, config)
+			return runInstrumentationRulesCI(cmd, candidate, protected, commit, mode, runtimeEvidence, config)
 		}
 		if mode == "basic" {
 			selected, err := resolve()
@@ -138,6 +141,7 @@ func newRulesCICmd() *cobra.Command {
 	cmd.Flags().StringVar(&commit, "revision", "", "Exact source revision (--commit remains supported)")
 	cmd.Flags().StringVar(&mode, "mode", "", "basic validates submitted reports; agent invokes audit and verification skills; auto selects from reviewer configuration; runtime remains available")
 	cmd.Flags().StringVar(&gate, "gate", "", "Choose instrumentation or runtime enforcement")
+	cmd.Flags().StringVar(&runtimeEvidence, "runtime-evidence", "", "Downloaded CI runtime evidence file outside the candidate checkout")
 	return cmd
 }
 

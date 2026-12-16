@@ -34,6 +34,13 @@ their own section. A missing runtime input should leave a passing
 instrumentation gate green. With `ciGate` set to `runtime`, verify that the
 same missing input blocks the job.
 
+The Windows, macOS, and Linux smoke matrix runs
+`TestCIExternalRuntimeEvidence` through the producer and CI commands. It
+covers both LLM modes, an absent span, incomplete or stale evidence, and a
+valid runtime result alongside missing source instrumentation. To test a real
+application, run its existing test job, upload its capture as an artifact, and
+confirm the verifier evaluates it in both modes.
+
 Inspect each job's report, exit result, and published status. A failed run must
 remove results left by an earlier run. Reuse a job directory to check that cleanup
 path, and run two jobs together to check that their temporary files and reports

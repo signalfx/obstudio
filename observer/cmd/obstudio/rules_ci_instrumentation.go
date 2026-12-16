@@ -18,7 +18,7 @@ import (
 
 const ciRuntimeBudget = 2 * time.Minute
 
-func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revision, mode string, config organizationrules.RuntimeConfig) error {
+func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revision, mode, runtimeEvidence string, config organizationrules.RuntimeConfig) error {
 	ctx := cmd.Context()
 	rules := ciRulesPath(ctx, protected)
 	raw, err := readCommandFile(rules, organizationrules.MaxBytes)
@@ -52,6 +52,9 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 	if err != nil {
 		block("source_assessment_incomplete", err.Error())
 		report.Runtime.Reason = "Runtime verification could not start without a completed audit"
+		if runtimeEvidence != "" {
+			report.Runtime.Status = "BLOCKED"
+		}
 	} else {
 		report.CodeHash, report.Instrumentation, err = assessCIInstrumentation(ctx, candidate, audit, revision, file)
 		if err != nil {
@@ -66,8 +69,12 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 		hasRuntimeChecks := slices.ContainsFunc(checks, func(check organizationrules.CIInstrumentationCheck) bool {
 			return check.Case != ""
 		})
-		if err == nil && hasSkippedRules && !hasRuntimeChecks {
+		if err != nil && runtimeEvidence != "" {
+			report.Runtime = &organizationrules.CIRuntimeSummary{Status: "BLOCKED", Reason: "Runtime evidence needs a current source audit"}
+		} else if err == nil && hasSkippedRules && !hasRuntimeChecks {
 			report.Runtime = &organizationrules.CIRuntimeSummary{Status: "NOT_APPLICABLE", Reason: organizationrules.NoMatchingRouteReason}
+		} else if runtimeEvidence != "" {
+			report.Runtime = externalCIRuntime(candidate, protected, runtimeEvidence, file, revision, report.CodeHash, checks)
 		} else if mode == "basic" {
 			report.Runtime = submittedCIRuntime(ctx, candidate, revision, file, report.CodeHash, report.Instrumentation.Checks)
 		} else {
@@ -173,7 +180,7 @@ func assessCIInstrumentation(ctx context.Context, candidate, audit, revision str
 			result.Status = check.Status
 		}
 	}
-	if !inventory.Complete || len(result.Checks) == 0 {
+	if !inventory.Complete || inventory.Validate(code) != nil || len(result.Checks) == 0 {
 		result.Checks = append(result.Checks, organizationrules.CIInstrumentationCheck{
 			Status: "BLOCKED", Reason: "Source audit did not establish complete organization rule coverage",
 		})

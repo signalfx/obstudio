@@ -203,6 +203,10 @@ jobs:
         working-directory: observer
         run: go test ./internal/organizationrules -run '^TestRuntime(RejectsProtectedEnvironmentOverrides|PreservesAllowedApplicationEnvironment)$' -count=1 -timeout=60s -v
 
+      - name: Verify external CI runtime evidence
+        working-directory: observer
+        run: go test ./cmd/obstudio -run '^TestCIExternalRuntimeEvidence$' -count=1 -timeout=90s -v
+
       - name: Verify Linux native credential lifecycle
         if: runner.os == 'Linux'
         working-directory: observer

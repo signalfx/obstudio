@@ -67,4 +67,8 @@ if [[ "$mode" = runtime && "$gate" = runtime ]]; then
     exit 1
   fi
 fi
-"$OBSTUDIO_BIN" rules ci --candidate "$CANDIDATE" "$revision_flag" "$revision" --protected-root "$PROTECTED_ROOT" --gate "$gate"
+runtime_options=()
+if [[ -n "${ORG_RULES_RUNTIME_EVIDENCE:-}" ]]; then
+  runtime_options+=(--runtime-evidence "$ORG_RULES_RUNTIME_EVIDENCE")
+fi
+"$OBSTUDIO_BIN" rules ci --candidate "$CANDIDATE" "$revision_flag" "$revision" --protected-root "$PROTECTED_ROOT" --gate "$gate" ${runtime_options[@]+"${runtime_options[@]}"}

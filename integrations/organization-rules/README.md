@@ -42,8 +42,8 @@ Set `ciMode` in protected `policy/configuration.json`:
 
 | Mode | Instrumentation evidence | Runtime evidence |
 |---|---|---|
-| `basic` | Revalidates a submitted source audit against the candidate and approved rules | Shows current submitted results when available |
-| `agent` | Validates submitted source evidence or uses an agent with read and search tools to assess current source | Runs native checks when container setup and test inputs are available |
+| `basic` | Revalidates a submitted source audit against the candidate and approved rules | Evaluates an external capture or shows current submitted results |
+| `agent` | Validates submitted source evidence or uses an agent with read and search tools to assess current source | Evaluates an external capture when supplied. Otherwise runs native checks when configured |
 | `auto` | Chooses agent mode when a reviewer is configured and basic mode otherwise | Uses the selected mode |
 | `runtime` | Uses a submitted source audit when the instrumentation gate is explicitly selected | Runs native checks when supported; an explicitly configured agent selects agent mode |
 
@@ -84,6 +84,81 @@ explicit runtime gate keeps the audit response with `report` and `inventory`,
 then invokes `otel-verify` with the native runtime results. Replace the older
 prompt-only `reviewCommand` with a structured adapter or a supported coding
 agent.
+
+### Use runtime evidence from an existing CI job
+
+Use the existing Windows, macOS, or Linux test job to build and start the
+candidate application with its usual tools. Start a dedicated OTLP receiver
+before starting the application for each approved test request. Use a fresh
+process for each request so cumulative metrics from earlier requests do not
+carry over. Flush the application's telemetry before closing the capture. Use the same checkout and exact rules and test input file on the
+producer and verifier. Configure Git to keep repository line endings on both
+runners, for example by checking out with `core.autocrlf=false` on Windows.
+
+Keep the approved files and generated artifacts outside the source checkout
+or in its ignored `.observe/` directory. Write a UTF-8 JSON array with one
+entry per captured target and case. The entries contain:
+
+- `target` and `case` from the approved test inputs, the actual HTTP `method`
+  and `path`, and the numeric `responseStatus`.
+- UTC timestamps in RFC 3339 for `started` (receiver startup),
+  `requestStarted`, and `finished` (capture closed). All clocks are from
+  the runner that captured the request.
+- The injected W3C trace context, split into `traceId` (32 hexadecimal
+  characters) and `parentId` (16 hexadecimal characters). Use a fresh
+  trace context for each request. For named spans or logs on a templated route,
+  also capture a matching entry span with `http.route` and
+  `http.request.method` so Studio can confirm which route handled the request.
+- The configured `sampling` value, `isolated` for a dedicated capture, and
+  `complete` only after the exporter flush and capture finish. Include
+  `dropped` and `rejected` counts if the capture reports either condition.
+- `traces`, `metrics`, and `logs`, as arrays of OTLP JSON export request
+  objects for each signal. For instance, a trace request has a
+  `resourceSpans` field. An NDJSON export can be read one JSON object per
+  line and assembled into the corresponding array. Include the captured
+  payloads, including their OTLP types.
+
+Package the captures on the same job that ran the application. This command
+works with the Windows and macOS Studio binaries and does not start the app:
+
+```sh
+obstudio rules runtime-evidence --project . --rules .observe/rules.yaml --test-inputs .observe/test-inputs.json --cases .observe/captured-cases.json --output .observe/runtime-evidence.json
+```
+
+Upload `.observe/runtime-evidence.json` as a CI artifact. The artifact contains telemetry
+from the test, so use test data and your normal CI artifact access controls.
+The command limits the packaged artifact to 16 MiB and binds it to the
+commit, `codeHash`, `rulesHash`, and approved test inputs.
+
+Download the artifact into a separate directory outside the candidate
+checkout in the verifier job. Put the approved `test-inputs.json` alongside
+`configuration.json` in the protected policy directory. Use
+`obstudio rules ci --gate instrumentation --runtime-evidence /path/runtime-evidence.json`
+with the normal candidate and policy arguments, or pass the path as:
+
+- For GitHub Actions, use `actions/download-artifact` in the verifier job
+  with the name from the producer job and a path under `runner.temp`.
+  Pass the downloaded file's absolute path to the Action's
+  `runtime-evidence` input.
+- For GitLab, use the same artifact path in an earlier-stage producer job and
+  add that job to the verifier's `dependencies` list. For an included
+  component, override `dependencies` and add a `before_script` on the
+  configured verifier job name. GitLab extracts the artifact into the project
+  directory. Use an ignored artifact path, stage the downloaded file outside
+  the project directory, and export its absolute path as
+  `ORG_RULES_RUNTIME_EVIDENCE`. Use `runtime-evidence` instead when a
+  deployment already stages artifacts at a known path outside the checkout.
+- For a separately provisioned protected verifier workflow, configure its
+  artifact download step and set `ORG_RULES_RUNTIME_EVIDENCE` in the verifier
+  job. Select the source pipeline by the verified revision. Studio checks
+  the artifact against the same revision before using it.
+
+Both `basic` and `agent` independently evaluate the OTLP against the
+current rules and the cases required by the source audit. Stale artifacts,
+ambiguous or missing captures, and unfinished exporter flushes appear as
+blocked runtime checks. A confirmed runtime failure stays visible beside
+blocked checks. The instrumentation result still decides whether the PR or
+MR can merge. Omit the input to keep the existing runtime behavior.
 
 ### Agent authentication
 
