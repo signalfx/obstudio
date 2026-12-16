@@ -151,11 +151,11 @@ func TestContainerOwnedSourceCancellationIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	started := time.Now()
 	capture, err := captureRequest(ctx, root, built, inputs.Requests[0], plan.Checks[0].Target, plan.routeInventory, config)
-	if err == nil || capture.Complete || time.Since(started) > 12*time.Second {
+	if err == nil || !strings.Contains(err.Error(), "test request") || capture.RequestStarted == 0 || capture.Complete || time.Since(started) > 15*time.Second {
 		t.Fatal("canceled container did not stop with incomplete evidence", err)
 	}
 }
@@ -400,7 +400,7 @@ func TestContainerSourceAndArtifactRemainAccessibleUnderUmask(t *testing.T) {
 		t.Fatal(err)
 	}
 	container := &containerApplication{image: "test-image", binary: binary, source: snapshot}
-	command, cleanup, err := container.command(context.Background(), ApplicationInput{Image: container.image, Command: []string{binary}, artifact: Digest([]byte("owned build artifact"))}, nil)
+	command, cleanup, err := container.command(context.Background(), ApplicationInput{Image: container.image, Command: []string{binary}, artifact: Digest([]byte("owned build artifact"))}, nil, "container:fixture-relay")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,11 +424,19 @@ func TestContainerApplicationKeepsEnvironmentValuesOutOfArguments(t *testing.T) 
 	t.Setenv("RUNNER_ONLY_SECRET", "runner-only")
 	app := ApplicationInput{Image: "toolchain@sha256:" + strings.Repeat("a", 64), Command: []string{binary}, Env: map[string]string{"DATABASE_PASSWORD": "app-secret-sentinel"}, artifact: Digest(content)}
 	container := &containerApplication{image: app.Image, binary: binary, source: root}
-	command, cleanup, err := container.command(context.Background(), app, []string{"PORT=1234", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4321", "RUNNER_ONLY_SECRET=runner-only"})
+	command, cleanup, err := container.command(context.Background(), app, []string{"PORT=1234", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4321", "RUNNER_ONLY_SECRET=runner-only"}, "container:fixture-relay")
 	if err != nil {
 		t.Fatal(err)
 	}
 	arguments := strings.Join(command.Args, "\n")
+	for _, flag := range []string{"--network\ncontainer:fixture-relay", "--memory\n512m", "--memory-swap\n512m", "--cpus\n2", "--pids-limit=128"} {
+		if !strings.Contains(arguments, flag) {
+			t.Errorf("application is missing runtime constraint %q", flag)
+		}
+	}
+	if strings.Contains(arguments, containerSocketDirectory) {
+		t.Fatal("application has access to the relay socket directory")
+	}
 	for _, value := range []string{"app-secret-sentinel", "inherited-value", "http://127.0.0.1:4321", "runner-only"} {
 		if strings.Contains(arguments, value) {
 			t.Fatal("environment value appeared in Docker arguments")
@@ -478,7 +486,7 @@ func TestContainerApplicationPreservesDockerClientEnvironment(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "unix:///runner-only.sock")
 	app := ApplicationInput{Image: "toolchain@sha256:" + strings.Repeat("a", 64), Command: []string{binary}, Env: map[string]string{"DOCKER_HOST": "unix:///application-only.sock"}, artifact: Digest(content)}
 	container := &containerApplication{image: app.Image, binary: binary, source: root}
-	command, cleanup, err := container.command(context.Background(), app, nil)
+	command, cleanup, err := container.command(context.Background(), app, nil, "container:fixture-relay")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,10 +511,29 @@ func TestContainerApplicationRejectsMultilineEnvironment(t *testing.T) {
 	container := &containerApplication{image: "toolchain@sha256:" + strings.Repeat("a", 64), binary: binary, source: root}
 	for _, env := range []map[string]string{{"KEY": "line1\nline2"}, {"KEY": "value\r"}, {"#COMMENT": "value"}, {"KEY\nINJECTED": "value"}} {
 		app := ApplicationInput{Image: container.image, Command: []string{binary}, Env: env, artifact: Digest(content)}
-		command, cleanup, err := container.command(context.Background(), app, nil)
+		command, cleanup, err := container.command(context.Background(), app, nil, "container:fixture-relay")
 		cleanup()
 		if err == nil || command != nil {
 			t.Fatal("unsupported environment was passed to Docker")
+		}
+	}
+}
+
+func TestContainerRuntimeRelayUsesOnlyItsOwnSocketMount(t *testing.T) {
+	app := &containerApplication{image: "test-image", relay: "/fixture/relay"}
+	network, err := newContainerRuntimeNetwork(context.Background(), app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer network.close()
+	arguments := strings.Join(network.command.Args, "\n")
+	for _, flag := range []string{
+		"--network\nnone", "--name\n" + network.name, "--memory\n64m", "--memory-swap\n64m", "--cpus\n1",
+		"source=" + network.sockets + ",target=" + containerSocketDirectory,
+		"source=/fixture/relay,target=/obstudio/relay,readonly",
+	} {
+		if !strings.Contains(arguments, flag) {
+			t.Errorf("relay is missing runtime constraint %q", flag)
 		}
 	}
 }

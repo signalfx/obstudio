@@ -120,6 +120,43 @@ func TestRulesSourceLocalSnapshot(t *testing.T) {
 		t.Fatal("source selection lost local origin", selected.RulesSource, err)
 	}
 }
+func TestRulesSnapshotConcurrentReuse(t *testing.T) {
+	w := NewWorkspace(t.TempDir())
+	raw := []byte(sourceRulesA)
+	const count = 8
+	type result struct {
+		doc Document
+		err error
+	}
+	results := make(chan result, count)
+	for range count {
+		go func() {
+			doc, err := w.Snapshot(raw, &RulesSource{Mode: "local", Path: ProjectPath, FetchedAt: time.Now().UTC()})
+			results <- result{doc, err}
+		}()
+	}
+	first := <-results
+	if first.err != nil {
+		t.Fatal(first.err)
+	}
+	for range count - 1 {
+		next := <-results
+		if next.err != nil || next.doc.Path != first.doc.Path || next.doc.RulesSource.FetchedAt != first.doc.RulesSource.FetchedAt {
+			t.Errorf("expected one complete shared snapshot: %v", next.err)
+		}
+	}
+	entries, err := os.ReadDir(w.RootPath(".obstudio/rules-runs"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("snapshot count is %d: %v", len(entries), err)
+	}
+	if err := os.WriteFile(first.doc.Path, []byte("corrupt snapshot"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Snapshot(raw, first.doc.RulesSource); err == nil {
+		t.Fatal("an altered snapshot was reused")
+	}
+}
+
 func TestRulesSourceRemoteSnapshotAndNextRun(t *testing.T) {
 	repo, cfg := sourceRepo(t)
 	w := NewWorkspace(t.TempDir())
@@ -137,6 +174,10 @@ func TestRulesSourceRemoteSnapshotAndNextRun(t *testing.T) {
 	}
 	if first.RulesSource.RulesCommit != sourceGit(t, repo, "rev-parse", "HEAD") || first.RulesSource.Mode != "remote" {
 		t.Fatal("missing remote provenance")
+	}
+	unchanged, err := w.Resolve(context.Background())
+	if err != nil || unchanged.Path != first.Path || unchanged.RulesSource.FetchedAt != first.RulesSource.FetchedAt {
+		t.Fatal("the same verified remote revision did not reuse its saved execution copy", err)
 	}
 	updateSourceRepo(t, repo, strings.ReplaceAll(sourceRulesA, "Authorization", "Cookie"))
 	raw, _ := os.ReadFile(first.Path)
@@ -206,7 +247,7 @@ func TestRulesSourceSameContentAtNewCommit(t *testing.T) {
 	sourceGit(t, repo, "add", "README")
 	sourceGit(t, repo, "commit", "-qm", "Other file")
 	b, err := w.Resolve(context.Background())
-	if err != nil || a.Hash != b.Hash || a.RulesSource.RulesCommit == b.RulesSource.RulesCommit {
+	if err != nil || a.Hash != b.Hash || a.Path == b.Path || a.RulesSource.RulesCommit == b.RulesSource.RulesCommit {
 		t.Fatal("content validity and repository commit conflated", err)
 	}
 }
