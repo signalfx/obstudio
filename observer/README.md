@@ -280,6 +280,57 @@ defaults to `4h`, and `off` or `0` disables it. MCP calls, OTLP ingest on
 polling, health checks, and open websockets do not. A standalone run, and a
 runtime owned by the VS Code extension, never stop this way.
 
+### Adoption and usage telemetry
+
+This is telemetry about Splunk Observability Studio itself, not about your
+application. It is separate from the OpenTelemetry settings you use to send your
+own telemetry, which is why its variables carry `AU` in their names. It is sent
+only when both of these hold:
+
+- `telemetry.enabled` is `true` in `~/.obstudio/config.yaml` (see
+  `./obstudio telemetry status`). The setting is read on every record and again
+  before each export, so turning it off takes effect without a restart and
+  discards anything not yet sent.
+- `OBSTUDIO_AU_TELEMETRY_ENDPOINT` is set to the base URL of the ingest proxy, for
+  example `https://ingest.example.com`, with no path. There
+  is no default, so a build sends nothing until it is pointed somewhere.
+
+`OBSTUDIO_AU_TELEMETRY_INTERVAL` overrides the 60 second export interval with a
+duration such as `10s`.
+
+The startup banner has an `A&U telemetry:` line that shows the proxy URL, or says
+that reporting is off or paused by `telemetry.enabled`.
+
+Today it sends two counters over OTLP/HTTP with delta temporality:
+`obstudio.observer.start.count` (`status`) and `obstudio.observer.stop.count`
+(`reason`). Every data point carries these resource attributes: `service.name`,
+`service.version`, `os.type`, `host.arch`, `obstudio.launcher`, and, when it can
+be worked out, `obstudio.user_hash`. The stop count is exported when the observer
+shuts down cleanly, so a crash or a kill loses it.
+
+`obstudio.user_hash` is a consistent identifier for one user on one machine, used
+only to count distinct installs and users. It is the first 16 hex characters of
+the SHA-256 of `<host.id>:<user name>`, where `host.id` is the OpenTelemetry host
+ID (the machine ID on Linux, the platform UUID on macOS, the machine GUID on
+Windows) and the user name is the effective user from Go's `os/user.Current()`.
+Neither input is sent, and the hash is not meant to be reversed. If either input
+cannot be determined, for example in a container whose user has no account entry,
+the attribute is left out and the observer logs that.
+
+No signal identifies a repository yet. When one does, it will carry an optional
+`obstudio.repo_hash`: the first 16 hex characters of the SHA-256 of the git
+`origin` remote URL, normalized to lower case `host/path` with no scheme,
+credentials, port, or `.git`, so everyone working on the same repository gets the
+same value. It is left out when the folder is not in a git repository or has no
+`origin` remote.
+
+The proxy drops, without any error to the sender, a build whose `service.version`
+is not a semantic version, so the observer refuses to send in that case and logs
+why. Build with `make build`, which sets the version. A runtime started with
+`obstudio start` does not receive these variables; run the binary directly to
+test. Local setup and the dev proxy are described in the ingest proxy's notes,
+not in this repository.
+
 ## Troubleshooting
 
 - **Splunk Observability Studio will not start:** check `17900`, `4318`, and

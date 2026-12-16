@@ -30,6 +30,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/mcp"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
+	"github.com/signalfx/obstudio/observer/internal/usage"
 	"github.com/signalfx/obstudio/observer/internal/validator"
 	"github.com/signalfx/obstudio/observer/internal/web"
 )
@@ -262,6 +263,7 @@ func run(config runConfig) error {
 		// Deferred so it runs after srv.Shutdown has drained the handlers.
 		defer userConfig.manager.Close()
 	}
+	usageReporter := newUsageReporter(userConfig.manager, observerOwner)
 	stopManaged := make(chan struct{}, 1)
 	freeAccountSubmitter := freeaccount.New(freeaccount.Config{})
 	mux := http.NewServeMux()
@@ -376,8 +378,9 @@ func run(config runConfig) error {
 		}
 	}()
 
-	fmt.Fprint(os.Stderr, renderStartupBanner(mainAddr, otlpHTTPAddr, otlpGRPCAddr))
+	fmt.Fprint(os.Stderr, renderStartupBanner(mainAddr, otlpHTTPAddr, otlpGRPCAddr, usageBannerStatus(usageReporter, userConfig.manager)))
 	warnStaleMCPPortConfigs(os.Stderr, port)
+	usageReporter.ObserverStarted()
 
 	go mcp.RunStdio(s, os.Stdin, os.Stdout, mcpParams...)
 
@@ -393,14 +396,17 @@ func run(config runConfig) error {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	var runErr error
+	stopReason := usage.StopSignal
 	select {
 	case <-sig:
 	case <-stopManaged:
 	case err := <-serveErrors:
+		stopReason = usage.StopCrash
 		runErr = fmt.Errorf("HTTP server failed: %w", err)
 		log.Printf("%v", runErr)
 	}
 	fmt.Fprintf(os.Stderr, "\nShutting down...\n")
+	usageReporter.ObserverStopped(stopReason)
 
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -411,6 +417,13 @@ func run(config runConfig) error {
 	logsController.Shutdown(shutCtx)
 	splunkExportController.Shutdown(shutCtx)
 	splunkTracesController.Shutdown(shutCtx)
+	// Last, and on its own deadline, so a slow proxy cannot delay the shutdown
+	// above and the pending stop count still gets its own chance to be sent.
+	usageCtx, usageCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer usageCancel()
+	if err := usageReporter.Shutdown(usageCtx); err != nil {
+		log.Printf("[usage] final export failed: %v", err)
+	}
 	return runErr
 }
 
@@ -786,13 +799,14 @@ func enabledStringOrDisabled(oneOrZero string) string {
 	return "Disabled"
 }
 
-func renderStartupBanner(mainAddr, otlpHTTPAddr, otlpGRPCAddr string) string {
+func renderStartupBanner(mainAddr, otlpHTTPAddr, otlpGRPCAddr, usageStatus string) string {
 	return fmt.Sprintf(
 		"\nSplunk Observability Studio (collector)\n"+
 			"  Telemetry Explorer:  %s\n"+
 			"  OTLP/HTTP receiver:  http://%s\n"+
 			"  OTLP/gRPC receiver:  %s\n"+
 			"  MCP endpoint:        http://%s/mcp\n"+
+			"  A&U telemetry:       %s\n"+
 			"  Agent setup:         obstudio install --target=<agent>[,<agent>...]\n"+
 			"\nEnvironment Variables\n"+
 			"  OBSTUDIO_REGISTRATION_AND_AUTH_PROTOCOL: %s\n"+
@@ -802,6 +816,7 @@ func renderStartupBanner(mainAddr, otlpHTTPAddr, otlpGRPCAddr string) string {
 		otlpHTTPAddr,
 		otlpGRPCAddr,
 		mainAddr,
+		usageStatus,
 		strings.TrimSpace(os.Getenv("OBSTUDIO_REGISTRATION_AND_AUTH_PROTOCOL")),
 		strings.TrimSpace(os.Getenv("OBSTUDIO_O11Y_OAUTH_REGISTRATION_URL")),
 		enabledStringOrDisabled(strings.TrimSpace(os.Getenv("OBSTUDIO_O11Y_OAUTH_RANDOM_CLIENT_NAME"))),
