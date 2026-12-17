@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/skillpackage"
 )
@@ -89,8 +90,7 @@ func TestOrganizationRulesCanceledConversionPreservesDraftAndRules(t *testing.T)
 	t.Setenv("PATH", agents)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("CONVERSION_TEST_MARKER", marker)
-	script := "#!/bin/sh\n/bin/cat >/dev/null\nprintf started > \"$CONVERSION_TEST_MARKER\"\n/bin/sleep 30 & wait\n"
-	if err := os.WriteFile(filepath.Join(agents, "codex"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(agents, "codex"), []byte(agenttest.BlockingCodex), 0700); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
