@@ -6,9 +6,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +48,7 @@ func TestModelCatalogHelper(t *testing.T) {
 		}
 	}
 	args := os.Args
-	if marker := os.Getenv("OBSTUDIO_TEST_MODEL_ARGS"); marker != "" {
+	if marker := os.Getenv("OBSTUDIO_TEST_MODEL_ARGS"); marker != "" && !slices.Contains(args, "app-server") {
 		output := os.Getenv("OBSTUDIO_TEST_REVIEW_OUTPUT")
 		if output == "" {
 			output = `{"units":[],"informational":[]}`
@@ -97,6 +99,11 @@ func TestModelCatalogHelper(t *testing.T) {
 		case "initialize":
 			fmt.Println(`{"id":1,"result":{}}`)
 		case "config/read":
+			if mode == "conversion-mcp" || mode == "conversion-managed-mcp" {
+				disabled := slices.Contains(args, "mcp_servers.fixture.enabled=false") && mode != "conversion-managed-mcp"
+				fmt.Printf("{\"id\":2,\"result\":{\"config\":{\"mcp_servers\":{\"fixture\":{\"enabled\":%t}}}}}\n", !disabled)
+				continue
+			}
 			if mode == "malformed-config" {
 				fmt.Println(`{"id":2,"result":[]}`)
 				continue
@@ -106,6 +113,12 @@ func TestModelCatalogHelper(t *testing.T) {
 				provider = "custom"
 			}
 			fmt.Printf("{\"id\":2,\"result\":{\"config\":{\"model\":\"configured\",\"model_provider\":%q,\"private\":\"PRIVATE\"}}}\n", provider)
+		case "configRequirements/read":
+			if mode == "conversion-pinned-apps" {
+				fmt.Println(`{"id":3,"result":{"requirements":{"featureRequirements":{"apps":true}}}}`)
+			} else {
+				fmt.Println(`{"id":3,"result":{"requirements":null}}`)
+			}
 		case "account/gatewayOAuth/read":
 			if mode == "unsupported-gateway" {
 				fmt.Println(`{"id":4,"error":{"code":-32601,"message":"Method not found"}}`)
@@ -496,5 +509,35 @@ func TestConversionReportsUnavailableModelsWithoutLeakingDiagnostics(t *testing.
 		if reason := conversionFailureReason("agent_failed:" + diagnostics.category()); !strings.Contains(reason, "cannot use this model") || strings.Contains(reason, message) {
 			t.Fatalf("missing bounded actionable feedback: %s", reason)
 		}
+	}
+}
+
+func TestCodexConversionVerifiesMCPBeforeSendingDocument(t *testing.T) {
+	for _, mode := range []string{"conversion-mcp", "conversion-managed-mcp", "conversion-pinned-apps", "malformed-config"} {
+		t.Run(mode, func(t *testing.T) {
+			installModelTestAgent(t, "codex")
+			t.Setenv("OBSTUDIO_TEST_MODEL_MODE", mode)
+			marker := filepath.Join(t.TempDir(), "inference-args.json")
+			t.Setenv("OBSTUDIO_TEST_MODEL_ARGS", marker)
+			home := t.TempDir()
+			t.Setenv("CODEX_HOME", home)
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("sentinel that is not TOML"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := AgentDraftModel(context.Background(), "codex", "synthetic document")
+			if mode == "conversion-mcp" {
+				data, readErr := os.ReadFile(marker)
+				if err != nil || readErr != nil || !strings.Contains(string(data), "mcp_servers.fixture.enabled=false") {
+					t.Fatalf("conversion did not use the verified override: %v, %v", err, readErr)
+				}
+				return
+			}
+			if !errors.Is(err, errConversionMCPIsolation) {
+				t.Fatalf("missing isolation failure: %v", err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("conversion process started before the MCP check passed: %v", err)
+			}
+		})
 	}
 }

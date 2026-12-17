@@ -101,12 +101,14 @@ func classifyConversionIntent(ctx context.Context, agent, source string, model D
 	attempts := []ConversionAttempt{}
 	evidence, adoptedEvidence := []string{}, []string{}
 	kinds := map[string]bool{}
+	isolationFailed := false
 	for i, section := range sections {
 		for _, attempt := range section.attempts {
 			attempt.Batch = i + 1
 			attempts = append(attempts, attempt)
 		}
 		if section.err != nil || section.intent.Kind == "uncertain" {
+			isolationFailed = isolationFailed || errors.Is(section.err, errConversionMCPIsolation)
 			kinds["uncertain"] = true
 			continue
 		}
@@ -116,6 +118,9 @@ func classifyConversionIntent(ctx context.Context, agent, source string, model D
 		} else {
 			evidence = append(evidence, section.intent.Evidence...)
 		}
+	}
+	if isolationFailed {
+		return DocumentIntent{}, attempts, errConversionMCPIsolation
 	}
 	evidence = conversionSourceNames(adoptedEvidence, evidence)
 	evidence = evidence[:min(4, len(evidence))]
@@ -192,6 +197,9 @@ func classifyConversionSection(ctx context.Context, agent, source, opening, tabl
 		attempts = append(attempts, attempt)
 		if err == nil {
 			return intent, attempts, nil
+		}
+		if attempt.Status == conversionMCPIsolationStatus {
+			return DocumentIntent{}, attempts, errConversionMCPIsolation
 		}
 		if callContext.Err() != nil || (attempt.Status != "invalid_json" && attempt.Status != "invalid_response") {
 			break

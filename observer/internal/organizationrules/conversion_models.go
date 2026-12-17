@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -96,23 +95,8 @@ func ListConversionModels(ctx context.Context, agent string) (ConversionModelCat
 	defer os.RemoveAll(directory)
 	var cmd *exec.Cmd
 	if agent == "codex" {
-		home := os.Getenv("CODEX_HOME")
-		if home == "" {
-			home, _ = os.UserHomeDir()
-			home = filepath.Join(home, ".codex")
-		}
-		flags, err := codexConversionArgs(home, directory)
-		if err != nil {
-			return catalog, err
-		}
-		args := []string{"app-server", "--stdio"}
-		for i := 0; i+1 < len(flags); i++ {
-			if flags[i] == "-c" {
-				args = append(args, flags[i], flags[i+1])
-				i++
-			}
-		}
-		cmd = exec.CommandContext(ctx, codingAgentExecutable("codex"), args...)
+		cmd = exec.CommandContext(ctx, codingAgentExecutable("codex"),
+			append([]string{"app-server", "--stdio"}, codexConversionBaseOptions()...)...)
 	} else {
 		args := claudeConversionArgs()
 		for i := 0; i+1 < len(args); i++ {

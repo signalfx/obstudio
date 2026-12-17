@@ -349,6 +349,8 @@ func reviewGuidanceBatch(ctx context.Context, agent, prompt string, indices map[
 			switch {
 			case code == "agent_failed:isolation_unsupported":
 				reason = "Update Claude Code to a version that supports --safe-mode, then retry the review."
+			case code == conversionMCPIsolationStatus:
+				reason = conversionMCPIsolationReason
 			case strings.Contains(code, "auth"):
 				reason = "The coding agent could not authenticate. Check its credentials on the verifier runner."
 			case code == "agent_unavailable":

@@ -34,7 +34,21 @@ func TestRulesConvertInterruptStopsAgent(t *testing.T) {
 	if err := os.WriteFile(document, []byte("Never log credential values."), 0600); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\n/bin/cat >/dev/null\necho $$ > \"$CONVERSION_TEST_MARKER\"\n/bin/sleep 30 & wait\n"
+	script := `#!/bin/sh
+if [ "$1" = "app-server" ]; then
+	read -r initialize
+	printf '%s\n' '{"id":1,"result":{}}'
+	read -r initialized
+	read -r config
+	printf '%s\n' '{"id":2,"result":{"config":{}}}'
+	read -r requirements
+	printf '%s\n' '{"id":3,"result":{"requirements":null}}'
+	exit
+fi
+/bin/cat >/dev/null
+echo $$ > "$CONVERSION_TEST_MARKER"
+/bin/sleep 30 & wait
+`
 	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
