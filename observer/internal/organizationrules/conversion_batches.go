@@ -1348,9 +1348,9 @@ func conversionFailureReason(status string) string {
 	case "agent_stalled":
 		return "The coding agent stopped responding. Retry conversion or select another model."
 	case "deadline", "agent_deadline":
-		return "The coding agent reached this batch's time limit. Completed batches are preserved; retry these source clauses."
+		return "Conversion reached a time limit before these source clauses finished. Retry conversion."
 	case "canceled", "agent_canceled", "not_started":
-		return "Conversion stopped before these source clauses finished. Completed batches are preserved; retry conversion."
+		return "Conversion stopped before these source clauses finished. Retry conversion."
 	case "agent_unavailable":
 		return "The selected coding agent could not be started. Check its installation and retry conversion."
 	case "agent_failed:auth":
