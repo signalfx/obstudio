@@ -111,21 +111,35 @@ func TestGuidanceHTMLKeepsMachineResultsSeparateAndEscapesInstructions(t *testin
 	if err := WriteReportHTML(path, machine); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(filepath.Join(root, "otel-verify.html"))
+	htmlPath := filepath.Join(root, "otel-verify.html")
+	raw, err := os.ReadFile(htmlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := strings.Replace(string(raw), "</body></html>", "</BoDy></HTML>", 1)
+	if err := os.WriteFile(htmlPath, []byte(before), 0600); err != nil {
+		t.Fatal(err)
+	}
 	report := GuidanceReport{Bindings: bindings, Guidance: []GuidanceAssessment{{ID: "G-PRIVACY", Text: "<script>do not execute()</script>", Status: "agent_reviewed", Bindings: bindings, Reason: "Source was inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 2, Quote: "safe_event()"}}}, {ID: "G-OWNER", Review: "human", Status: "not_assessed", Text: "Owner approval", Reason: "Missing owner decision"}}}
 	for i := 0; i < 2; i++ {
 		if err := WriteGuidanceReportHTML(path, report); err != nil {
 			t.Fatal(err)
 		}
 	}
-	after, _ := os.ReadFile(filepath.Join(root, "otel-verify.html"))
+	after, err := os.ReadFile(htmlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	text := string(after)
 	if strings.Count(text, "<h2>Written organization rules") != 1 || strings.Contains(text, "<script>") || !strings.Contains(text, "&lt;script&gt;") || !strings.Contains(text, "Owner review needed") || !strings.Contains(text, "Agent reviewed") {
 		t.Fatal(text)
 	}
 	start := strings.Index(text, "<!-- obstudio-organization-guidance:start -->")
 	end := strings.Index(text, "<!-- obstudio-organization-guidance:end -->") + len("<!-- obstudio-organization-guidance:end -->")
-	if text[:start]+text[end:] != string(before) {
+	if !strings.HasPrefix(text[end:], "</BoDy></HTML>") {
+		t.Fatal("guidance was not inserted inside the report body")
+	}
+	if text[:start]+text[end:] != before {
 		t.Fatal("guidance replaced machine-check report")
 	}
 	if err := WriteGuidanceReportHTMLAt(root, path, GuidanceReport{}, map[string]string{}); err != nil {

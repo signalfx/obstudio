@@ -160,7 +160,7 @@ func WriteGuidanceReportHTMLAt(root, jsonPath string, report GuidanceReport, sup
 			return errors.New("incomplete guidance HTML section")
 		}
 		text = text[:a] + section.String() + text[a+b+len(end):]
-	} else if b := strings.LastIndex(text, "</body>"); b >= 0 {
+	} else if b := lastHTMLBodyEnd(text); b >= 0 {
 		text = text[:b] + section.String() + text[b:]
 	} else if text == "" {
 		text = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Organization review</title><style>:root{color-scheme:light dark}body{font:14px system-ui;margin:24px;line-height:1.5;color:CanvasText;background:Canvas;overflow-wrap:anywhere}section{max-width:960px}code{font-size:.95em}</style></head><body>` + section.String() + "</body></html>"

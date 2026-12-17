@@ -284,16 +284,16 @@ checks that span in the request trace. An entry-span requirement comes from
 `select: {role: entry}`. Multiple possible entry spans leave entry-dependent
 checks blocked while independent resource and metric checks still run.
 
-If a batch times out or fails, successful batches remain in the response and
-unfinished units have `not_processed` outcomes. Report `coverage.completeness:
-partial`, list those units and inspect attempt statuses. Do not call this a
-successful full conversion, install the partial draft or silently drop failures.
-CLI: `obstudio rules convert DOCUMENT --agent AGENT` returns JSON
-without saving active rules, and exits nonzero for partial processing. The
-conversion runs until it finishes or the user cancels it. An explicit `--timeout`
-sets a total budget when the user requests one. Agent model,
-provider and reasoning settings remain the user's settings. Never change them
-silently to obtain a result.
+If conversion times out or fails, inspect the available draft and attempt
+statuses. Report `coverage.completeness: partial` and list units marked
+`not_processed`. Keep the partial draft inactive and leave its failures visible.
+
+`obstudio rules convert DOCUMENT --agent AGENT` returns JSON without saving
+active rules and exits nonzero for partial processing. The CLI defaults to an
+eight-minute limit for the whole conversion. Set a longer `--timeout` when
+requested. Use `--timeout 0` to remove the CLI time limit while keeping
+cancellation available. Keep the user's agent model, provider, and reasoning
+settings.
 
 In Studio's Organization standards tab, choose Change source, then Local file
 and Choose file for either an existing rules file or a document. Existing rules
