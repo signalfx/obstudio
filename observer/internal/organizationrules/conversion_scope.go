@@ -101,14 +101,16 @@ func classifyConversionIntent(ctx context.Context, agent, source string, model D
 	attempts := []ConversionAttempt{}
 	evidence, adoptedEvidence := []string{}, []string{}
 	kinds := map[string]bool{}
-	isolationFailed := false
+	var startupFailure error
 	for i, section := range sections {
 		for _, attempt := range section.attempts {
 			attempt.Batch = i + 1
 			attempts = append(attempts, attempt)
 		}
 		if section.err != nil || section.intent.Kind == "uncertain" {
-			isolationFailed = isolationFailed || errors.Is(section.err, errConversionMCPIsolation)
+			if startupFailure == nil && isConversionStartupFailure(section.err) {
+				startupFailure = section.err
+			}
 			kinds["uncertain"] = true
 			continue
 		}
@@ -119,8 +121,8 @@ func classifyConversionIntent(ctx context.Context, agent, source string, model D
 			evidence = append(evidence, section.intent.Evidence...)
 		}
 	}
-	if isolationFailed {
-		return DocumentIntent{}, attempts, errConversionMCPIsolation
+	if startupFailure != nil {
+		return DocumentIntent{}, attempts, startupFailure
 	}
 	evidence = conversionSourceNames(adoptedEvidence, evidence)
 	evidence = evidence[:min(4, len(evidence))]
@@ -201,12 +203,20 @@ func classifyConversionSection(ctx context.Context, agent, source, opening, tabl
 		if attempt.Status == conversionMCPIsolationStatus {
 			return DocumentIntent{}, attempts, errConversionMCPIsolation
 		}
+		if callContext.Err() == nil && isConversionStartupFailure(err) {
+			return DocumentIntent{}, attempts, err
+		}
 		if callContext.Err() != nil || (attempt.Status != "invalid_json" && attempt.Status != "invalid_response") {
 			break
 		}
 		feedback = "Your previous classification was invalid. Return the exact JSON shape and verbatim evidence from the supplied document. This is the final correction attempt.\n"
 	}
 	return DocumentIntent{}, attempts, errors.New("document intent could not be assessed")
+}
+
+func isConversionStartupFailure(err error) bool {
+	var option unsupportedClaudeOption
+	return errors.Is(err, errConversionMCPIsolation) || errors.As(err, &option)
 }
 
 func decodeConversionIntent(output []byte, source string, intent *DocumentIntent) error {
