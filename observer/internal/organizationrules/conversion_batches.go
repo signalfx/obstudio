@@ -379,7 +379,37 @@ func (b *boundedDiagnostics) category() string {
 	return "process_error"
 }
 
+const claudeUnsupportedOptionStatusPrefix = "agent_failed:unsupported_option:"
+
+type unsupportedClaudeOption string
+
+func (option unsupportedClaudeOption) Error() string {
+	if option == "--safe-mode" {
+		return "agent_failed:isolation_unsupported"
+	}
+	return claudeUnsupportedOptionStatusPrefix + string(option)
+}
+
+func (option unsupportedClaudeOption) reason() string {
+	return "Update Claude Code to a version that supports " + string(option) + ", then retry."
+}
+
+var claudeOptionRejection = regexp.MustCompile(`(?im)^[ \t]*(?:error:[ \t]*)?(?:unknown option|unexpected argument|unrecognized (?:option|arguments?))[: \t]+['"]?(--[a-z][a-z0-9-]*)['"]?(?:[=\s]|$)`)
+
+func rejectedClaudeOption(diagnostic string, args []string) unsupportedClaudeOption {
+	for _, match := range claudeOptionRejection.FindAllStringSubmatch(diagnostic, -1) {
+		if slices.Contains(args, match[1]) {
+			return unsupportedClaudeOption(match[1])
+		}
+	}
+	return ""
+}
+
 func safeConversionFailure(err error) string {
+	var option unsupportedClaudeOption
+	if errors.As(err, &option) {
+		return option.Error()
+	}
 	for _, code := range []string{"invalid_json", "incomplete_accounting", "invalid_rules", "unproven_literals", "unattributed_rule", "inconsistent_outcome", "agent_unavailable", "agent_stalled", "agent_deadline", "agent_canceled", "agent_output_missing", "agent_output_limit", "agent_failed:auth", "agent_failed:permission", "agent_failed:rate_limited", "agent_failed:model_unavailable", "agent_failed:isolation_unsupported", conversionMCPIsolationStatus, "agent_failed:stream_error", "agent_failed:process_error"} {
 		if err.Error() == code {
 			return code
@@ -1311,6 +1341,9 @@ func conversionOutcomeError(unit SourceUnit, feedback string) error {
 }
 
 func conversionFailureReason(status string) string {
+	if flag, ok := strings.CutPrefix(status, claudeUnsupportedOptionStatusPrefix); ok {
+		return unsupportedClaudeOption(flag).reason()
+	}
 	switch status {
 	case "agent_stalled":
 		return "The coding agent stopped responding. Retry conversion or select another model."
