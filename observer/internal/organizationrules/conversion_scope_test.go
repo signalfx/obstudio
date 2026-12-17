@@ -461,6 +461,34 @@ func TestConversionIntentFailureAndUnreadableSourcesCannotBecomeNegative(t *test
 	}
 }
 
+func TestConversionStopsOnMCPIsolationFailure(t *testing.T) {
+	const paragraph = "Each application must record checkout.request.duration for every HTTP route.\n\n"
+	for _, source := range []struct{ name, content string }{
+		{"single section", paragraph},
+		{"multiple sections", strings.Repeat(paragraph, conversionWholeIntentLimit/len(paragraph)+2)},
+	} {
+		t.Run(source.name, func(t *testing.T) {
+			model := func(_ context.Context, _, prompt string) ([]byte, error) {
+				if !strings.HasPrefix(prompt, conversionIntentContract) {
+					t.Error("drafting must not start after an MCP isolation failure")
+				}
+				return nil, errors.New("agent_failed:mcp_isolation")
+			}
+			result, err := Convert(context.Background(), "codex", SourceDocument{Content: source.content}, model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.YAML != "" || result.Coverage.Completeness != "partial" || len(result.Issues) != 1 ||
+				result.Issues[0].Kind != "agent_failed" || !strings.Contains(result.Issues[0].Reason, "MCP policy") {
+				t.Fatalf("expected an unfinished conversion with an MCP policy error, got %+v", result.Issues[:min(3, len(result.Issues))])
+			}
+			if source.name == "multiple sections" && len(result.Attempts) < 2 {
+				t.Fatal("fixture did not exercise sectioned classification")
+			}
+		})
+	}
+}
+
 func TestConversionNegativeLabelsCannotHideUncoveredIntent(t *testing.T) {
 	units := conversionUnits("A telemetry requirement needs an owner's decision")
 	draft := conversionDraft{Outcomes: []RequirementOutcome{{Unit: units[0].ID, Outcome: "informational", Reason: "Context", Uncovered: []string{"retention requirement"}}}, Rules: []json.RawMessage{}}

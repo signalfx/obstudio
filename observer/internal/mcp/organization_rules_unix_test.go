@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/store"
 )
@@ -23,7 +24,11 @@ func TestOrganizationRulesMCPConversionForwardsModelAndEffort(t *testing.T) {
 			t.Setenv("ARGUMENTS_PATH", arguments)
 			t.Setenv("CODEX_HOME", t.TempDir())
 			path := filepath.Join(directory, "agent")
-			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$ARGUMENTS_PATH\"\noutput=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"--output-last-message\" ]; then shift; output=\"$1\"; fi\n shift\ndone\n/bin/cat >/dev/null\n"
+			script := "#!/bin/sh\n"
+			if agent == "codex" {
+				script += agenttest.CodexPreflight
+			}
+			script += "printf '%s\\n' \"$@\" >\"$ARGUMENTS_PATH\"\noutput=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"--output-last-message\" ]; then shift; output=\"$1\"; fi\n shift\ndone\n/bin/cat >/dev/null\n"
 			if agent == "codex" {
 				t.Setenv("OBSTUDIO_CODEX_PATH", path)
 				script += "printf '%s' '" + intent + "' >\"$output\"\n"
