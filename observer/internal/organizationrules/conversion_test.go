@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -520,7 +520,7 @@ func TestConversionLeadInKeepsLooseListWithoutFollowingParagraph(t *testing.T) {
 
 func TestClaudeConversionKeepsModelAndAuthenticationButDisablesHooks(t *testing.T) {
 	args := strings.Join(claudeConversionArgs(), " ")
-	for _, required := range []string{"--safe-mode", "--tools  ", "--strict-mcp-config", `{"mcpServers":{}}`, "--disable-slash-commands", `{"disableAllHooks":true}`, "--no-chrome", "--no-session-persistence"} {
+	for _, required := range []string{"--safe-mode", "--tools  ", "--strict-mcp-config", `{"mcpServers":{}}`, "--disallowedTools mcp__*", "--disable-slash-commands", `{"disableAllHooks":true}`, "--no-chrome", "--no-session-persistence"} {
 		if !strings.Contains(args, required) {
 			t.Fatalf("missing isolation argument %q", required)
 		}
@@ -532,44 +532,24 @@ func TestClaudeConversionKeepsModelAndAuthenticationButDisablesHooks(t *testing.
 	}
 }
 
-func TestCodexConversionKeepsProviderAndDisablesConfiguredTools(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(home, "config.toml")
-	settings := []byte("model = \"chosen-model\"\nmodel_provider = \"organization\"\nprofile = \"work\"\n[model_providers.organization]\nbase_url = \"https://provider.example.invalid\"\nenv_key = \"PRIVATE_PROVIDER_KEY\"\n[mcp_servers.documents]\ncommand = \"private-connector\"\n[profiles.work.mcp_servers.another]\ncommand = \"another-connector\"\n")
-	if err := os.WriteFile(path, settings, 0600); err != nil {
-		t.Fatal(err)
+func TestCodexConversionUsesResolvedMCPState(t *testing.T) {
+	servers, err := enabledCodexConversionMCPServers([]byte(`{
+		"config":{"features":{"plugins":false,"apps":false},"mcp_servers":{
+			"system-docs":{"enabled":true},"saved-profile":{},"disabled":{"enabled":false}
+		}}
+	}`))
+	if err != nil || strings.Join(servers, ",") != "saved-profile,system-docs" {
+		t.Fatalf("unexpected enabled servers: %v, %v", servers, err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "work.config.toml"), []byte("[mcp_servers.profile_only]\ncommand=\"connector\"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	args, err := codexConversionArgs(home, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	joined := strings.Join(args, " ")
-	for _, required := range []string{`mcp_servers.documents.enabled=false`, `mcp_servers.another.enabled=false`, `mcp_servers.profile_only.enabled=false`, `features.shell_tool=false`, `features.plugins=false`, `features.multi_agent=false`} {
-		if !strings.Contains(joined, required) {
-			t.Fatalf("missing override %s", required)
+	for _, data := range []string{
+		`{}`,
+		`{"config":{"mcp_servers":{"bad.server":{}}}}`,
+		`{"config":{"mcp_servers":{"bad":null}}}`,
+		`{"config":{"features":{"apps":true}}}`,
+	} {
+		if _, err := enabledCodexConversionMCPServers([]byte(data)); !errors.Is(err, errConversionMCPIsolation) {
+			t.Fatalf("accepted an unverified configuration: %s", data)
 		}
-	}
-	for _, private := range []string{"PRIVATE_PROVIDER_KEY", "provider.example.invalid", "private-connector", "--ignore-user-config"} {
-		if strings.Contains(joined, private) {
-			t.Fatal("provider settings were copied into command arguments or ignored")
-		}
-	}
-	after, _ := os.ReadFile(path)
-	if string(after) != string(settings) {
-		t.Fatal("rewrote user-owned agent configuration")
-	}
-}
-
-func TestCodexConversionRejectsUnisolatedServerNames(t *testing.T) {
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[mcp_servers.\"name.with.dot\"]\ncommand=\"connector\"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := codexConversionArgs(home, t.TempDir()); err == nil {
-		t.Fatal("unsafe server name must block conversion")
 	}
 }
 
