@@ -61,6 +61,68 @@ func TestClaudeSafeModeUnsupportedDoesNotFallBack(t *testing.T) {
 	}
 }
 
+func TestClaudeConversionReportsUnsupportedEffort(t *testing.T) {
+	agent := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+case " $* " in *" --effort medium "*) ;; *) exit 9 ;; esac
+printf '%s\n' "error: unknown option '--effort' PRIVATE-DIAGNOSTIC" >&2
+exit 1
+`
+	if err := os.WriteFile(agent, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSTUDIO_CLAUDE_PATH", agent)
+	ctx, err := WithConversionEffort(context.Background(), "medium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const clause = "Each HTTP route must record checkout.request.duration.\n\n"
+	for _, paragraphs := range []int{1, conversionWholeIntentLimit/len(clause) + 2} {
+		result, err := Convert(ctx, "claude-code", SourceDocument{Content: strings.Repeat(clause, paragraphs)}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.YAML != "" || result.Coverage.Completeness != "partial" ||
+			len(result.Issues) != 1 || !strings.Contains(result.Issues[0].Reason, "--effort") ||
+			!strings.Contains(result.Issues[0].Reason, "Update Claude Code") {
+			t.Fatalf("expected one actionable option error: %+v", result.Issues[:min(3, len(result.Issues))])
+		}
+		if len(result.Attempts) == 0 {
+			t.Fatal("conversion never tried to start Claude Code")
+		}
+		for _, attempt := range result.Attempts {
+			if attempt.Phase != "document_intent" || strings.Contains(attempt.Status, "PRIVATE-DIAGNOSTIC") {
+				t.Fatal("startup rejection entered drafting or exposed diagnostics", attempt)
+			}
+		}
+		for _, issue := range result.Issues {
+			if strings.Contains(issue.Reason, "PRIVATE-DIAGNOSTIC") {
+				t.Fatal("exposed process diagnostics", issue)
+			}
+		}
+	}
+}
+
+func TestClaudeModelDiscoveryReportsUnsupportedOption(t *testing.T) {
+	agent := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+case " $* " in *" --output-format stream-json "*) ;; *) exit 9 ;; esac
+exec 0<&-
+/bin/sleep 0.05
+printf '%s\n' "error: unknown option '--no-chrome' PRIVATE-DIAGNOSTIC" >&2
+exit 1
+`
+	if err := os.WriteFile(agent, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSTUDIO_CLAUDE_PATH", agent)
+	catalog, err := ListConversionModels(context.Background(), "claude-code")
+	if len(catalog.Models) != 0 || err == nil || !strings.Contains(err.Error(), "--no-chrome") ||
+		!strings.Contains(err.Error(), "Update Claude Code") || strings.Contains(err.Error(), "PRIVATE-DIAGNOSTIC") {
+		t.Fatalf("expected an actionable discovery error, got %v", err)
+	}
+}
+
 func TestConversionCancellationKillsDescendantsAndBoundsWait(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "orphan-wrote")
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

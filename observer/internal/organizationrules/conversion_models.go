@@ -81,7 +81,7 @@ type ConversionModelCatalog struct {
 	Models           []ConversionModelOption `json:"models"`
 }
 
-func ListConversionModels(ctx context.Context, agent string) (ConversionModelCatalog, error) {
+func ListConversionModels(ctx context.Context, agent string) (_ ConversionModelCatalog, discoveryErr error) {
 	catalog := ConversionModelCatalog{Agent: agent, Models: []ConversionModelOption{}}
 	if agent != "codex" && agent != "claude-code" {
 		return catalog, errors.New("select Codex or Claude Code")
@@ -98,13 +98,7 @@ func ListConversionModels(ctx context.Context, agent string) (ConversionModelCat
 		cmd = exec.CommandContext(ctx, codingAgentExecutable("codex"),
 			append([]string{"app-server", "--stdio"}, codexConversionBaseOptions()...)...)
 	} else {
-		args := claudeConversionArgs()
-		for i := 0; i+1 < len(args); i++ {
-			if args[i] == "--output-format" {
-				args[i+1] = "stream-json"
-			}
-		}
-		args = append(args, "--input-format", "stream-json", "--verbose")
+		args := append(claudeConversionArgs("stream-json"), "--input-format", "stream-json", "--verbose")
 		cmd = exec.CommandContext(ctx, codingAgentExecutable("claude"), args...)
 	}
 	cmd.Dir = directory
@@ -112,7 +106,8 @@ func ListConversionModels(ctx context.Context, agent string) (ConversionModelCat
 	if err != nil {
 		return catalog, err
 	}
-	cmd.Stderr = &boundedDiagnostics{}
+	diagnostics := &boundedDiagnostics{}
+	cmd.Stderr = diagnostics
 	boundConversionProcess(cmd)
 	input, err := cmd.StdinPipe()
 	if err != nil {
@@ -127,7 +122,25 @@ func ListConversionModels(ctx context.Context, agent string) (ConversionModelCat
 		_ = input.Close()
 		return catalog, errors.New("the selected coding agent could not be started; check its installation")
 	}
-	defer func() { _ = input.Close(); cancel(); _ = cmd.Wait() }()
+	waitForStartupError := false
+	defer func() {
+		interrupted := ctx.Err() != nil
+		_ = input.Close()
+		// Claude may close stdin before it writes a startup error. Let it exit
+		// within the discovery deadline when the initial write fails.
+		if !waitForStartupError {
+			cancel()
+		}
+		_ = cmd.Wait()
+		if waitForStartupError {
+			interrupted = ctx.Err() != nil
+		}
+		if agent == "claude-code" && discoveryErr != nil && !interrupted {
+			if option := rejectedClaudeOption(diagnostics.String(), cmd.Args); option != "" {
+				discoveryErr = errors.New(option.reason())
+			}
+		}
+	}()
 	send := func(message any) error { return json.NewEncoder(input).Encode(message) }
 	if agent == "codex" {
 		err = send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "obstudio_model_picker", "version": "1"}, "capabilities": map[string]any{"explicitGatewayOauth": true}}})
@@ -135,6 +148,7 @@ func ListConversionModels(ctx context.Context, agent string) (ConversionModelCat
 		err = send(map[string]any{"type": "control_request", "request_id": "models", "request": map[string]any{"subtype": "initialize", "hooks": nil}})
 	}
 	if err != nil {
+		waitForStartupError = agent == "claude-code"
 		return catalog, errors.New("the coding agent stopped before listing models")
 	}
 	scanner := bufio.NewScanner(io.LimitReader(output, 2*MaxDocumentBytes))
