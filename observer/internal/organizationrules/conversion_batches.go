@@ -354,6 +354,9 @@ func (b *boundedDiagnostics) Write(p []byte) (int, error) {
 
 func (b *boundedDiagnostics) category() string {
 	text := strings.ToLower(b.String())
+	if strings.Contains(text, "enterprise mcp config is present") {
+		return "mcp_isolation"
+	}
 	if strings.Contains(text, "--safe-mode") && (strings.Contains(text, "unknown option") || strings.Contains(text, "unexpected argument")) {
 		return "isolation_unsupported"
 	}
@@ -377,7 +380,7 @@ func (b *boundedDiagnostics) category() string {
 }
 
 func safeConversionFailure(err error) string {
-	for _, code := range []string{"invalid_json", "incomplete_accounting", "invalid_rules", "unproven_literals", "unattributed_rule", "inconsistent_outcome", "agent_unavailable", "agent_stalled", "agent_deadline", "agent_canceled", "agent_output_missing", "agent_output_limit", "agent_failed:auth", "agent_failed:permission", "agent_failed:rate_limited", "agent_failed:model_unavailable", "agent_failed:isolation_unsupported", "agent_failed:stream_error", "agent_failed:process_error"} {
+	for _, code := range []string{"invalid_json", "incomplete_accounting", "invalid_rules", "unproven_literals", "unattributed_rule", "inconsistent_outcome", "agent_unavailable", "agent_stalled", "agent_deadline", "agent_canceled", "agent_output_missing", "agent_output_limit", "agent_failed:auth", "agent_failed:permission", "agent_failed:rate_limited", "agent_failed:model_unavailable", "agent_failed:isolation_unsupported", conversionMCPIsolationStatus, "agent_failed:stream_error", "agent_failed:process_error"} {
 		if err.Error() == code {
 			return code
 		}
@@ -1327,6 +1330,8 @@ func conversionFailureReason(status string) string {
 		return "The selected coding agent cannot use this model. Choose an available model and retry conversion."
 	case "agent_failed:isolation_unsupported":
 		return "Update Claude Code to a version that supports --safe-mode, then retry conversion."
+	case conversionMCPIsolationStatus:
+		return conversionMCPIsolationReason
 	case "unproven_literals":
 		return "The draft introduced names, values or signal scope without source evidence. Review the source and retry these clauses."
 	default:

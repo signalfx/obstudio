@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 )
 
 func TestRulesChildEnvironmentRemovesSelectedConnectionCredentials(t *testing.T) {
@@ -588,7 +590,7 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			helper := filepath.Join(t.TempDir(), "agent")
 			quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
-			body := "#!/bin/sh\nexec " + quote(os.Args[0]) + " -test.run=^TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites$ -- \"$@\"\n"
+			body := "#!/bin/sh\n" + agenttest.CodexPreflight + "exec " + quote(os.Args[0]) + " -test.run=^TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites$ -- \"$@\"\n"
 			if err := os.WriteFile(helper, []byte(body), 0700); err != nil {
 				t.Fatal(err)
 			}

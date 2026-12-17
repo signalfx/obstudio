@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
 
@@ -54,8 +55,7 @@ func TestRulesWorkflowInterruptStopsRemoteDocumentAgent(t *testing.T) {
 			}
 			marker := filepath.Join(dir, "agent-pid")
 			agent := filepath.Join(dir, "codex")
-			script := "#!/bin/sh\n/bin/cat >/dev/null\necho $$ > \"$CONVERSION_TEST_MARKER\"\n/bin/sleep 30 & wait\n"
-			if err := os.WriteFile(agent, []byte(script), 0700); err != nil {
+			if err := os.WriteFile(agent, []byte(agenttest.BlockingCodex), 0700); err != nil {
 				t.Fatal(err)
 			}
 			binary, err := os.Executable()
