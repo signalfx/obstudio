@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -23,9 +24,10 @@ func newRulesConvertCmd() *cobra.Command {
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		timeoutError := fmt.Errorf("conversion reached the %s time limit. Retry with a longer --timeout", timeout)
 		if timeout > 0 {
 			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, timeout)
+			ctx, cancel = context.WithTimeoutCause(ctx, timeout, timeoutError)
 			defer cancel()
 		}
 		ctx, err := organizationrules.WithConversionModel(ctx, model)
@@ -51,13 +53,20 @@ func newRulesConvertCmd() *cobra.Command {
 			source.Content = string(data)
 		}
 		result, err := organizationrules.Convert(ctx, agent, source, nil)
+		reachedTimeLimit := context.Cause(ctx) == timeoutError
 		if err != nil {
+			if reachedTimeLimit && errors.Is(err, context.DeadlineExceeded) {
+				return timeoutError
+			}
 			return err
 		}
 		if err := printJSON(cmd.OutOrStdout(), result); err != nil {
 			return err
 		}
 		if result.Coverage.Completeness == "partial" {
+			if reachedTimeLimit {
+				return timeoutError
+			}
 			return errors.New("conversion is partial; review returned requirements and retry unfinished batches")
 		}
 		return nil
@@ -66,7 +75,7 @@ func newRulesConvertCmd() *cobra.Command {
 	cmd.Flags().StringVar(&model, "model", "", "Model for this conversion; omit to use the coding agent's default")
 	cmd.Flags().StringVar(&effort, "effort", "", "Effort for this conversion; omit to use the coding agent setting")
 	cmd.Flags().StringVar(&format, "format", "", "text, md, html, adf, pdf or docx (default: file extension)")
-	cmd.Flags().DurationVar(&timeout, "timeout", 0, "Optional total conversion limit; 0 waits until conversion finishes or is canceled")
+	cmd.Flags().DurationVar(&timeout, "timeout", organizationrules.ConversionTimeout, "Total conversion time limit (0 waits until conversion finishes or is canceled)")
 	return cmd
 }
 
