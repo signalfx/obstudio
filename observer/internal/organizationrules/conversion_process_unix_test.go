@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 )
 
 func TestGuidanceAttemptsRecordConfiguredAndSafeModeContexts(t *testing.T) {
@@ -18,7 +20,7 @@ func TestGuidanceAttemptsRecordConfiguredAndSafeModeContexts(t *testing.T) {
 	directory := t.TempDir()
 	const decision = `{"reviews":[{"id":"G-PRIVACY","status":"concern","reason":"Request headers reach the logger","evidence":[{"path":"app.py","line":2,"quote":"logger.info(request.headers['Authorization'])"}]}]}`
 	codex := directory + "/codex"
-	script := "#!/bin/sh\noutput=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"--output-last-message\" ]; then shift; output=\"$1\"; fi\n shift\ndone\n/bin/cat >/dev/null\n/bin/cat >\"$output\" <<'REVIEW_JSON'\n" + decision + "\nREVIEW_JSON\n"
+	script := "#!/bin/sh\n" + agenttest.CodexPreflight + "output=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"--output-last-message\" ]; then shift; output=\"$1\"; fi\n shift\ndone\n/bin/cat >/dev/null\n/bin/cat >\"$output\" <<'REVIEW_JSON'\n" + decision + "\nREVIEW_JSON\n"
 	if err := os.WriteFile(codex, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -80,12 +82,30 @@ func TestConversionCancellationKillsDescendantsAndBoundsWait(t *testing.T) {
 	}
 }
 
+func TestCodexConversionProbePreservesAuthErrorWhenInputCloses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codex")
+	script := `#!/bin/sh
+read -r initialize
+exec 0<&-
+printf '%s\n' '{"id":1,"result":{}}'
+printf '%s\n' 'authentication failed: PRIVATE-SECRET' >&2
+exit 1
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSTUDIO_CODEX_PATH", path)
+	_, err := AgentDraftModel(context.Background(), "codex", "synthetic document")
+	if err == nil || err.Error() != "agent_failed:auth" {
+		t.Fatalf("wanted a sanitized authentication error, got %v", err)
+	}
+}
+
 func TestAgentDraftModelReadsBothAgentFormatsAndSanitizesFailures(t *testing.T) {
 	directory := t.TempDir()
 	t.Setenv("PATH", directory)
 	t.Setenv("CODEX_HOME", t.TempDir())
-	script := `#!/bin/sh
-output=""
+	script := "#!/bin/sh\n" + agenttest.CodexPreflight + `output=""
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "--output-last-message" ]; then shift; output="$1"; fi
   shift

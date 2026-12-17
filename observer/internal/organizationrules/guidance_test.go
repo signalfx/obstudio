@@ -302,6 +302,17 @@ func TestGuidanceFailureExplainsHostPermissionWithoutLeakingDetails(t *testing.T
 	}
 }
 
+func TestGuidanceFailureExplainsMCPPolicy(t *testing.T) {
+	root, bindings, items := guidanceFixture(t)
+	model := func(context.Context, string, string) ([]byte, error) {
+		return nil, errConversionMCPIsolation
+	}
+	result := ReviewGuidance(context.Background(), root, items, bindings, "codex", model)
+	if result[0].Status != "not_assessed" || !strings.Contains(result[0].Reason, "MCP policy") {
+		t.Fatal(result)
+	}
+}
+
 func TestGuidanceRetriesIncompleteStructuredResponseOnce(t *testing.T) {
 	root, bindings, items := guidanceFixture(t)
 	calls := 0
