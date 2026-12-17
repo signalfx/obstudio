@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261216T063154676358Z",
+    "run_id": "20261217T202309359592Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -54,6 +54,22 @@
       "runtime_check_count": 0
     },
     {
+      "id": "go/chi-basic/qual/organization-rules-conversion-timeout",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "explain-conversion-deadlines-and-partial-results"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-conversion-timeout.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/organization-rules",
+      "sanity_check_count": 0,
+      "rubric_check_count": 3,
+      "runtime_check_count": 0
+    },
+    {
       "id": "go/chi-basic/qual/organization-rules-document-preparation",
       "case": "go/chi-basic",
       "language": "go",
@@ -88,16 +104,16 @@
     }
   ],
   "summary": {
-    "eval_count": 4,
-    "case_count": 5,
-    "prompt_count": 5,
+    "eval_count": 5,
+    "case_count": 6,
+    "prompt_count": 6,
     "sanity_check_count": 0,
-    "rubric_check_count": 44,
+    "rubric_check_count": 47,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "9af1e09f6e6bf35a883e9867c7815cf3230e6ec00a19fb277dfffac339037448",
+    "digest": "75c7f71d99b7b4a9e5a5ebccec2b7bf420f586f073bbd400eaf631ee5515fc89",
     "eval_kinds": [
       "rubric"
     ],
@@ -112,7 +128,7 @@
       "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
       "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
       "skills/organization-rules/SKILL.md": "9bfa0f84b444656af4b9e43755f95b56ea21da8612b42585c87908fe9842a1a4",
-      "skills/organization-rules/references/document-conversion.md": "043c02a578876d5f3a1c150af6adf530d097e09d8ec055c5a7301f667f4f8ff6",
+      "skills/organization-rules/references/document-conversion.md": "8208ac01498d31ea1784cfbf903087585119fdcc24a456727253801a08879457",
       "skills/references/consumers.json": "69bc8375f637a0e491b6fa7deb2cca09b496e015a49dbd1b224b98730fb38a4c",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
@@ -142,6 +158,7 @@
       "skills/references/tests/test_observe_report_organization.py": "dbc3964fb64ab03c2e13c47485607774af47e9a6fc0fac5bafbb5d90f7f6cd3a",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/go/chi-basic/eval/qual/organization-rules-conversion-meaning.json": "9c0445df89b1967ce90c83f4ffa6fe8b5c658964d52ffb3c2caa1838d631bc10",
+      "evals/go/chi-basic/eval/qual/organization-rules-conversion-timeout.json": "49de1063d4ebb08d16fda85bf70af34e20f073fd789bf6d0586fa4c3ffb64124",
       "evals/go/chi-basic/eval/qual/organization-rules-document-preparation.json": "6f1be035687be978605dca538ad6ed8809dee56dc3314a731c3988b95252d5ad",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "e6eccec7b5a14523fdf512b078588bbbf86ee8ace651b11b539cb69b5fb8fbf7"
@@ -164,6 +181,13 @@
         "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-conversion-meaning.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "preserve-source-meaning-without-guesses",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/organization-rules-conversion-timeout.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "explain-conversion-deadlines-and-partial-results",
         "eval_kind": "rubric",
         "eval_inputs": []
       },

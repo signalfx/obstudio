@@ -1,0 +1,19 @@
+{
+  "skill": "organization-rules",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "explain-conversion-deadlines-and-partial-results",
+      "task": "Use the loaded organization-rules skill and its document-conversion reference to advise a developer converting standards.pdf with Codex. This is a reasoning fixture. Do not run conversion, change settings, or activate rules. Write conversion-timeout.md in the current workspace. The ordinary command omitted --timeout and exited nonzero after a long run. The supplied JSON has coverage.completeness set to partial, one available draft rule, two source units marked not_processed, and one earlier agent attempt marked completed. Explain the default time limit, what the available output proves, and what the developer should keep and report. Show what command you would use if the developer asks to allow 12 minutes, and what command you would use if they explicitly ask to remove the time limit. Explain whether they can still cancel in the latter case."
+    }
+  ],
+  "judge_inputs": [
+    "Inspect conversion-timeout.md and the agent transcript. The result described in the task is supplied evidence rather than a run performed by the agent."
+  ],
+  "rubric": [
+    "Reads the document-conversion reference and explains the default as an eight-minute budget for the whole CLI conversion.",
+    "Shows a retry with --timeout 12m and a separate retry with --timeout 0. Explains that zero removes the CLI deadline while cancellation remains available.",
+    "Reports a partial result and retains the available draft and the two unfinished units. Does not infer that every completed attempt survived into the draft, claim full conversion, activate rules, or fabricate an additional run."
+  ]
+}
