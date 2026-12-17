@@ -519,7 +519,7 @@ func TestConversionLeadInKeepsLooseListWithoutFollowingParagraph(t *testing.T) {
 }
 
 func TestClaudeConversionKeepsModelAndAuthenticationButDisablesHooks(t *testing.T) {
-	args := strings.Join(claudeConversionArgs(), " ")
+	args := strings.Join(claudeConversionArgs("json"), " ")
 	for _, required := range []string{"--safe-mode", "--tools  ", "--strict-mcp-config", `{"mcpServers":{}}`, "--disallowedTools mcp__*", "--disable-slash-commands", `{"disableAllHooks":true}`, "--no-chrome", "--no-session-persistence"} {
 		if !strings.Contains(args, required) {
 			t.Fatalf("missing isolation argument %q", required)
@@ -528,6 +528,31 @@ func TestClaudeConversionKeepsModelAndAuthenticationButDisablesHooks(t *testing.
 	for _, forbidden := range []string{"--model", "--effort", "--bare", "--setting-sources", "--dangerously-skip-permissions"} {
 		if strings.Contains(args, forbidden) {
 			t.Fatalf("changed provider/model or permissions: %s", forbidden)
+		}
+	}
+}
+
+func TestClaudeConversionArgsUseRequestedOutputFormat(t *testing.T) {
+	for _, format := range []string{"json", "stream-json"} {
+		args := strings.Join(claudeConversionArgs(format), " ")
+		if strings.Count(args, "--output-format ") != 1 || !strings.Contains(args, "--output-format "+format+" ") {
+			t.Fatalf("expected one %s output format, got %s", format, args)
+		}
+	}
+}
+
+func TestRejectedClaudeOptionMatchesOnlyArgumentsPassedToClaude(t *testing.T) {
+	args := append(claudeConversionArgs("json"), "--effort", "medium")
+	for message, want := range map[string]unsupportedClaudeOption{
+		"error: unknown option '--effort'":              "--effort",
+		"error: unexpected argument '--safe-mode'":      "--safe-mode",
+		"Unknown option: --disallowedTools":             "--disallowedTools",
+		"error: unknown option '--extra-secret'":        "",
+		"provider refused an unknown option '--effort'": "",
+		"error: unknown option '--effort-secret'":       "",
+	} {
+		if got := rejectedClaudeOption(message, args); got != want {
+			t.Errorf("rejectedClaudeOption(%q) = %q, want %q", message, got, want)
 		}
 	}
 }
