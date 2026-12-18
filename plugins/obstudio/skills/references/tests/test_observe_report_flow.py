@@ -496,6 +496,42 @@ else:os.close(fd)
                     MODULE.cmd_select(args)
             self.assertEqual(json.loads(output.read_text()), newer)
 
+    def test_adoption_uses_the_current_audit_after_waiting_for_save(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "otel-audit.json", root / "otel-selection.json"
+            old_candidate = root / "old-selection.json"
+            raw = sample_organization_report()
+            audit.write_text(json.dumps(raw))
+
+            def selection(value):
+                report = MODULE.normalize_audit_report(raw)
+                return MODULE.normalize_selection({
+                    **MODULE.empty_selection(report), "schema_version": 4,
+                    "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"],
+                    "organization_values": {"api.application-id": value},
+                }, report)
+
+            MODULE.write_json(old_candidate, selection("old-value"))
+            lock = MODULE.selection_write_lock
+            newer = {}
+
+            @contextmanager
+            def concurrent_save(path):
+                with lock(path):
+                    raw["summary"].append("New audit evidence")
+                    audit.write_text(json.dumps(raw))
+                    newer.update(selection("newer-value"))
+                    MODULE.write_json(output, newer)
+                    yield
+
+            args = MODULE.build_parser().parse_args([
+                "adopt-selection", str(audit), "-o", str(output), "--candidate", str(old_candidate),
+            ])
+            with mock.patch.object(MODULE, "selection_write_lock", concurrent_save), mock.patch("builtins.print"):
+                self.assertEqual(MODULE.cmd_adopt_selection(args), 0)
+            self.assertEqual(json.loads(output.read_text()), newer)
+
     def test_organization_coverage_counts_rules_instead_of_route_instances(self) -> None:
         raw = sample_organization_report()
         section = raw["organization_rules"]

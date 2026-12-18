@@ -406,9 +406,7 @@ def save_cli_selection(
 ) -> dict[str, Any]:
     path = Path(os.path.abspath(path))
     with selection_write_lock(path) as boundary:
-        latest_audit = load_canonical_audit_for_selection(audit_path)
-        if audit_digest(latest_audit) != selection["audit_sha256"]:
-            fail("Audit changed while preparing the selection; retry against the current audit")
+        require_current_selection_audit(audit_path, selection["audit_sha256"])
         directory, _ = boundary
         descriptor = open_output_parent(path, boundary)[0] if descriptor_atomic_writes_supported() else None
         try:
@@ -475,6 +473,11 @@ def load_canonical_audit_for_selection(audit_json: Path) -> dict[str, Any]:
             "canonical audit is invalid; the selection cannot be used until "
             f"$otel-audit is rerun or the audit JSON is repaired: {exc}"
         )
+
+
+def require_current_selection_audit(audit_json: Path, expected_digest: str) -> None:
+    if audit_digest(load_canonical_audit_for_selection(audit_json)) != expected_digest:
+        fail("Audit changed while preparing the selection; retry against the current audit")
 
 
 def cmd_select(args: argparse.Namespace) -> int:
@@ -661,11 +664,11 @@ def cmd_required_controls(args: argparse.Namespace) -> int:
 
 
 def cmd_adopt_selection(args: argparse.Namespace) -> int:
-    report = load_canonical_audit_for_selection(args.audit_json)
     if not args.output.parent.is_dir():
         fail(f"selection output parent is not a directory: {args.output.parent}")
 
     with selection_write_lock(args.output):
+        report = load_canonical_audit_for_selection(args.audit_json)
         matches: list[tuple[int, int, str, Path, dict[str, Any]]] = []
         rejected: list[str] = []
         for trust_tier, candidate in selection_candidate_paths(
@@ -716,6 +719,7 @@ def cmd_adopt_selection(args: argparse.Namespace) -> int:
                 "approved_ids": expanded["approved_ids"],
             }
             selected_all_from_empty = True
+        require_current_selection_audit(args.audit_json, selection["audit_sha256"])
         write_json(args.output, selection)
     auto_added = [
         finding_id
