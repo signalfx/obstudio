@@ -76,23 +76,6 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 	}
 }
 
-func TestCIRuntimeWithAgentRequiresSkillInputsInsteadOfPreparedAudit(t *testing.T) {
-	project, protected, revision := basicCIFixture(t)
-	if err := os.WriteFile(filepath.Join(protected, "configuration.json"), []byte(`{"ciMode":"runtime","reviewAgent":"codex","isolation":"process"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(protected, "test-inputs.json"), []byte(`{}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := newRulesCICmd()
-	cmd.SetArgs([]string{"--candidate", project, "--protected-root", protected, "--revision", revision})
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "container isolation") {
-		t.Fatalf("configured agent did not select skill execution: %v", err)
-	}
-}
-
 func TestCISkillsRejectOldPromptOnlyCommand(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())

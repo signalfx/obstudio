@@ -10,11 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/BurntSushi/toml"
 	"github.com/signalfx/obstudio/observer/internal/agenttest"
 )
 
@@ -393,19 +394,21 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := os.Args
-		endpoint := request.ReadToolsURL
 		joined := strings.Join(args, "\n")
+		var configPath, endpoint string
 		if agent == "claude-code" {
 			if !strings.Contains(joined, "mcp__obstudio_ci__read,mcp__obstudio_ci__search") || strings.Contains(joined, "Bash,Write") {
 				t.Fatal("unrestricted Claude tool launch")
 			}
 			for i, arg := range args {
 				if arg == "--mcp-config" && i+1 < len(args) {
+					configPath = args[i+1]
+					raw, err := os.ReadFile(configPath)
 					var config struct {
 						Servers map[string]struct{ URL string } `json:"mcpServers"`
 					}
-					if err := json.Unmarshal([]byte(args[i+1]), &config); err != nil {
-						t.Fatal(err)
+					if err != nil || json.Unmarshal(raw, &config) != nil {
+						t.Fatal("missing private Claude MCP config")
 					}
 					endpoint = config.Servers["obstudio_ci"].URL
 				}
@@ -434,12 +437,16 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 				}
 			}
 		} else {
-			for _, arg := range args {
-				if value, ok := strings.CutPrefix(arg, "mcp_servers.obstudio_ci.url="); ok {
-					endpoint, err = strconv.Unquote(value)
-					if err != nil {
-						t.Fatal(err)
+			for i, arg := range args {
+				if arg == "--profile" && i+1 < len(args) {
+					configPath = filepath.Join(os.Getenv("CODEX_HOME"), args[i+1]+".config.toml")
+					var config struct {
+						Servers map[string]struct{ URL string } `toml:"mcp_servers"`
 					}
+					if _, err := toml.DecodeFile(configPath, &config); err != nil {
+						t.Fatal("missing private Codex profile")
+					}
+					endpoint = config.Servers["obstudio_ci"].URL
 				}
 			}
 			for _, required := range []string{"features.shell_tool=false", "features.hooks=false", "features.apps=false", "read-only"} {
@@ -451,8 +458,12 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 				t.Fatal("unrestricted Codex launch")
 			}
 		}
-		if endpoint == "" {
-			t.Fatal("missing agent tool endpoint")
+		info, err := os.Stat(configPath)
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatal("agent config is not private", err)
+		}
+		if endpoint == "" || request.ReadToolsURL != "" || strings.Contains(joined, endpoint) || strings.Contains(string(prompt), endpoint) {
+			t.Fatal("MCP endpoint is missing or exposed beyond the config")
 		}
 		call := func(method string, params any) map[string]any {
 			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -613,7 +624,8 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			t.Setenv(name, helper)
 			t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
-			t.Setenv("CODEX_HOME", t.TempDir())
+			codexHome := t.TempDir()
+			t.Setenv("CODEX_HOME", codexHome)
 			request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
 			request.Configuration = filepath.Join(workspace, "configuration.json")
 			if err := os.WriteFile(request.Configuration, []byte(`{"ciMode":"agent"}`), 0600); err != nil {
@@ -635,6 +647,11 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			if files, err := filepath.Glob(filepath.Join(workspace, "claude-ci-settings-*.json")); err != nil || len(files) != 0 {
 				t.Fatal("private provider settings survived the invocation", err)
+			}
+			for _, pattern := range []string{filepath.Join(workspace, "claude-ci-mcp-*.json"), filepath.Join(codexHome, "obstudio-ci-*.config.toml")} {
+				if files, err := filepath.Glob(pattern); err != nil || len(files) != 0 {
+					t.Fatal("private MCP config survived the invocation", err)
+				}
 			}
 			if raw, _ := os.ReadFile(outside); string(raw) != "outside scope" {
 				t.Fatal("outside content changed")
@@ -658,6 +675,43 @@ func ciSkillTestRequest(t *testing.T, workspace string) CISkillRequest {
 		t.Fatal(err)
 	}
 	return CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+}
+
+func TestCIReadTruncatesLongLinesAndContinuesPaging(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	allowed := strings.Repeat("a", 64<<10)
+	long := strings.Repeat("b", 3999) + "é" + strings.Repeat("c", 64<<10)
+	if err := root.WriteFile("app.js", []byte(strings.Join([]string{allowed, long, "following line", "next page"}, "\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tools := ciSkillTools{roots: map[string]ciReadRoot{"project": {root: root}}}
+	result, err := tools.read("project/app.js", 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := result.(map[string]any)
+	lines := page["lines"].([]string)
+	if len(lines) != 3 || lines[0] != "1: "+allowed || lines[1] != "2: "+long[:3999]+"… [line truncated]" ||
+		!utf8.ValidString(lines[1]) || lines[2] != "3: following line" || page["complete"] != false {
+		t.Fatal("read lost lines or cut a UTF-8 character")
+	}
+	offset, ok := page["nextOffset"].(int)
+	if !ok || offset != 3 {
+		t.Fatal("long line changed the page offset")
+	}
+	result, err = tools.read("project/app.js", offset, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = result.(map[string]any)
+	lines = page["lines"].([]string)
+	if len(lines) != 1 || lines[0] != "4: next page" || page["complete"] != true {
+		t.Fatal("the next page did not resume after the long line")
+	}
 }
 
 func TestCIReadSearchPagesApprovedRuntimeLargerThanDocumentLimit(t *testing.T) {

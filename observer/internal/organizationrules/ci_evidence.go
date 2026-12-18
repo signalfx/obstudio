@@ -17,7 +17,6 @@ import (
 )
 
 type EvidenceFile struct {
-	Mode   string `json:"mode,omitempty"`
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 }
@@ -133,12 +132,11 @@ const (
 )
 
 type SubmittedEvidence struct {
-	APIVersion     string         `json:"apiVersion"`
-	CodeHash       string         `json:"codeHash"`
-	ReportCodeHash string         `json:"reportCodeHash,omitempty"`
-	RulesHash      string         `json:"rulesHash"`
-	RulesVersion   string         `json:"rulesVersion"`
-	Files          []EvidenceFile `json:"files"`
+	APIVersion   string         `json:"apiVersion"`
+	CodeHash     string         `json:"codeHash"`
+	RulesHash    string         `json:"rulesHash"`
+	RulesVersion string         `json:"rulesVersion"`
+	Files        []EvidenceFile `json:"files"`
 }
 
 type CIIssue struct {
@@ -166,15 +164,6 @@ type CIGateReport struct {
 	Submitted        []CIRuntimeCheck          `json:"submittedChecks,omitempty"`
 	Issues           []CIIssue                 `json:"issues"`
 	Reviews          []GuidanceAssessment      `json:"reviews,omitempty"`
-}
-
-func evidenceContentHash(files []EvidenceFile) string {
-	content := make([]EvidenceFile, len(files))
-	for i, file := range files {
-		content[i] = EvidenceFile{Path: file.Path, SHA256: file.SHA256}
-	}
-	data, _ := json.Marshal(content)
-	return Digest(data)
 }
 
 func readEvidenceFile(directory, name string) ([]byte, error) {
@@ -463,25 +452,14 @@ func CheckEvidence(ctx context.Context, directory, revision string, file *File) 
 		issue("evidence_missing", "Submit .observe results and run obstudio rules evidence create: "+err.Error(), EvidencePath, "", "")
 		return report
 	}
-	var wire struct {
-		SubmittedEvidence
-		LegacyReportHash json.RawMessage `json:"reportHash"`
-	}
+	var evidence SubmittedEvidence
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&wire); err != nil || decoder.Decode(new(any)) != io.EOF || (wire.APIVersion != EvidenceVersion && wire.APIVersion != "obstudio.evidence/v1") {
-		issue("evidence_invalid", "Evidence file has an invalid format or unsupported version", EvidencePath, EvidenceVersion, wire.APIVersion)
-		return report
-	}
-	evidence := wire.SubmittedEvidence
-	if evidence.APIVersion == EvidenceVersion && evidence.ReportCodeHash != "" {
-		issue("evidence_invalid", "Current evidence uses codeHash for both source and instrumentation results; regenerate evidence", EvidencePath, "", "")
+	if err := decoder.Decode(&evidence); err != nil || decoder.Decode(new(any)) != io.EOF || evidence.APIVersion != EvidenceVersion {
+		issue("evidence_invalid", "Evidence file has an invalid format or unsupported version", EvidencePath, EvidenceVersion, evidence.APIVersion)
 		return report
 	}
 	hashes := []string{evidence.CodeHash, evidence.RulesHash}
-	if evidence.ReportCodeHash != "" {
-		hashes = append(hashes, evidence.ReportCodeHash)
-	}
 	for _, hash := range hashes {
 		decoded, err := hex.DecodeString(hash)
 		if err != nil || len(decoded) != 32 {
@@ -495,11 +473,14 @@ func CheckEvidence(ctx context.Context, directory, revision string, file *File) 
 	if evidence.RulesHash != file.Hash {
 		issue("rules_mismatch", "Results use different rules from the approved repository version", EvidencePath, file.Hash, evidence.RulesHash)
 	}
-	encoded, _ := json.Marshal(evidence.Files)
-	recordedCode := evidenceContentHash(evidence.Files)
-	legacyCodeMatches := evidence.APIVersion == "obstudio.evidence/v1" && evidence.CodeHash == Digest(encoded)
-	if evidence.CodeHash != recordedCode && !legacyCodeMatches {
-		issue("evidence_invalid", "Recorded source file list does not match its checksum", EvidencePath, evidence.CodeHash, Digest(encoded))
+	manifest, err := json.Marshal(evidence.Files)
+	if err != nil {
+		issue("evidence_invalid", "Cannot encode recorded source files", EvidencePath, "", "")
+		return report
+	}
+	recordedCode := Digest(manifest)
+	if evidence.CodeHash != recordedCode {
+		issue("evidence_invalid", "Recorded source file list does not match its checksum", EvidencePath, evidence.CodeHash, recordedCode)
 	}
 	if recordedCode != code {
 		issue("source_mismatch", "Source changed after instrumentation; regenerate .observe results", EvidencePath, recordedCode, code)
@@ -527,14 +508,10 @@ func CheckEvidence(ctx context.Context, directory, revision string, file *File) 
 		issue("report_missing", "Instrumentation report is missing or unsafe: "+err.Error(), InstrumentationPath, "", "")
 		return report
 	}
-	reportCode := evidence.CodeHash
-	if evidence.ReportCodeHash != "" {
-		reportCode = evidence.ReportCodeHash
-	}
-	skipped, err := submittedReport(ctx, directory, data, file, reportCode)
+	skipped, err := submittedReport(ctx, directory, data, file, code)
 	if err != nil {
 		if len(report.Issues) == 0 {
-			report.Submitted = submittedProblems(data, file, reportCode)
+			report.Submitted = submittedProblems(data, file, code)
 		}
 		issue("report_invalid", err.Error(), InstrumentationPath, "", "")
 	} else if len(report.Issues) == 0 {

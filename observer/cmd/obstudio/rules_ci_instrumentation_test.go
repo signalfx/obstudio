@@ -262,6 +262,9 @@ func TestCIAuditAgentCanPassInstrumentationWithoutTestInputs(t *testing.T) {
 func testCIAuditAgentInstrumentation(t *testing.T, complete bool) {
 	t.Helper()
 	candidate, protected, revision := basicCIFixture(t)
+	if err := os.Remove(filepath.Join(candidate, ".observe", "otel-audit.json")); err != nil {
+		t.Fatal(err)
+	}
 	code, _, err := organizationrules.CodeIdentity(context.Background(), candidate)
 	if err != nil {
 		t.Fatal(err)

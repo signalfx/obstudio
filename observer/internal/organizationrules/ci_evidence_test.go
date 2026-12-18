@@ -292,42 +292,10 @@ func TestCIBasicEvidenceDetectsMissingStaleAndChangedInputs(t *testing.T) {
 	}
 }
 
-func TestCIEvidenceReadsLegacyModesWithoutBindingPermissions(t *testing.T) {
+func TestCIEvidenceDoesNotBindFilePermissions(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "permissions_only", true: "source_changed"}[changed], func(t *testing.T) {
 			root, file, revision := ciEvidenceFixture(t)
-			raw, err := os.ReadFile(filepath.Join(root, EvidencePath))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var evidence SubmittedEvidence
-			if err := json.Unmarshal(raw, &evidence); err != nil {
-				t.Fatal(err)
-			}
-			for i := range evidence.Files {
-				evidence.Files[i].Mode = "100644"
-			}
-			evidence.APIVersion = "obstudio.evidence/v1"
-			encoded, _ := json.Marshal(evidence.Files)
-			evidence.CodeHash = Digest(encoded)
-			writeCIJSON(t, filepath.Join(root, EvidencePath), evidence)
-			raw, err = os.ReadFile(filepath.Join(root, InstrumentationPath))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var document struct {
-				Rules Verification `json:"organization_rules"`
-			}
-			if err := json.Unmarshal(raw, &document); err != nil {
-				t.Fatal(err)
-			}
-			document.Rules.Bindings.Code = evidence.CodeHash
-			for i := range document.Rules.Checks {
-				for j := range document.Rules.Checks[i].Attempts {
-					document.Rules.Checks[i].Attempts[j].Bindings.Code = evidence.CodeHash
-				}
-			}
-			writeCIJSON(t, filepath.Join(root, InstrumentationPath), document)
 			if err := os.Chmod(filepath.Join(root, "app.py"), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -444,56 +412,23 @@ func TestCIEvidenceUsesCodeHashAndRulesHashWithoutReportHash(t *testing.T) {
 	if err != nil || document["codeHash"] != code || document["rulesHash"] != file.Hash {
 		t.Fatal(document, code, err)
 	}
-	// Older evidence remains readable; its removed reportHash is ignored.
-	document["apiVersion"] = "obstudio.evidence/v1"
-	document["reportHash"] = "legacy-unused-value"
-	legacyCode := Digest([]byte("legacy runtime source identity"))
-	document["reportCodeHash"] = legacyCode
-	var legacy struct {
-		Rules Verification `json:"organization_rules"`
-	}
-	raw, err = os.ReadFile(filepath.Join(root, InstrumentationPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &legacy); err != nil {
-		t.Fatal(err)
-	}
-	legacy.Rules.Bindings.Code = legacyCode
-	for i := range legacy.Rules.Checks {
-		for j := range legacy.Rules.Checks[i].Attempts {
-			legacy.Rules.Checks[i].Attempts[j].Bindings.Code = legacyCode
-		}
-	}
-	writeCIJSON(t, filepath.Join(root, InstrumentationPath), legacy)
-	writeCIJSON(t, filepath.Join(root, EvidencePath), document)
-	if report := CheckEvidence(context.Background(), root, revision, file); report.Status != "PASS" {
-		t.Fatal(report)
-	}
-}
-
-func TestCIEvidenceV2RejectsAlternateReportCodeHash(t *testing.T) {
-	root, file, revision := ciEvidenceFixture(t)
-	raw, err := os.ReadFile(filepath.Join(root, EvidencePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var evidence map[string]any
-	if err := json.Unmarshal(raw, &evidence); err != nil {
-		t.Fatal(err)
-	}
-	evidence["reportCodeHash"] = Digest([]byte("another source tree"))
-	writeCIJSON(t, filepath.Join(root, EvidencePath), evidence)
-	report := CheckEvidence(context.Background(), root, revision, file)
-	if report.Status == "PASS" {
-		t.Fatal("v2 evidence accepted an alternate report code hash")
-	}
-	found := false
-	for _, issue := range report.Issues {
-		found = found || issue.Code == "evidence_invalid"
-	}
-	if !found {
-		t.Fatalf("missing invalid-format diagnostic: %+v", report)
+	for _, change := range []struct{ field, value string }{
+		{"apiVersion", "obstudio.evidence/v1"},
+		{"reportHash", "removed field"},
+		{"reportCodeHash", "removed field"},
+	} {
+		t.Run(change.field, func(t *testing.T) {
+			var old map[string]any
+			if err := json.Unmarshal(raw, &old); err != nil {
+				t.Fatal(err)
+			}
+			old[change.field] = change.value
+			writeCIJSON(t, filepath.Join(root, EvidencePath), old)
+			report := CheckEvidence(context.Background(), root, revision, file)
+			if report.Status != "BLOCKED" || len(report.Issues) != 1 || report.Issues[0].Code != "evidence_invalid" {
+				t.Fatalf("obsolete evidence accepted: %+v", report)
+			}
+		})
 	}
 }
 

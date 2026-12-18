@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -555,11 +556,17 @@ func TestContainerApplicationRejectsMultilineEnvironment(t *testing.T) {
 
 func TestContainerRuntimeRelayUsesOnlyItsOwnSocketMount(t *testing.T) {
 	app := &containerApplication{image: "test-image", relay: "/fixture/relay"}
-	network, err := newContainerRuntimeNetwork(context.Background(), app)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	network, err := newContainerRuntimeNetwork(ctx, app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer network.close()
+	deadline, _ := ctx.Deadline()
+	if got := network.command.Args[len(network.command.Args)-1]; got != strconv.FormatInt(deadline.UnixNano(), 10) {
+		t.Fatalf("wrong relay deadline %s", got)
+	}
 	arguments := strings.Join(network.command.Args, "\n")
 	for _, flag := range []string{
 		"--network\nnone", "--name\n" + network.name, "--memory\n64m", "--memory-swap\n64m", "--cpus\n1",
@@ -569,6 +576,21 @@ func TestContainerRuntimeRelayUsesOnlyItsOwnSocketMount(t *testing.T) {
 		if !strings.Contains(arguments, flag) {
 			t.Errorf("relay is missing runtime constraint %q", flag)
 		}
+	}
+}
+
+func TestContainerRuntimeReportsRelayExitDuringStartup(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	network := &containerRuntimeNetwork{done: done}
+	process := &runtimeProcess{done: make(chan struct{})}
+	if err := network.waitForApplication(context.Background(), process); err == nil || !strings.Contains(err.Error(), "relay exited before") {
+		t.Fatal("relay exit did not interrupt startup", err)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if err := network.waitForApplication(ctx, process); err == nil || !strings.Contains(err.Error(), "application did not start listening") {
+		t.Fatal("application deadline was not reported", err)
 	}
 }
 
