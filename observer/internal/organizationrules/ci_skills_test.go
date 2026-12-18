@@ -662,7 +662,7 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 
 func ciSkillTestRequest(t *testing.T, workspace string) CISkillRequest {
 	t.Helper()
-	project, _, _ := ciEvidenceFixture(t)
+	project, _, _ := guidanceFixture(t)
 	skill := filepath.Join(workspace, "skills", "otel-audit", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(skill), 0700); err != nil {
 		t.Fatal(err)
