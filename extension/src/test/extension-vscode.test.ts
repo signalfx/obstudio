@@ -4656,12 +4656,15 @@ suite('VS Code Host', () => {
 			await vscode.commands.executeCommand('observability-studio.stopObserver');
 			await vscode.commands.executeCommand('observability-studio.startObserver');
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
-			await vscode.commands.executeCommand('observability-studio.internal.configureDetectedAgentIntegrations');
-			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
 			const refresh = 'observability-studio.internal.refreshOwnedAgentIntegrationsForTest';
 			const bundleVersion = 'observability-studio.internal.agentSkillsBundleVersionForTest';
+			await vscode.commands.executeCommand('observability-studio.internal.configureDetectedAgentIntegrations');
+			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+			for (const target of ['codex', 'claude-code', 'cursor', 'kiro']) {
+				assert.equal(await vscode.commands.executeCommand(bundleVersion, target), extension.packageJSON.version,
+					`${target} should retain its recorded version after initial setup`);
+			}
 			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'complete bundles should skip refresh');
-			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
 			const configureSkill = path.join(tempHome, '.codex', 'skills', 'splunk-configure', 'SKILL.md');
 			const packagedSkill = fs.readFileSync(path.join(extension.extensionPath, 'dist', 'skills', 'splunk-configure', 'SKILL.md'), 'utf8');
 			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);

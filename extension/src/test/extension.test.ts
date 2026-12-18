@@ -2261,7 +2261,7 @@ test('managed startup strips obsolete control credentials and public endpoints',
 
 test('agent integration install writes a credential-free local MCP endpoint', () => {
 	const source = fs.readFileSync(path.join(extensionRoot, 'src', 'extension.ts'), 'utf8');
-	const configureStart = source.indexOf('async function configureAgentMCP(');
+	const configureStart = source.indexOf('async function queueAgentIntegrationConfiguration(');
 	const configureEnd = source.indexOf('\nfunction execFile(', configureStart);
 	assert.notEqual(configureStart, -1);
 	assert.notEqual(configureEnd, -1);
@@ -2273,7 +2273,7 @@ test('agent integration install writes a credential-free local MCP endpoint', ()
 	);
 	assert.match(
 		configureHandling,
-		/getAgentIntegrationConfigState\(spec, mcpUrl\)[\s\S]*?recordAgentIntegrationInstallation\(context, spec, mcpUrl, installedConfig\)/,
+		/getAgentIntegrationConfigState\(spec, mcpUrl\)[\s\S]*?recordInstallation\(verifyAgentIntegrationInstallation\(spec, mcpUrl, installedConfig\)\)/,
 	);
 	assert.doesNotMatch(configureHandling, /controlToken|healthProof|Authorization/);
 });

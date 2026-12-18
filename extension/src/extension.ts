@@ -190,7 +190,7 @@ let agentIntegrationPromptPromise: Promise<void> | undefined;
 let agentIntegrationPromptGeneration = 0;
 const agentIntegrationPromptInstallOperations = new Set<Promise<string[]>>();
 const agentIntegrationConfigurationQueue = new AsyncOperationQueue();
-const agentIntegrationConfigurationOperations = new Set<Promise<boolean>>();
+const agentIntegrationConfigurationOperations = new Set<Promise<unknown>>();
 const agentIntegrationConfigFingerprints = new Map<AgentIntegrationTarget, AgentIntegrationConfigFingerprint>();
 let agentIntegrationPromptMcpUrl: string | undefined;
 let agentIntegrationRefreshOperation: { key: string; promise: Promise<string[]> } | undefined;
@@ -3902,12 +3902,11 @@ function needsAgentIntegrationUpdate(
 	return agentSkillsBundleNeedsUpdate(installedVersion, bundleVersion, noRepairableSkillsMissing);
 }
 
-async function recordAgentIntegrationInstallation(
-	context: vscode.ExtensionContext,
+function verifyAgentIntegrationInstallation(
 	spec: AgentIntegrationSpec,
 	mcpUrl: string,
 	expectedConfig: AgentIntegrationManagedConfig,
-): Promise<void> {
+): AgentIntegrationConfigFingerprint {
 	if (getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching') {
 		throw new Error(`${spec.label} MCP configuration could not be verified after installation.`);
 	}
@@ -3919,17 +3918,25 @@ async function recordAgentIntegrationInstallation(
 		|| managedConfig.fingerprintMaterial !== expectedConfig.fingerprintMaterial) {
 		throw new Error(`${spec.label} MCP configuration changed before installation could be recorded.`);
 	}
-	const fingerprint = createAgentIntegrationConfigFingerprint(managedConfig);
-	// VS Code replaces the whole Memento on storage changes. Queue related writes together.
-	await Promise.all([
-		context.globalState.update(agentIntegrationConfigFingerprintKey(spec.target), fingerprint),
-		context.globalState.update(integrationPromptDismissalKey(spec.target), undefined),
-		recordSkillsBundleVersion(context, spec.target),
-	]);
-	agentIntegrationConfigFingerprints.set(spec.target, fingerprint);
+	return createAgentIntegrationConfigFingerprint(managedConfig);
 }
 
-async function configureDetectedAgentIntegrations(
+async function recordAgentIntegrationInstallations(
+	context: vscode.ExtensionContext,
+	installations: ReadonlyMap<AgentIntegrationTarget, AgentIntegrationConfigFingerprint>,
+): Promise<void> {
+	// Queue all successful targets together because VS Code stores the whole Memento at once.
+	await Promise.all([...installations].flatMap(([target, fingerprint]) => [
+		context.globalState.update(agentIntegrationConfigFingerprintKey(target), fingerprint),
+		context.globalState.update(integrationPromptDismissalKey(target), undefined),
+		recordSkillsBundleVersion(context, target),
+	]));
+	for (const [target, fingerprint] of installations) {
+		agentIntegrationConfigFingerprints.set(target, fingerprint);
+	}
+}
+
+function configureDetectedAgentIntegrations(
 	context: vscode.ExtensionContext,
 	specs = getDetectedAgentIntegrations(),
 	showSuccessMessage = true,
@@ -3937,50 +3944,58 @@ async function configureDetectedAgentIntegrations(
 	shouldContinue: () => boolean = () => true,
 	shouldConfigure: (spec: AgentIntegrationSpec) => boolean = () => true,
 ): Promise<string[]> {
-	await ensureObserverRunning(context);
-	if (observerEndpoints === undefined) {
-		throw new Error('Splunk Observability Studio MCP URL is not available.');
-	}
-
-	const mcpUrl = observerEndpoints.mcpUrl;
-	const bundledSkills = forceAll ? undefined : getBundledAgentSkills(context);
-	const configured: string[] = [];
-	for (const spec of specs) {
+	return queueAgentIntegrationConfiguration(async () => {
 		if (!shouldContinue()) {
-			break;
+			return [];
 		}
-		if (!shouldConfigure(spec)) {
-			continue;
-		}
-		if (!forceAll && !needsAgentIntegrationUpdate(spec, mcpUrl, context, bundledSkills)) {
-			continue;
+		await ensureObserverRunning(context);
+		if (observerEndpoints === undefined) {
+			throw new Error('Splunk Observability Studio MCP URL is not available.');
 		}
 
-		try {
-			const completed = await configureAgentMCP(
-				context,
-				spec.target,
-				spec.label,
-				false,
-				() => shouldContinue() && observerEndpoints?.mcpUrl === mcpUrl,
-				() => shouldConfigure(spec),
-			);
-			if (completed) {
-				configured.push(spec.label);
+		const mcpUrl = observerEndpoints.mcpUrl;
+		const bundledSkills = forceAll ? undefined : getBundledAgentSkills(context);
+		const configured: string[] = [];
+		const installations = new Map<AgentIntegrationTarget, AgentIntegrationConfigFingerprint>();
+		for (const spec of specs) {
+			if (!shouldContinue()) {
+				break;
 			}
-		} catch {
-			continue;
-		}
-	}
+			if (!shouldConfigure(spec)) {
+				continue;
+			}
+			if (!forceAll && !needsAgentIntegrationUpdate(spec, mcpUrl, context, bundledSkills)) {
+				continue;
+			}
 
-	if (showSuccessMessage && configured.length > 0) {
-		const labelList = formatAgentLabelList(configured);
-		const noun = configured.length === 1 ? 'integration' : 'integrations';
-		void vscode.window.showInformationMessage(
-			`${labelList} ${noun} enabled. Restart ${labelList} to apply the changes.`,
-		);
-	}
-	return configured;
+			try {
+				const completed = await configureAgentMCPNow(
+					context,
+					spec.target,
+					spec.label,
+					false,
+					(fingerprint) => { installations.set(spec.target, fingerprint); },
+					() => shouldContinue() && observerEndpoints?.mcpUrl === mcpUrl,
+					() => shouldConfigure(spec),
+				);
+				if (completed) {
+					configured.push(spec.label);
+				}
+			} catch {
+				continue;
+			}
+		}
+
+		await recordAgentIntegrationInstallations(context, installations);
+		if (showSuccessMessage && configured.length > 0) {
+			const labelList = formatAgentLabelList(configured);
+			const noun = configured.length === 1 ? 'integration' : 'integrations';
+			void vscode.window.showInformationMessage(
+				`${labelList} ${noun} enabled. Restart ${labelList} to apply the changes.`,
+			);
+		}
+		return configured;
+	});
 }
 
 function refreshOwnedAgentIntegrationConfig(
@@ -4193,20 +4208,8 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	return promptPromise;
 }
 
-async function configureAgentMCP(
-	context: vscode.ExtensionContext,
-	target: AgentIntegrationTarget,
-	label: string,
-	showSuccessMessage = true,
-	shouldContinue: () => boolean = () => true,
-	shouldConfigure: () => boolean = () => true,
-): Promise<boolean> {
-	const operation = agentIntegrationConfigurationQueue.run(async () => {
-		if (!shouldContinue()) {
-			return false;
-		}
-		return configureAgentMCPNow(context, target, label, showSuccessMessage, shouldContinue, shouldConfigure);
-	});
+async function queueAgentIntegrationConfiguration<T>(configure: () => Promise<T>): Promise<T> {
+	const operation = agentIntegrationConfigurationQueue.run(configure);
 	agentIntegrationConfigurationOperations.add(operation);
 	try {
 		return await operation;
@@ -4215,11 +4218,26 @@ async function configureAgentMCP(
 	}
 }
 
+async function configureAgentMCP(
+	context: vscode.ExtensionContext,
+	target: AgentIntegrationTarget,
+	label: string,
+): Promise<boolean> {
+	return queueAgentIntegrationConfiguration(() => configureAgentMCPNow(
+		context,
+		target,
+		label,
+		true,
+		(fingerprint) => recordAgentIntegrationInstallations(context, new Map([[target, fingerprint]])),
+	));
+}
+
 async function configureAgentMCPNow(
 	context: vscode.ExtensionContext,
 	target: AgentIntegrationTarget,
 	label: string,
 	showSuccessMessage: boolean,
+	recordInstallation: (fingerprint: AgentIntegrationConfigFingerprint) => void | Promise<void>,
 	shouldContinue: () => boolean = () => true,
 	shouldConfigure: () => boolean = () => true,
 ): Promise<boolean> {
@@ -4270,7 +4288,7 @@ async function configureAgentMCPNow(
 			throw new Error(`${spec.label} MCP configuration could not be fingerprinted after installation.`);
 		}
 		// The installed bundle can be current even if a user-owned discovery path hides a skill.
-		await recordAgentIntegrationInstallation(context, spec, mcpUrl, installedConfig);
+		await recordInstallation(verifyAgentIntegrationInstallation(spec, mcpUrl, installedConfig));
 		outputChannel.appendLine(`${label} integration enabled for ${mcpUrl}`);
 		const bundledSkills = getBundledAgentSkills(context);
 		const missingSkills = bundledSkills === undefined ? [] : missingAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills);
