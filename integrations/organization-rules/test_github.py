@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,7 +52,7 @@ class GitHubReportTests(unittest.TestCase):
                     "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(root),
                     "GITHUB_REPOSITORY": "organization/application", "CANDIDATE_SHA": "b" * 40,
                     "GITHUB_OUTPUT": str(root / "outputs"), "GITHUB_STEP_SUMMARY": str(root / "summary"),
-                    "CHECK_ID": "42", "VERIFY_OUTCOME": outcome,
+                    "CHECK_ID": "42", "VERIFY_OUTCOME": outcome, "REPORT_DIR": str(policy),
                     "TEST_CALLS": str(root / "calls"), "TEST_PAYLOAD": str(root / "payload"),
                 }
                 for title in ("Start check on exact candidate", "Show organization check report", "Complete independently owned check"):
@@ -92,7 +93,7 @@ class GitHubReportTests(unittest.TestCase):
                 env = {**os.environ, "PATH":str(commands)+os.pathsep+os.environ["PATH"],
                     "TEST_STATE":str(state), "CANDIDATE_SHA":"b"*40, "GITHUB_REPOSITORY":"organization/application",
                     "GITHUB_OUTPUT":str(root/"output"), "GITHUB_WORKSPACE":str(root), "RUNNER_TEMP":str(root),
-                    "CHECK_ID":"42", "VERIFY_OUTCOME":"skipped", "CONTROL_REPOSITORY":"", "CONTROL_COMMIT":"bad"}
+                    "CHECK_ID":"42", "VERIFY_OUTCOME":"skipped", "REPORT_DIR":"", "CONTROL_REPOSITORY":"", "CONTROL_COMMIT":"bad"}
                 subprocess.run(["bash","-euo","pipefail","-c",step_script("Start check on exact candidate")],env=env,check=True,capture_output=True)
                 self.assertEqual(json.loads(state.read_text())["status"],"in_progress")
                 failing_script = step_script("Check protected configuration") if failure == "configuration" else "exit 128"
@@ -121,21 +122,22 @@ class GitHubReportTests(unittest.TestCase):
                 env={**os.environ, "GITHUB_WORKSPACE": str(root), "GITHUB_REPOSITORY": "org/app",
                      "GITHUB_API_URL": "https://api.github.com", "GITHUB_SERVER_URL": "https://github.com",
                      "GITHUB_RUN_ID": "31", "PR_NUMBER": "8", "CANDIDATE_SHA": "b" * 40,
-                     "ORG_RULES_SUMMARY_TOKEN": "summary-test-token"},
+                     "ORG_RULES_SUMMARY_TOKEN": "summary-test-token", "REPORT_DIR": str(root / "reports")},
                 check=True, text=True, capture_output=True, timeout=10,
             )
             args = json.loads(result.stdout)
             self.assertEqual(args[0], "github")
             self.assertEqual(args[args.index("--revision") + 1], "b" * 40)
             self.assertEqual(args[args.index("--report-url") + 1], "https://github.com/org/app/actions/runs/31")
+            self.assertEqual(args[args.index("--report") + 1], str(root / "reports/organization-rules-ci.json"))
             self.assertIn("Organization standards section could not be updated", result.stderr)
 
     def test_missing_report_has_failure_guidance(self):
         script = step_script("Complete independently owned check")
         self.assertIn("See the verifier job and its artifacts", script)
         workflow = WORKFLOW.read_text()
-        self.assertIn("protected/policy/organization-rules-ci.json", workflow)
-        self.assertIn("protected/policy/organization-rules-ci.md", workflow)
+        self.assertIn("steps.verify.outputs.report-dir }}/organization-rules-ci.json", workflow)
+        self.assertIn("steps.verify.outputs.report-dir }}/organization-rules-ci.md", workflow)
         self.assertIn("github.event.pull_request.head.sha", workflow)
         self.assertNotIn("protected/policy/skill-workspace*/*-agent", workflow)
         self.assertNotIn("protected/policy/console.txt", workflow)
@@ -152,24 +154,31 @@ class GitHubReportTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", summary)
         self.assertIn("ORG_RULES_SUMMARY_TOKEN: ${{ steps.summary-app.outputs.token }}", workflow)
 
-    def test_protected_runner_does_not_print_console_on_failure(self):
+    def test_protected_runner_neither_publishes_stale_reports_nor_prints_private_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             policy = root / "protected" / "policy"
             policy.mkdir(parents=True)
             (policy.parent / "run.sh").write_text("printf 'private verifier console output\\n' >&2\nexit 19\n")
             (policy / "console.txt").write_text("existing policy file")
+            (policy / "organization-rules-ci.md").write_text("old PASS for this commit")
+            shutil.copyfile(WORKFLOW.with_name("report_directory.py"), policy.parent / "report_directory.py")
             runner_temp = root / "runner-temp"
             runner_temp.mkdir()
             result = subprocess.run(
                 ["bash", "-euo", "pipefail", "-c", step_script("Verify with protected code and policy")],
-                env={**os.environ, "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(runner_temp)},
+                env={**os.environ, "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(runner_temp),
+                     "GITHUB_OUTPUT": str(root / "outputs")},
                 capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(result.returncode, 19, result.stderr)
             self.assertNotIn("private verifier console output", result.stdout + result.stderr)
             self.assertEqual((policy / "console.txt").read_text(), "existing policy file")
-            self.assertEqual(list(runner_temp.iterdir()), [])
+            self.assertEqual((policy / "organization-rules-ci.md").read_text(), "old PASS for this commit")
+            report_dir = Path((root / "outputs").read_text().strip().removeprefix("report-dir="))
+            self.assertEqual(list(runner_temp.iterdir()), [report_dir.parent])
+            self.assertEqual(report_dir.parent.stat().st_mode & 0o777, 0o700)
+            self.assertFalse((report_dir / "organization-rules-ci.md").exists())
 
 
 if __name__ == "__main__":

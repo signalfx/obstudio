@@ -69,8 +69,14 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           export CANDIDATE="$GITHUB_WORKSPACE/candidate"
-          export PROTECTED_ROOT="$GITHUB_WORKSPACE/protected/policy"
+          job_directory=$(mktemp -d "$RUNNER_TEMP/obstudio-policy.XXXXXXXX")
+          export PROTECTED_ROOT="$job_directory/policy"
+          mkdir -p "$PROTECTED_ROOT"
           export OBSTUDIO_BIN="$GITHUB_WORKSPACE/protected/bin/obstudio"
+          cp -a "$GITHUB_WORKSPACE/protected/policy/." "$PROTECTED_ROOT/"
+          python3 "$GITHUB_WORKSPACE/protected/report_directory.py" clear-policy \
+            --project "$PROTECTED_ROOT" --candidate "$CANDIDATE" >/dev/null
+          printf 'report-dir=%s\n' "$PROTECTED_ROOT" >> "$GITHUB_OUTPUT"
           log=$(mktemp "$RUNNER_TEMP/obstudio-console.XXXXXXXX")
           trap 'rm -f "$log"' EXIT
           result=0
@@ -80,9 +86,11 @@ jobs:
           fi
           exit "$result"
       - name: Show organization check report
-        if: always()
+        if: always() && steps.verify.outputs.report-dir
+        env:
+          REPORT_DIR: ${{ steps.verify.outputs.report-dir }}
         run: |
-          report="$GITHUB_WORKSPACE/protected/policy/organization-rules-ci.md"
+          report="$REPORT_DIR/organization-rules-ci.md"
           if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Complete independently owned check
         if: always() && steps.check.outputs.id
@@ -90,30 +98,31 @@ jobs:
           GH_TOKEN: ${{ steps.check-app.outputs.token }}
           CHECK_ID: ${{ steps.check.outputs.id }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          REPORT_DIR: ${{ steps.verify.outputs.report-dir }}
         run: |
           conclusion=failure
           if [ "$VERIFY_OUTCOME" = success ]; then conclusion=success; fi
-          report="$GITHUB_WORKSPACE/protected/policy/organization-rules-ci.md"
+          report="$REPORT_DIR/organization-rules-ci.md"
           summary="$RUNNER_TEMP/organization-rules-summary.txt"
-          if [ -f "$report" ]; then head -c 60000 "$report" > "$summary"; else printf 'See the verifier job and its artifacts for details.' > "$summary"; fi
+          if [ -n "$REPORT_DIR" ] && [ -f "$report" ]; then head -c 60000 "$report" > "$summary"; else printf 'See the verifier job and its artifacts for details.' > "$summary"; fi
           jq -n --arg conclusion "$conclusion" --rawfile summary "$summary" '{status:"completed",conclusion:$conclusion,output:{title:"Organization rules",summary:$summary}}' > "$RUNNER_TEMP/organization-rules-check.json"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" --input "$RUNNER_TEMP/organization-rules-check.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && steps.verify.outputs.report-dir
         with:
           name: organization-rules-${{ github.event.pull_request.head.sha }}
           path: |
-            protected/policy/otel-verify.json
-            protected/policy/otel-verify.md
-            protected/policy/otel-verify.html
-            protected/policy/otel-instrumentation.json
-            protected/policy/otel-instrumentation.md
-            protected/policy/otel-instrumentation.html
-            protected/policy/organization-rules-ci.json
-            protected/policy/organization-rules-ci.md
+            ${{ steps.verify.outputs.report-dir }}/otel-verify.json
+            ${{ steps.verify.outputs.report-dir }}/otel-verify.md
+            ${{ steps.verify.outputs.report-dir }}/otel-verify.html
+            ${{ steps.verify.outputs.report-dir }}/otel-instrumentation.json
+            ${{ steps.verify.outputs.report-dir }}/otel-instrumentation.md
+            ${{ steps.verify.outputs.report-dir }}/otel-instrumentation.html
+            ${{ steps.verify.outputs.report-dir }}/organization-rules-ci.json
+            ${{ steps.verify.outputs.report-dir }}/organization-rules-ci.md
           if-no-files-found: warn
       - name: Create PR summary token
-        if: ${{ !cancelled() && vars.ORG_RULES_PUBLISH_SUMMARY == 'true' && steps.check.outputs.id }}
+        if: ${{ !cancelled() && vars.ORG_RULES_PUBLISH_SUMMARY == 'true' && steps.check.outputs.id && steps.verify.outputs.report-dir }}
         uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
         id: summary-app
         continue-on-error: true
@@ -125,11 +134,12 @@ jobs:
         if: ${{ !cancelled() && steps.summary-app.outcome == 'success' }}
         env:
           ORG_RULES_SUMMARY_TOKEN: ${{ steps.summary-app.outputs.token }}
+          REPORT_DIR: ${{ steps.verify.outputs.report-dir }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           python3 "$GITHUB_WORKSPACE/protected/ci_summary.py" github \
             --api "$GITHUB_API_URL" --project "$GITHUB_REPOSITORY" --number "$PR_NUMBER" \
-            --revision "$CANDIDATE_SHA" --report "$GITHUB_WORKSPACE/protected/policy/organization-rules-ci.json" \
+            --revision "$CANDIDATE_SHA" --report "$REPORT_DIR/organization-rules-ci.json" \
             --report-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || \
             printf 'Organization standards section could not be updated. See the verifier job summary.\n' >&2

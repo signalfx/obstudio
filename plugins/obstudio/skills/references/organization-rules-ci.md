@@ -11,10 +11,10 @@ route inventory and organization rule assessments for the current code and
 approved rules. Use exact source citations. Include every applicable target
 and case. Mark unresolved discovery or missing evidence explicitly.
 
-In `agent` mode, Studio validates a submitted audit when available. When an
-audit is missing, the agent uses Studio's read and search tools to assess the
-source. The tool exposes the candidate as `project` and the approved policy
-as `rules`. Studio computes the inputs' hashes and writes the result.
+In `agent` mode, the agent uses Studio's read and search tools to assess the
+current source on every run. The tools expose the candidate as `project` and
+the approved policy as `rules`. Studio computes the inputs' hashes and writes
+the fresh assessment. An unfinished assessment keeps the gate blocked.
 
 A configured `skillCommand` receives an `obstudio.ci-skill/v2` request on
 stdin. For source assessment, return one JSON response on stdout containing:

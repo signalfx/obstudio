@@ -378,17 +378,17 @@ func ciAssessmentFixture(t *testing.T, protected string, inventory organizationr
 }
 
 func TestCIAssessmentFixtureProcess(t *testing.T) {
-	if len(os.Args) < 4 || os.Args[2] != "--" {
+	if len(os.Args) != 4 || os.Args[2] != "--" {
 		return
 	}
-	var request organizationrules.CISkillRequest
-	if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil || request.SourceRulesHash == "" || request.CodeHash == "" || request.ReadToolsURL == "" {
-		t.Fatalf("Expected current source and the read-only tools in the request: %+v (%v)", request, err)
+	var request struct {
+		organizationrules.CISkillRequest
+		TestInputs string `json:"testInputs"`
 	}
-	if len(os.Args) == 5 && (request.RuntimeTargets == nil || !slices.ContainsFunc(request.RuntimeTargets.Routes, func(route organizationrules.CIRuntimeRouteHint) bool {
-		return route.ID == os.Args[4]
-	})) {
-		t.Fatal("Expected the approved target ID in the fresh assessment request")
+	decoder := json.NewDecoder(os.Stdin)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil || request.SourceRulesHash == "" || request.CodeHash == "" || request.ReadToolsURL == "" || request.TestInputs != "" {
+		t.Fatalf("Expected current source and the read-only tools in the request: %+v (%v)", request, err)
 	}
 	response, err := os.ReadFile(os.Args[3])
 	if err != nil {
@@ -432,7 +432,7 @@ func TestCIRuntimeTargetHintsExposeIdentityOnly(t *testing.T) {
 	}
 	writeCIOrganizationJSON(t, filepath.Join(protected, "test-inputs.json"), inputs)
 	raw, err := json.Marshal(ciRuntimeTargetHints(protected))
-	const want = `{"applications":{"orders":"orders-service"},"routes":[{"id":"orders-by-id","method":"GET","path":"/orders/42"}]}`
+	const want = `{"applications":{"orders":"orders-service"},"routes":[{"id":"orders-by-id","method":"GET"}]}`
 	if err != nil || string(raw) != want {
 		t.Fatalf("runtime target hints = %s (%v)", raw, err)
 	}

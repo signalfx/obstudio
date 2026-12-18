@@ -60,8 +60,7 @@ func rulesCredentialName(name string) bool {
 	return strings.HasPrefix(name, "OBSTUDIO_RULES_") || name == "RULES_READ_TOKEN" || name == "CI_JOB_TOKEN" || name == "OBSTUDIO_CONFLUENCE_TOKEN" || name == "ATLASSIAN_CLIENT_SECRET"
 }
 
-// CIRuntimeTargetHints carries identities from approved test inputs. It omits
-// request bodies, headers, query strings, environment values and commands.
+// CIRuntimeTargetHints carries only IDs and labels for native source assessment.
 type CIRuntimeTargetHints struct {
 	Applications map[string]string    `json:"applications,omitempty"`
 	Routes       []CIRuntimeRouteHint `json:"routes,omitempty"`
@@ -70,7 +69,6 @@ type CIRuntimeTargetHints struct {
 type CIRuntimeRouteHint struct {
 	ID     string `json:"id"`
 	Method string `json:"method"`
-	Path   string `json:"path"`
 }
 
 type CISkillRequest struct {
@@ -86,7 +84,7 @@ type CISkillRequest struct {
 	Audit           string                `json:"audit"`
 	Configuration   string                `json:"configuration"`
 	Report          string                `json:"report"`
-	RuntimeTargets  *CIRuntimeTargetHints `json:"runtimeTargets,omitempty"`
+	RuntimeTargets  *CIRuntimeTargetHints `json:"-"`
 }
 
 type CISkillExecution struct {
@@ -151,7 +149,7 @@ func RunCISkill(ctx context.Context, workspace, agent string, command []string, 
 			hints, _ := json.Marshal(request.RuntimeTargets)
 			prompt += "\nApproved runtime target IDs for matching existing requests: " + string(hints) +
 				". Reuse the configured application and route IDs when you independently identify the matching application or route. " +
-				"Treat a request path as an example for matching a route template. These hints do not establish that a target exists or that the rules are met."
+				"Use the source to determine the route template. These hints do not establish that a target exists or that the rules are met."
 		}
 		switch agent {
 		case "codex":
