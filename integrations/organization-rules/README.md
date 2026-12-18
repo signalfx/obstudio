@@ -2,8 +2,7 @@
 
 Use the [reusable package guide](PACKAGING.md) to build and install a runner
 bundle, add the GitHub Action or GitLab CI component, and configure either
-LLM-off report validation or LLM-on skill execution. The existing deployment
-options below remain supported.
+LLM-off source audit validation or LLM-on source assessment.
 
 The shared runner handles rules and verification. Provider-specific scripts
 handle authentication, checkout, and result publishing.
@@ -235,8 +234,7 @@ The protected workflows can add an **Organization standards** section to the
 PR or MR description. The Markdown report shows the instrumentation gate and
 runtime verification separately, with failed and blocked checks visible.
 Expand the details for other checks, or open the full report in GitHub Actions
-or the GitLab job log. The job result controls merging. The explicit runtime
-gate clears its description section on a pass.
+or the GitLab job log. The job result controls merging.
 
 - In the protected GitHub workflow, set `ORG_RULES_PUBLISH_SUMMARY` to `true`.
   Give the existing GitHub App Pull requests write access in addition to its
