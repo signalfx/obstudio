@@ -18,8 +18,10 @@ import {
 	codexObstudioHasNoAuthorization,
 	getCodexObstudioSection,
 	getCodexObstudioUrl,
-	hasInstalledAgentSkills,
 	hasNoAuthorizationHeader,
+	hasPreservedAgentSkillPath,
+	isNewerAgentSkillsBundle,
+	missingAgentSkills,
 	readAgentSkillsManifest,
 	shouldRefreshOwnedAgentIntegrationConfig,
 	type AgentIntegrationConfigFingerprint,
@@ -3885,13 +3887,22 @@ function needsAgentIntegrationUpdate(
 	context: vscode.ExtensionContext,
 	bundledSkills: readonly string[] | undefined,
 ): boolean {
-	if (getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching') {
-		return true;
+	const installedVersion = getStoredSkillsBundleVersion(context, spec.target);
+	const bundleVersion = getBundleVersion(context);
+	if (isNewerAgentSkillsBundle(installedVersion, bundleVersion)) {
+		return false;
 	}
-	return bundledSkills !== undefined && agentSkillsBundleNeedsUpdate(
-		getStoredSkillsBundleVersion(context, spec.target),
-		getBundleVersion(context),
-		hasInstalledAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills),
+	const skillsRoot = spec.skillsRoot(os.homedir());
+	const missingSkills = bundledSkills === undefined ? undefined : missingAgentSkills(skillsRoot, bundledSkills);
+	const preserved = missingSkills?.find((name) => hasPreservedAgentSkillPath(skillsRoot, name));
+	if (preserved !== undefined) {
+		appendObserverOutputLine(`Could not refresh ${spec.label} skills. The installer preserves ${path.join(skillsRoot, preserved)} because a backup already exists.`);
+		return false;
+	}
+	return getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching' || agentSkillsBundleNeedsUpdate(
+		installedVersion,
+		bundleVersion,
+		missingSkills === undefined ? undefined : missingSkills.length === 0,
 	);
 }
 
@@ -4072,7 +4083,7 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 			if (bundledSkills !== undefined
 				&& getStoredSkillsBundleVersion(context, spec.target) === undefined
 				&& getAgentIntegrationConfigState(spec, mcpUrl) === 'matching'
-				&& hasInstalledAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills)
+				&& missingAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills).length === 0
 				&& !shouldRefreshOwnedAgentIntegrationConfig(
 					getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 					readAgentIntegrationManagedConfig(spec),
@@ -4252,6 +4263,13 @@ async function configureAgentMCPNow(
 		}
 		await recordAgentIntegrationConfigFingerprint(context, spec, mcpUrl, installedConfig);
 		await context.globalState.update(integrationPromptDismissalKey(target), undefined);
+		const bundledSkills = getBundledAgentSkills(context);
+		if (bundledSkills !== undefined) {
+			const missingSkills = missingAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills);
+			if (missingSkills.length > 0) {
+				throw new Error(`Bundled skills still unavailable after installation: ${missingSkills.join(', ')}.`);
+			}
+		}
 		// Record the bundle version so that future version changes trigger a re-install.
 		await recordSkillsBundleVersion(context, target);
 		outputChannel.appendLine(`${label} integration enabled for ${mcpUrl}`);

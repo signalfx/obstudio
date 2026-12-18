@@ -17,8 +17,9 @@ import {
 	getCodexObstudioAuthorization,
 	getCodexObstudioSection,
 	getCodexObstudioUrl,
-	hasInstalledAgentSkills,
 	hasNoAuthorizationHeader,
+	isNewerAgentSkillsBundle,
+	missingAgentSkills,
 	readAgentSkillsManifest,
 	shouldRefreshOwnedAgentIntegrationConfig,
 } from '../agent-integration-config';
@@ -546,6 +547,16 @@ test('skill bundles need updates for missing versions, changed versions, or miss
 	}
 	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', false), true);
 	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', true), false);
+	assert.equal(agentSkillsBundleNeedsUpdate('older-bundle', 'current-bundle', undefined), true);
+	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', undefined), false);
+	assert.equal(agentSkillsBundleNeedsUpdate(undefined, 'current-bundle', undefined), false);
+});
+
+test('an older extension host recognizes a newer installed agent skill release', () => {
+	assert.equal(isNewerAgentSkillsBundle('1.10.0', '1.9.9'), true);
+	assert.equal(isNewerAgentSkillsBundle('1.9.9', '1.10.0'), false);
+	assert.equal(isNewerAgentSkillsBundle('1.10.0', '1.10.0'), false);
+	assert.equal(isNewerAgentSkillsBundle('previous-bundle', '1.10.0'), false);
 });
 
 test('the bundled skills manifest lists only safe skill names and requires their installed entrypoints', () => {
@@ -554,10 +565,10 @@ test('the bundled skills manifest lists only safe skill names and requires their
 		const skillRoot = path.join(root, 'splunk-configure');
 		fs.writeFileSync(manifest, JSON.stringify(['splunk-configure']));
 		const skills = readAgentSkillsManifest(manifest);
-		assert.equal(hasInstalledAgentSkills(root, skills), false);
+		assert.deepEqual(missingAgentSkills(root, skills), ['splunk-configure']);
 		fs.mkdirSync(skillRoot);
 		fs.writeFileSync(path.join(skillRoot, 'SKILL.md'), '# Splunk Configure');
-		assert.equal(hasInstalledAgentSkills(root, skills), true);
+		assert.deepEqual(missingAgentSkills(root, skills), []);
 		for (const invalid of [[], ['../splunk-configure'], ['C:\\splunk-configure'], [13]]) {
 			fs.writeFileSync(manifest, JSON.stringify(invalid));
 			assert.throws(() => readAgentSkillsManifest(manifest), /Invalid bundled skills manifest/);
