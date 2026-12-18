@@ -391,14 +391,15 @@ func loadOrganizationInputs(ctx context.Context, project, rulesPath, auditPath, 
 	if err != nil {
 		return nil, inventory, organizationAuditSection{}, bindings, err
 	}
+	bindings = organizationrules.Bindings{Rules: file.Hash, Audit: organizationrules.Digest(audit), TestInputs: organizationrules.Digest(inputs), Configuration: organizationrules.Digest(config), Verifier: organizationrules.Digest(verifier)}
 	code, commit, err := organizationrules.CodeIdentity(ctx, project)
+	bindings.Code, bindings.Commit = code, commit
 	if err != nil {
 		if interrupted := ctx.Err(); interrupted != nil {
 			return nil, inventory, organizationAuditSection{}, bindings, interrupted
 		}
 		return nil, inventory, organizationAuditSection{}, bindings, err
 	}
-	bindings = organizationrules.Bindings{Rules: file.Hash, Code: code, Audit: organizationrules.Digest(audit), TestInputs: organizationrules.Digest(inputs), Configuration: organizationrules.Digest(config), Verifier: organizationrules.Digest(verifier), Commit: commit}
 	inventory, err = organizationRuntimeInventory(project, file, report.Inventory, report.Organization, bindings)
 	if err != nil {
 		return nil, inventory, report.Organization, bindings, err
@@ -408,6 +409,13 @@ func loadOrganizationInputs(ctx context.Context, project, rulesPath, auditPath, 
 
 func recordFinalVerificationReadFailure(report *organizationrules.Verification, current organizationrules.Bindings, err error) {
 	interrupted := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	// Identity may stop after the other inputs have already been hashed.
+	if current.Rules != "" && current.Code == "" {
+		current.Code = report.Bindings.Code
+		if current.Commit == "" {
+			current.Commit = report.Bindings.Commit
+		}
+	}
 	changed := current != (organizationrules.Bindings{}) && current != report.Bindings
 	if changed {
 		report.CurrentBindings = &current
