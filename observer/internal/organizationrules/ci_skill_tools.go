@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -23,25 +24,41 @@ type ciReadRoot struct {
 	root *os.Root
 	file string
 }
-type ciSkillTools struct{ roots map[string]ciReadRoot }
+type ciSkillTools struct {
+	endpoint string
+	roots    map[string]ciReadRoot
+}
+
+func (tools *ciSkillTools) inputNames() string {
+	return strings.Join(slices.Sorted(maps.Keys(tools.roots)), ", ")
+}
 
 var errCISourceExcluded = errors.New("generated reports and Git metadata are outside the source scope")
 
 // Each invocation exposes only approved read/search roots, independently of
 // the coding agent's user plugins, filesystem tools, and shell configuration.
-func startCISkillTools(request CISkillRequest) (string, func(), error) {
+func startCISkillTools(request CISkillRequest) (*ciSkillTools, func(), error) {
 	tools := &ciSkillTools{roots: map[string]ciReadRoot{}}
 	closeRoots := func() {
 		for _, root := range tools.roots {
 			root.root.Close()
 		}
 	}
-	for _, name := range []string{request.Project, request.SkillPath, request.Rules} {
+	paths := []string{request.Project, request.Rules}
+	if request.SourceRulesHash == "" {
+		paths = append(paths, request.SkillPath)
+	}
+	for _, name := range paths {
 		if name == "" || !filepath.IsAbs(name) {
-			return "", func() {}, errors.New("CI project, skill, and rules inputs require absolute paths")
+			return nil, func() {}, errors.New("CI project, skill, and rules inputs require absolute paths")
 		}
 	}
-	inputs := map[string]string{"project": request.Project, "skills": filepath.Dir(filepath.Dir(request.SkillPath)), "rules": request.Rules, "testInputs": request.TestInputs, "configuration": request.Configuration}
+	inputs := map[string]string{"project": request.Project, "rules": request.Rules}
+	if request.SourceRulesHash == "" {
+		inputs["skills"] = filepath.Dir(filepath.Dir(request.SkillPath))
+		inputs["testInputs"] = request.TestInputs
+		inputs["configuration"] = request.Configuration
+	}
 	if request.Skill == "otel-verify" {
 		inputs["audit"] = request.Audit
 		inputs["runtime"] = request.Runtime
@@ -57,21 +74,22 @@ func startCISkillTools(request CISkillRequest) (string, func(), error) {
 		root, err := os.OpenRoot(directory)
 		if err != nil {
 			closeRoots()
-			return "", func() {}, fmt.Errorf("open CI read input %s: %w", name, err)
+			return nil, func() {}, fmt.Errorf("open CI read input %s: %w", name, err)
 		}
 		tools.roots[name] = ciReadRoot{root, file}
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		closeRoots()
-		return "", func() {}, err
+		return nil, func() {}, err
 	}
 	endpoint := "/" + rand.Text() + "/mcp"
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+endpoint, tools.handle)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second}
 	go server.Serve(listener)
-	return "http://" + listener.Addr().String() + endpoint, func() { server.Close(); closeRoots() }, nil
+	tools.endpoint = "http://" + listener.Addr().String() + endpoint
+	return tools, func() { server.Close(); closeRoots() }, nil
 }
 
 func (tools *ciSkillTools) handle(w http.ResponseWriter, r *http.Request) {
@@ -106,9 +124,10 @@ func (tools *ciSkillTools) handle(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
+		inputs := " Inputs: " + tools.inputNames() + "."
 		result = map[string]any{"tools": []any{
-			map[string]any{"name": "read", "description": "Read approved CI input text with line numbers, or list a directory. Paths: project/<relative path>, skills/<relative path>, rules, audit, testInputs, configuration, runtime. Use offset for more results. File lines default to 1..200. Long lines can be truncated.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}, "limit": map[string]string{"type": "integer"}}, "required": []string{"path"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
-			map[string]any{"name": "search", "description": "Find a literal string in approved text files. Supply a narrow project/ or skills/ path and an offset to page results. Returns exact lines; reports truncated scope explicitly.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "query": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}}, "required": []string{"path", "query"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
+			map[string]any{"name": "read", "description": "Read a file with line numbers or list a directory. Append a relative path to a directory input to read a file inside it. Use offset for more results. File reads default to the first 200 lines. Long lines can be truncated." + inputs, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}, "limit": map[string]string{"type": "integer"}}, "required": []string{"path"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
+			map[string]any{"name": "search", "description": "Find a literal string in approved text files. Use a narrow path and an offset for more results. Returns exact lines and reports incomplete searches." + inputs, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "query": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}}, "required": []string{"path", "query"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
 		}}
 	case "tools/call":
 		var call struct {
