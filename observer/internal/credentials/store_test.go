@@ -249,12 +249,12 @@ func TestCredentialWriteProcess(t *testing.T) {
 	if path == "" {
 		return
 	}
-	guard := &boundedBackend{backend: processWriteBackend{path: path, wait: true}, timeout: 20 * time.Millisecond, lockPath: path + ".lock"}
+	guard := &boundedBackend{backend: processWriteBackend{path: path, wait: true}, timeout: time.Second, lockPath: path + ".lock"}
 	store := NewWithBackend(guard)
 	var reference string
 	_, err := store.Put("profile", "cloud", "destination", "synthetic-token", func(ref string) error { reference = ref; return nil })
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatal("save did not time out", err)
+	if !errors.Is(err, ErrWritePending) {
+		t.Fatal("native write did not remain pending after timeout", err)
 	}
 	if _, err := os.Stdout.WriteString(reference + "\n"); err != nil {
 		t.Fatal(err)

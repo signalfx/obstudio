@@ -1,0 +1,747 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Studio organization rules v1alpha5",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "const": "obstudio.rules/v1alpha5"
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9-]{1,63}$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "check": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "resource.attributes",
+                    "description": "Checks fresh resources in the isolated application capture, including resources with missing or fallback service names. Trace correlation is optional for resource checks."
+                  },
+                  "signals": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "traces",
+                        "metrics",
+                        "logs"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "uniqueItems": true
+                  },
+                  "attributes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 100,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "not": {
+                        "enum": [
+                          "__proto__",
+                          "constructor",
+                          "prototype"
+                        ]
+                      }
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "present": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "present"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "absent": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "absent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "string",
+                                "number",
+                                "integer",
+                                "boolean"
+                              ]
+                            },
+                            "nonEmpty": {
+                              "const": true
+                            },
+                            "notPrefix": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "equals": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "in": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "signals",
+                  "attributes"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "span.required"
+                  },
+                  "select": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "role": {
+                            "const": "entry"
+                          }
+                        },
+                        "required": [
+                          "role"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "INTERNAL",
+                      "SERVER",
+                      "CLIENT",
+                      "PRODUCER",
+                      "CONSUMER"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "UNSET",
+                      "OK",
+                      "ERROR"
+                    ]
+                  },
+                  "attributes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 100,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "not": {
+                        "enum": [
+                          "__proto__",
+                          "constructor",
+                          "prototype"
+                        ]
+                      }
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "present": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "present"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "absent": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "absent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "string",
+                                "number",
+                                "integer",
+                                "boolean"
+                              ]
+                            },
+                            "nonEmpty": {
+                              "const": true
+                            },
+                            "notPrefix": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "equals": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "in": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "select"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "metric.required"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "dataType": {
+                    "enum": [
+                      "sum",
+                      "gauge",
+                      "histogram",
+                      "exponential_histogram"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "monotonic": {
+                    "type": "boolean"
+                  },
+                  "temporality": {
+                    "enum": [
+                      "delta",
+                      "cumulative"
+                    ]
+                  },
+                  "attributes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 100,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "not": {
+                        "enum": [
+                          "__proto__",
+                          "constructor",
+                          "prototype"
+                        ]
+                      }
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "present": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "present"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "absent": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "absent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "string",
+                                "number",
+                                "integer",
+                                "boolean"
+                              ]
+                            },
+                            "nonEmpty": {
+                              "const": true
+                            },
+                            "notPrefix": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "equals": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "in": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "log.required"
+                  },
+                  "eventName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "severity": {
+                    "type": "object",
+                    "properties": {
+                      "min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24
+                      }
+                    },
+                    "required": [
+                      "min",
+                      "max"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "string",
+                          "number",
+                          "integer",
+                          "boolean"
+                        ]
+                      },
+                      "nonEmpty": {
+                        "const": true
+                      },
+                      "notPrefix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      },
+                      "equals": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "in": {
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "traceContext": {
+                    "const": "entry_span",
+                    "description": "Requires the log to match the request entry span. Omit traceContext to check the event, severity, body, and attributes without requiring trace correlation."
+                  },
+                  "attributes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 100,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "not": {
+                        "enum": [
+                          "__proto__",
+                          "constructor",
+                          "prototype"
+                        ]
+                      }
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "present": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "present"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "absent": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "absent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "string",
+                                "number",
+                                "integer",
+                                "boolean"
+                              ]
+                            },
+                            "nonEmpty": {
+                              "const": true
+                            },
+                            "notPrefix": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "equals": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            },
+                            "in": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ]
+                              },
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "eventName"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "appliesTo": {
+            "enum": [
+              "all_applications",
+              "all_http_routes"
+            ]
+          },
+          "routeFilter": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "whenPresent": {
+                "type": "boolean",
+                "description": "Apply only when at least one route matches a complete audit."
+              },
+              "methods": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9!#$%&'*+.^_`|~-]{0,31}$"
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "include": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(/[^\\x00-\\x20]*|\\*)$",
+                  "maxLength": 512
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "exclude": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(/[^\\x00-\\x20]*|\\*)$",
+                  "maxLength": 512
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true
+              }
+            }
+          }
+        },
+        "if": {
+          "required": ["routeFilter"]
+        },
+        "then": {
+          "properties": {
+            "appliesTo": {"const": "all_http_routes"}
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "appliesTo",
+          "cases",
+          "check"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "scope": {
+      "description": "Accepted for compatibility with existing rules files.",
+      "const": "organization"
+    },
+    "guidance": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(G-[A-Z0-9-]{1,62}|R[1-9][0-9]{0,62})$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "review": {
+            "default": "agent",
+            "enum": [
+              "agent",
+              "human"
+            ]
+          },
+          "relatedRules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "apiVersion",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "properties": {
+        "rules": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "guidance"
+      ],
+      "properties": {
+        "guidance": {
+          "minItems": 1
+        }
+      }
+    }
+  ]
+}
