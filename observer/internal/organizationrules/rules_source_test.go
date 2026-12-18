@@ -219,6 +219,30 @@ func TestRulesSourceRemoteSnapshotAndNextRun(t *testing.T) {
 		t.Fatal("failed remote prevented later local run", err)
 	}
 }
+
+func TestSelectRemoteSourceRefreshesStatusWithReusedSnapshot(t *testing.T) {
+	_, cfg := sourceRepo(t)
+	w := NewWorkspace(t.TempDir())
+	ctx := context.Background()
+	first, err := w.SelectSource(ctx, cfg, "")
+	if err != nil || first.SourceError != "" || first.RulesSource == nil {
+		t.Fatalf("select remote source: %v, %s", err, first.SourceError)
+	}
+	second, err := w.SelectSource(ctx, cfg, "")
+	if err != nil || second.SourceError != "" || second.RulesSource == nil {
+		t.Fatalf("reload remote source: %v, %s", err, second.SourceError)
+	}
+	if second.Path != first.Path {
+		t.Fatal("the unchanged source did not reuse its snapshot")
+	}
+	status, err := w.ReadStatus()
+	if err != nil || status.RulesSource == nil {
+		t.Fatalf("read active rules: %v", err)
+	}
+	if !second.RulesSource.FetchedAt.After(first.RulesSource.FetchedAt) || !status.RulesSource.FetchedAt.Equal(second.RulesSource.FetchedAt) {
+		t.Fatalf("old fetch time after reload: first %v, second %v, status %v", first.RulesSource.FetchedAt, second.RulesSource.FetchedAt, status.RulesSource.FetchedAt)
+	}
+}
 func TestRulesSourceInvalidRemotePreservesCache(t *testing.T) {
 	repo, cfg := sourceRepo(t)
 	w := NewWorkspace(t.TempDir())
