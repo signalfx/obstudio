@@ -147,33 +147,41 @@ func (network *containerRuntimeNetwork) waitForApplication(ctx context.Context, 
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if err := ctx.Err(); err != nil {
-			return relayReadinessDeadline(err)
+		if err := network.startupFailure(ctx, process); err != nil {
+			return err
 		}
 		connection, err := network.dial(ctx, "tcp", process.address)
 		if err == nil {
 			connection.Close()
-			return nil
+			return network.startupFailure(ctx, process)
 		}
 		select {
 		case <-ctx.Done():
-			return relayReadinessDeadline(ctx.Err())
 		case <-process.done:
-			if err := ctx.Err(); err != nil {
-				return relayReadinessDeadline(err)
-			}
-			return fmt.Errorf("application exited before ready: %v", process.exitErr)
 		case <-network.done:
-			if err := ctx.Err(); err != nil {
-				return relayReadinessDeadline(err)
-			}
-			var exit *exec.ExitError
-			if errors.As(network.exitErr, &exit) && exit.ExitCode() == 124 {
-				return relayReadinessDeadline(context.DeadlineExceeded)
-			}
-			return errors.New("runtime relay exited before the application was ready")
 		case <-ticker.C:
 		}
+	}
+}
+
+func (network *containerRuntimeNetwork) startupFailure(ctx context.Context, process *runtimeProcess) error {
+	if err := ctx.Err(); err != nil {
+		return relayReadinessDeadline(err)
+	}
+	select {
+	case <-process.done:
+		return fmt.Errorf("application exited before ready: %v", process.exitErr)
+	default:
+	}
+	select {
+	case <-network.done:
+		var exit *exec.ExitError
+		if errors.As(network.exitErr, &exit) && exit.ExitCode() == 124 {
+			return relayReadinessDeadline(context.DeadlineExceeded)
+		}
+		return errors.New("runtime relay exited before the application was ready")
+	default:
+		return nil
 	}
 }
 
