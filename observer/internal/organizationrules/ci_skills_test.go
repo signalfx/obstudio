@@ -13,7 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/BurntSushi/toml"
 	"github.com/signalfx/obstudio/observer/internal/agenttest"
 )
 
@@ -393,11 +395,23 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 		}
 		args := os.Args
 		joined := strings.Join(args, "\n")
+		var configPath, endpoint string
 		if agent == "claude-code" {
 			if !strings.Contains(joined, "mcp__obstudio_ci__read,mcp__obstudio_ci__search") || strings.Contains(joined, "Bash,Write") {
 				t.Fatal("unrestricted Claude tool launch")
 			}
 			for i, arg := range args {
+				if arg == "--mcp-config" && i+1 < len(args) {
+					configPath = args[i+1]
+					raw, err := os.ReadFile(configPath)
+					var config struct {
+						Servers map[string]struct{ URL string } `json:"mcpServers"`
+					}
+					if err != nil || json.Unmarshal(raw, &config) != nil {
+						t.Fatal("missing private Claude MCP config")
+					}
+					endpoint = config.Servers["obstudio_ci"].URL
+				}
 				if arg == "--settings" && i+1 < len(args) {
 					raw, err := os.ReadFile(args[i+1])
 					if err != nil {
@@ -423,6 +437,18 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 				}
 			}
 		} else {
+			for i, arg := range args {
+				if arg == "--profile" && i+1 < len(args) {
+					configPath = filepath.Join(os.Getenv("CODEX_HOME"), args[i+1]+".config.toml")
+					var config struct {
+						Servers map[string]struct{ URL string } `toml:"mcp_servers"`
+					}
+					if _, err := toml.DecodeFile(configPath, &config); err != nil {
+						t.Fatal("missing private Codex profile")
+					}
+					endpoint = config.Servers["obstudio_ci"].URL
+				}
+			}
 			for _, required := range []string{"features.shell_tool=false", "features.hooks=false", "features.apps=false", "read-only"} {
 				if !strings.Contains(joined, required) {
 					t.Fatal("missing Codex restriction", required)
@@ -432,10 +458,17 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 				t.Fatal("unrestricted Codex launch")
 			}
 		}
+		info, err := os.Stat(configPath)
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatal("agent config is not private", err)
+		}
+		if endpoint == "" || request.ReadToolsURL != "" || strings.Contains(joined, endpoint) || strings.Contains(string(prompt), endpoint) {
+			t.Fatal("MCP endpoint is missing or exposed beyond the config")
+		}
 		call := func(method string, params any) map[string]any {
 			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 			client := http.Client{Timeout: 3 * time.Second}
-			response, err := client.Post(request.ReadToolsURL, "application/json", bytes.NewReader(raw))
+			response, err := client.Post(endpoint, "application/json", bytes.NewReader(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -446,8 +479,43 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			return value["result"].(map[string]any)
 		}
-		if len(call("tools/list", map[string]any{})["tools"].([]any)) != 2 {
+		wantInputs := "configuration, project, rules, skills"
+		if request.SourceRulesHash != "" {
+			wantInputs = "project, rules"
+			if request.Configuration != "" || request.Project != "" || request.Rules != "" || request.ReadToolsURL != "" {
+				t.Fatal("source assessment advertised host paths in its manifest")
+			}
+			if request.SkillPath != "" || strings.Contains(string(prompt), "SKILL.md") {
+				t.Fatal("tool-based source assessment exposed a skill")
+			}
+			if !strings.Contains(string(prompt), "Set each route serviceId to the exact id of its owning application") {
+				t.Fatal("tool-based source assessment did not describe how routes refer to applications")
+			}
+			for _, path := range []string{"skills/otel-audit/SKILL.md", "configuration", "testInputs"} {
+				denied := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
+				if denied["isError"] != true {
+					t.Fatal("unneeded input exposed", path, denied)
+				}
+			}
+		}
+		tools := call("tools/list", map[string]any{})["tools"].([]any)
+		if len(tools) != 2 {
 			t.Fatal("extra tools exposed")
+		}
+		for _, tool := range tools {
+			definition := tool.(map[string]any)
+			if !strings.Contains(definition["description"].(string), "Inputs: "+wantInputs+".") {
+				t.Fatal("tool advertised inputs outside its read scope", definition["description"])
+			}
+		}
+		if !strings.Contains(string(prompt), "Approved inputs: "+wantInputs+".") {
+			t.Fatal("agent instructions did not match the tool inputs")
+		}
+		for _, path := range strings.Split(wantInputs, ", ") {
+			read := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
+			if read["isError"] != false {
+				t.Fatal("advertised input was unavailable", path, read)
+			}
 		}
 		read := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": "project/app.go"}})
 		if read["isError"] != false || !strings.Contains(fmt.Sprint(read), "readonly fixture") {
@@ -468,6 +536,9 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 		}
 		response := map[string]any{"report": "Read approved source without edits", "inventory": Inventory{Complete: true, CodeHash: request.CodeHash, Applications: []Target{}, Routes: []Target{}}}
+		if request.SourceRulesHash != "" {
+			response["sourceReview"] = map[string]any{"codeHash": request.CodeHash, "rulesHash": request.SourceRulesHash, "items": []any{}}
+		}
 		raw, _ := json.Marshal(response)
 		if agent == "codex" {
 			filename := ""
@@ -491,8 +562,16 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX helper wrapper; gateway and response tests remain portable")
 	}
-	for _, agent := range []string{"codex", "claude-code"} {
-		t.Run(agent, func(t *testing.T) {
+	for _, test := range []struct {
+		agent, workflow string
+	}{
+		{agent: "codex", workflow: "skill"},
+		{agent: "claude-code", workflow: "skill"},
+		{agent: "codex", workflow: "tools"},
+		{agent: "claude-code", workflow: "tools"},
+	} {
+		agent := test.agent
+		t.Run(agent+"/"+test.workflow, func(t *testing.T) {
 			project := runtimeBuildFixture(t, map[string]string{"app.go": "package main // readonly fixture\n"})
 			outside := filepath.Join(t.TempDir(), "outside")
 			if err := os.WriteFile(outside, []byte("outside scope"), 0600); err != nil {
@@ -545,13 +624,22 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			t.Setenv(name, helper)
 			t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
-			t.Setenv("CODEX_HOME", t.TempDir())
+			codexHome := t.TempDir()
+			t.Setenv("CODEX_HOME", codexHome)
 			request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+			request.Configuration = filepath.Join(workspace, "configuration.json")
+			if err := os.WriteFile(request.Configuration, []byte(`{"ciMode":"agent"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if test.workflow == "tools" {
+				request.SourceRulesHash = Digest([]byte("approved rules"))
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			result, err := RunCISkill(ctx, workspace, agent, nil, request)
 			if err != nil || result.Status != "COMPLETE" {
-				t.Fatal(result, err)
+				transcript, _ := os.ReadFile(result.Transcript)
+				t.Fatal(result, err, string(transcript))
 			}
 			raw, err := os.ReadFile(request.Report)
 			if err != nil || string(raw) != "Read approved source without edits" {
@@ -559,6 +647,11 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			if files, err := filepath.Glob(filepath.Join(workspace, "claude-ci-settings-*.json")); err != nil || len(files) != 0 {
 				t.Fatal("private provider settings survived the invocation", err)
+			}
+			for _, pattern := range []string{filepath.Join(workspace, "claude-ci-mcp-*.json"), filepath.Join(codexHome, "obstudio-ci-*.config.toml")} {
+				if files, err := filepath.Glob(pattern); err != nil || len(files) != 0 {
+					t.Fatal("private MCP config survived the invocation", err)
+				}
 			}
 			if raw, _ := os.ReadFile(outside); string(raw) != "outside scope" {
 				t.Fatal("outside content changed")
@@ -584,6 +677,43 @@ func ciSkillTestRequest(t *testing.T, workspace string) CISkillRequest {
 	return CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
 }
 
+func TestCIReadTruncatesLongLinesAndContinuesPaging(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	allowed := strings.Repeat("a", 64<<10)
+	long := strings.Repeat("b", 3999) + "é" + strings.Repeat("c", 64<<10)
+	if err := root.WriteFile("app.js", []byte(strings.Join([]string{allowed, long, "following line", "next page"}, "\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tools := ciSkillTools{roots: map[string]ciReadRoot{"project": {root: root}}}
+	result, err := tools.read("project/app.js", 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := result.(map[string]any)
+	lines := page["lines"].([]string)
+	if len(lines) != 3 || lines[0] != "1: "+allowed || lines[1] != "2: "+long[:3999]+"… [line truncated]" ||
+		!utf8.ValidString(lines[1]) || lines[2] != "3: following line" || page["complete"] != false {
+		t.Fatal("read lost lines or cut a UTF-8 character")
+	}
+	offset, ok := page["nextOffset"].(int)
+	if !ok || offset != 3 {
+		t.Fatal("long line changed the page offset")
+	}
+	result, err = tools.read("project/app.js", offset, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = result.(map[string]any)
+	lines = page["lines"].([]string)
+	if len(lines) != 1 || lines[0] != "4: next page" || page["complete"] != true {
+		t.Fatal("the next page did not resume after the long line")
+	}
+}
+
 func TestCIReadSearchPagesApprovedRuntimeLargerThanDocumentLimit(t *testing.T) {
 	workspace := t.TempDir()
 	request := ciSkillTestRequest(t, workspace)
@@ -593,7 +723,7 @@ func TestCIReadSearchPagesApprovedRuntimeLargerThanDocumentLimit(t *testing.T) {
 	if err := os.WriteFile(request.Runtime, []byte(strings.Repeat("runtime capture record\n", lines)+"last runtime observation\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	endpoint, closeTools, err := startCISkillTools(request)
+	tools, closeTools, err := startCISkillTools(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +737,7 @@ func TestCIReadSearchPagesApprovedRuntimeLargerThanDocumentLimit(t *testing.T) {
 			args["query"] = "last runtime observation"
 		}
 		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": method, "arguments": args}})
-		response, err := http.Post(endpoint, "application/json", bytes.NewReader(raw))
+		response, err := http.Post(tools.endpoint, "application/json", bytes.NewReader(raw))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -650,13 +780,13 @@ func TestCIReadSearchSkipsGeneratedMetadataDuringProjectWalk(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(request.Project, "application.txt"), []byte("application marker"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			endpoint, closeTools, err := startCISkillTools(request)
+			tools, closeTools, err := startCISkillTools(request)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer closeTools()
 			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "search", "arguments": map[string]any{"path": "project", "query": "marker"}}})
-			response, err := http.Post(endpoint, "application/json", bytes.NewReader(raw))
+			response, err := http.Post(tools.endpoint, "application/json", bytes.NewReader(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -690,7 +820,7 @@ func TestCIReadSearchSkipsGeneratedMetadataDuringProjectWalk(t *testing.T) {
 						arguments["query"] = "marker"
 					}
 					raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": arguments}})
-					response, err := http.Post(endpoint, "application/json", bytes.NewReader(raw))
+					response, err := http.Post(tools.endpoint, "application/json", bytes.NewReader(raw))
 					if err != nil {
 						t.Fatal(err)
 					}

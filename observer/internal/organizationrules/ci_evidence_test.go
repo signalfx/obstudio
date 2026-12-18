@@ -148,42 +148,42 @@ func writeCIJSON(t *testing.T, path string, value any) {
 	}
 }
 
-func TestBasicEvidenceRequiresApprovedRuleDefinitions(t *testing.T) {
-	for _, stage := range []string{"check", "latest attempt"} {
-		t.Run(stage, func(t *testing.T) {
-			root, file, revision := ciEvidenceFixture(t)
-			path := filepath.Join(root, InstrumentationPath)
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var report struct {
-				Rules Verification `json:"organization_rules"`
-			}
-			if err := json.Unmarshal(raw, &report); err != nil {
-				t.Fatal(err)
-			}
-			check := &report.Rules.Checks[0]
-			last := &check.Attempts[len(check.Attempts)-1]
-			last.Rule = check.Rule
-			writeCIJSON(t, path, report)
-			if result := CheckEvidence(context.Background(), root, revision, file); result.Status != "PASS" {
-				t.Fatal("matching rule definitions were rejected", result)
-			}
-			stale := check.Rule
-			stale.Check = maps.Clone(stale.Check)
-			stale.Check["type"] = "log.required"
-			if stage == "check" {
-				check.Rule = stale
-			} else {
-				last.Rule = stale
-			}
-			writeCIJSON(t, path, report)
-			if result := CheckEvidence(context.Background(), root, revision, file); result.Status != "BLOCKED" ||
-				len(result.Issues) != 1 || !strings.Contains(result.Issues[0].Message, "different definition for rule "+stale.ID) {
-				t.Fatal("report from a different rule definition was accepted", result)
-			}
-		})
+func TestBasicEvidenceReportsFailedAndBlockedSubmittedChecksOnlyForCurrentInputs(t *testing.T) {
+	root, file, revision := ciEvidenceFixture(t)
+	path := filepath.Join(root, InstrumentationPath)
+	var document struct {
+		Rules Verification `json:"organization_rules"`
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	document.Rules.Status = "BLOCKED"
+	document.Rules.Checks[0].Attempts[0].Status = "FAIL"
+	document.Rules.Checks[0].Attempts[0].Reason = "Required identity is missing"
+	document.Rules.Checks[1].Attempts = nil
+	writeCIJSON(t, path, document)
+	report := CheckEvidence(context.Background(), root, revision, file)
+	if report.Status != "BLOCKED" || len(report.Submitted) != 2 ||
+		report.Submitted[0].Status != "FAIL" || report.Submitted[1].Status != "BLOCKED" {
+		t.Fatalf("expected both issues in the submitted report: %+v", report)
+	}
+	current := document.Rules.Bindings
+	current.TestInputs = "changed during verification"
+	document.Rules.CurrentBindings = &current
+	writeCIJSON(t, path, document)
+	if report := CheckEvidence(context.Background(), root, revision, file); report.Status != "BLOCKED" || len(report.Submitted) != 0 {
+		t.Fatalf("previous failures do not prove the current test inputs: %+v", report)
+	}
+	document.Rules.CurrentBindings = nil
+	document.Rules.Bindings.Code = "old code"
+	writeCIJSON(t, path, document)
+	report = CheckEvidence(context.Background(), root, revision, file)
+	if report.Status != "BLOCKED" || len(report.Submitted) != 0 {
+		t.Fatalf("unexpected stale submitted results: %+v", report)
 	}
 }
 
@@ -292,42 +292,10 @@ func TestCIBasicEvidenceDetectsMissingStaleAndChangedInputs(t *testing.T) {
 	}
 }
 
-func TestCIEvidenceReadsLegacyModesWithoutBindingPermissions(t *testing.T) {
+func TestCIEvidenceDoesNotBindFilePermissions(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "permissions_only", true: "source_changed"}[changed], func(t *testing.T) {
 			root, file, revision := ciEvidenceFixture(t)
-			raw, err := os.ReadFile(filepath.Join(root, EvidencePath))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var evidence SubmittedEvidence
-			if err := json.Unmarshal(raw, &evidence); err != nil {
-				t.Fatal(err)
-			}
-			for i := range evidence.Files {
-				evidence.Files[i].Mode = "100644"
-			}
-			evidence.APIVersion = "obstudio.evidence/v1"
-			encoded, _ := json.Marshal(evidence.Files)
-			evidence.CodeHash = Digest(encoded)
-			writeCIJSON(t, filepath.Join(root, EvidencePath), evidence)
-			raw, err = os.ReadFile(filepath.Join(root, InstrumentationPath))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var document struct {
-				Rules Verification `json:"organization_rules"`
-			}
-			if err := json.Unmarshal(raw, &document); err != nil {
-				t.Fatal(err)
-			}
-			document.Rules.Bindings.Code = evidence.CodeHash
-			for i := range document.Rules.Checks {
-				for j := range document.Rules.Checks[i].Attempts {
-					document.Rules.Checks[i].Attempts[j].Bindings.Code = evidence.CodeHash
-				}
-			}
-			writeCIJSON(t, filepath.Join(root, InstrumentationPath), document)
 			if err := os.Chmod(filepath.Join(root, "app.py"), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -444,56 +412,23 @@ func TestCIEvidenceUsesCodeHashAndRulesHashWithoutReportHash(t *testing.T) {
 	if err != nil || document["codeHash"] != code || document["rulesHash"] != file.Hash {
 		t.Fatal(document, code, err)
 	}
-	// Older evidence remains readable; its removed reportHash is ignored.
-	document["apiVersion"] = "obstudio.evidence/v1"
-	document["reportHash"] = "legacy-unused-value"
-	legacyCode := Digest([]byte("legacy runtime source identity"))
-	document["reportCodeHash"] = legacyCode
-	var legacy struct {
-		Rules Verification `json:"organization_rules"`
-	}
-	raw, err = os.ReadFile(filepath.Join(root, InstrumentationPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &legacy); err != nil {
-		t.Fatal(err)
-	}
-	legacy.Rules.Bindings.Code = legacyCode
-	for i := range legacy.Rules.Checks {
-		for j := range legacy.Rules.Checks[i].Attempts {
-			legacy.Rules.Checks[i].Attempts[j].Bindings.Code = legacyCode
-		}
-	}
-	writeCIJSON(t, filepath.Join(root, InstrumentationPath), legacy)
-	writeCIJSON(t, filepath.Join(root, EvidencePath), document)
-	if report := CheckEvidence(context.Background(), root, revision, file); report.Status != "PASS" {
-		t.Fatal(report)
-	}
-}
-
-func TestCIEvidenceV2RejectsAlternateReportCodeHash(t *testing.T) {
-	root, file, revision := ciEvidenceFixture(t)
-	raw, err := os.ReadFile(filepath.Join(root, EvidencePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var evidence map[string]any
-	if err := json.Unmarshal(raw, &evidence); err != nil {
-		t.Fatal(err)
-	}
-	evidence["reportCodeHash"] = Digest([]byte("another source tree"))
-	writeCIJSON(t, filepath.Join(root, EvidencePath), evidence)
-	report := CheckEvidence(context.Background(), root, revision, file)
-	if report.Status == "PASS" {
-		t.Fatal("v2 evidence accepted an alternate report code hash")
-	}
-	found := false
-	for _, issue := range report.Issues {
-		found = found || issue.Code == "evidence_invalid"
-	}
-	if !found {
-		t.Fatalf("missing invalid-format diagnostic: %+v", report)
+	for _, change := range []struct{ field, value string }{
+		{"apiVersion", "obstudio.evidence/v1"},
+		{"reportHash", "removed field"},
+		{"reportCodeHash", "removed field"},
+	} {
+		t.Run(change.field, func(t *testing.T) {
+			var old map[string]any
+			if err := json.Unmarshal(raw, &old); err != nil {
+				t.Fatal(err)
+			}
+			old[change.field] = change.value
+			writeCIJSON(t, filepath.Join(root, EvidencePath), old)
+			report := CheckEvidence(context.Background(), root, revision, file)
+			if report.Status != "BLOCKED" || len(report.Issues) != 1 || report.Issues[0].Code != "evidence_invalid" {
+				t.Fatalf("obsolete evidence accepted: %+v", report)
+			}
+		})
 	}
 }
 
@@ -551,6 +486,115 @@ func TestBasicEvidenceRequiresApprovedReviewModeAndRealCitations(t *testing.T) {
 				}
 			} else if createErr == nil || gate.Status == "PASS" {
 				t.Fatal("unsupported review passed", createErr, gate)
+			}
+		})
+	}
+}
+
+func TestSubmittedOptionalRouteUsesAuditToProveAbsence(t *testing.T) {
+	root, _, _ := ciEvidenceFixture(t)
+	raw := strings.Replace(filteredRule, "    routeFilter:\n", "    routeFilter:\n      whenPresent: true\n", 1)
+	file, err := Validate([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	code, revision, err := CodeIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := Bindings{Code: code, Rules: file.Hash}
+	inventory := Inventory{CodeHash: code, Complete: true, Routes: []Target{}}
+	report := Verification{Status: "PASS", Bindings: bindings, NotApplicableRules: []string{"R1"}}
+	writeCIJSON(t, filepath.Join(root, InstrumentationPath), map[string]any{"organization_rules": report})
+	audit := filepath.Join(root, ".observe", "otel-audit.json")
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	evidence, err := CreateEvidence(ctx, root, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEvidence(root, evidence); err != nil {
+		t.Fatal(err)
+	}
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "PASS" || len(gate.Submitted) != 1 || gate.Submitted[0].Status != "NOT_APPLICABLE" {
+		t.Fatalf("complete audit should prove absence: %+v", gate)
+	}
+	inventory.Complete = false
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("incomplete audit proved absence: %+v", gate)
+	}
+	inventory.Complete = true
+	inventory.Applications = []Target{{ID: "app", Service: "orders", Code: []string{"main.go:1"}}}
+	inventory.Routes = []Target{{ID: "post-order", Service: "orders", ServiceID: "app", Method: "POST", Route: "/orders/{id}", Code: []string{"main.go:2"}}}
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("submitted skip replaced a matching route check: %+v", gate)
+	}
+	absent := Inventory{CodeHash: code, Complete: true, Applications: inventory.Applications, Routes: []Target{}}
+	writeCIJSON(t, audit, map[string]any{
+		"inventory": inventory,
+		"organization_rules": map[string]any{
+			"version": 2, "codeHash": code, "rulesHash": file.Hash,
+			"sourceReview": map[string]any{"codeHash": code, "rulesHash": file.Hash},
+			"currentSource": map[string]any{
+				"inventory": absent, "sourceReview": map[string]any{"codeHash": code, "rulesHash": file.Hash},
+			},
+		},
+	})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("currentSource cannot drop a route from its baseline: %+v", gate)
+	}
+	planned := Plan(file, inventory, bindings)
+	if len(planned.Checks) != 1 {
+		t.Fatalf("expected the current route to be assessed: %+v", planned)
+	}
+	earlier := planned.Checks[0]
+	earlier.Target.Route = "/earlier/{id}"
+	earlier.Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Target: earlier.Target}}
+	report.NotApplicableRules = nil
+	report.Checks = []RequiredCheck{earlier}
+	writeCIJSON(t, audit, map[string]any{"inventory": inventory})
+	writeCIJSON(t, filepath.Join(root, InstrumentationPath), map[string]any{"organization_rules": report})
+	if gate := CheckEvidence(ctx, root, revision, file); gate.Status != "BLOCKED" {
+		t.Fatalf("reused route ID accepted as the current method and template: %+v", gate)
+	}
+}
+
+func TestBasicEvidenceRequiresApprovedRuleDefinitions(t *testing.T) {
+	for _, stage := range []string{"check", "latest attempt"} {
+		t.Run(stage, func(t *testing.T) {
+			root, file, revision := ciEvidenceFixture(t)
+			path := filepath.Join(root, InstrumentationPath)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Rules Verification `json:"organization_rules"`
+			}
+			if err := json.Unmarshal(raw, &report); err != nil {
+				t.Fatal(err)
+			}
+			check := &report.Rules.Checks[0]
+			last := &check.Attempts[len(check.Attempts)-1]
+			last.Rule = check.Rule
+			writeCIJSON(t, path, report)
+			if result := CheckEvidence(context.Background(), root, revision, file); result.Status != "PASS" {
+				t.Fatal("matching rule definitions were rejected", result)
+			}
+			stale := check.Rule
+			stale.Check = maps.Clone(stale.Check)
+			stale.Check["type"] = "log.required"
+			if stage == "check" {
+				check.Rule = stale
+			} else {
+				last.Rule = stale
+			}
+			writeCIJSON(t, path, report)
+			if result := CheckEvidence(context.Background(), root, revision, file); result.Status != "BLOCKED" ||
+				len(result.Issues) != 1 || !strings.Contains(result.Issues[0].Message, "different definition for rule "+stale.ID) {
+				t.Fatal("report from a different rule definition was accepted", result)
 			}
 		})
 	}

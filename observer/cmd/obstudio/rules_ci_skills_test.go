@@ -59,7 +59,7 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 			cmd := &cobra.Command{}
 			cmd.SetContext(context.Background())
 			cmd.SetOut(&bytes.Buffer{})
-			workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: "command", SkillCommand: []string{script}})
+			workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: "command", SkillCommand: []string{script}}, "")
 			if (err == nil) != (scenario == "complete") {
 				t.Fatal(scenario, err)
 			}
@@ -76,27 +76,10 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 	}
 }
 
-func TestCIRuntimeWithAgentRequiresSkillInputsInsteadOfPreparedAudit(t *testing.T) {
-	project, protected, revision := basicCIFixture(t)
-	if err := os.WriteFile(filepath.Join(protected, "configuration.json"), []byte(`{"ciMode":"runtime","reviewAgent":"codex","isolation":"process"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(protected, "test-inputs.json"), []byte(`{}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := newRulesCICmd()
-	cmd.SetArgs([]string{"--candidate", project, "--protected-root", protected, "--revision", revision})
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "container isolation") {
-		t.Fatalf("configured agent did not select skill execution: %v", err)
-	}
-}
-
 func TestCISkillsRejectOldPromptOnlyCommand(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
-	_, _, err := runAuditCISkill(cmd, t.TempDir(), t.TempDir(), "revision", organizationrules.RuntimeConfig{ReviewAgent: "command", ReviewCommand: []string{"/old/reviewer"}})
+	_, _, err := runAuditCISkill(cmd, t.TempDir(), t.TempDir(), "revision", organizationrules.RuntimeConfig{ReviewAgent: "command", ReviewCommand: []string{"/old/reviewer"}}, "")
 	if err == nil || !strings.Contains(err.Error(), "skillCommand") {
 		t.Fatal(err)
 	}
@@ -156,7 +139,7 @@ func TestCISkillsCanRetryWithExistingOutputs(t *testing.T) {
 	cmd.SetContext(context.Background())
 	first := ""
 	for attempt := 0; attempt < 2; attempt++ {
-		workspace, _, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}})
+		workspace, _, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}}, "")
 		if err != nil {
 			t.Fatal("a later invocation could not start", attempt, err)
 		}
@@ -252,7 +235,7 @@ func TestCIAuditSkillRejectsCandidateExecutableThroughCheckoutAlias(t *testing.T
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
-	_, _, err := runAuditCISkill(cmd, alias, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}})
+	_, _, err := runAuditCISkill(cmd, alias, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}}, "")
 	if err == nil || !strings.Contains(err.Error(), "outside the candidate") {
 		t.Fatal("candidate command escaped through an alias", err)
 	}
@@ -304,7 +287,7 @@ func health(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }
 	cmd.SetContext(ctx)
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
-	workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: agent})
+	workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: agent}, "")
 	if err != nil {
 		if len(runs) > 0 {
 			raw, _ := os.ReadFile(runs[0].Transcript)

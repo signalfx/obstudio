@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,7 +16,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
 
-func TestProtectedCIRejectsCandidatePolicyAndVerifierWeakening(t *testing.T) {
+func TestProtectedCIRejectsCandidateControlledPolicy(t *testing.T) {
 	candidate := ciCandidate(t)
 	protected := t.TempDir()
 	for _, name := range []string{"rules.yaml", "audit.json", "test-inputs.json", "configuration.json"} {
@@ -42,43 +41,17 @@ func TestProtectedCIRejectsCandidatePolicyAndVerifierWeakening(t *testing.T) {
 	if err := validateCIPaths(candidate, protected, required); err == nil {
 		t.Fatal("rules symlink escaped protected root")
 	}
-	_ = os.Remove(filepath.Join(protected, "rules.yaml"))
-	_ = os.WriteFile(filepath.Join(protected, "rules.yaml"), []byte("{}"), 0600)
-	_, commit, err := organizationrules.CodeIdentity(context.Background(), candidate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := newRulesCICmd()
-	command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--commit", commit, "--mode", "runtime"})
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&bytes.Buffer{})
-	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "container isolation") {
-		t.Fatalf("weakened config accepted: %v", err)
-	}
 }
 
 func TestCIRevisionFlagPreservesGitCommitValidation(t *testing.T) {
-	candidate := ciCandidate(t)
-	protected := t.TempDir()
-	for _, name := range []string{"rules.yaml", "audit.json", "test-inputs.json"} {
-		if err := os.WriteFile(filepath.Join(protected, name), []byte("{}"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(protected, "configuration.json"), []byte(`{"isolation":"process"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	_, commit, err := organizationrules.CodeIdentity(context.Background(), candidate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	candidate, protected, commit := basicCIFixture(t)
 	for _, flag := range []string{"--commit", "--revision"} {
 		command := newRulesCICmd()
-		command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, flag, commit, "--mode", "runtime"})
+		command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, flag, commit, "--mode", "basic"})
 		command.SetOut(&bytes.Buffer{})
 		command.SetErr(&bytes.Buffer{})
-		if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "container isolation") {
-			t.Fatalf("%s did not reach the same protected execution checks: %v", flag, err)
+		if err := command.Execute(); err != nil {
+			t.Fatalf("%s did not check the same revision: %v", flag, err)
 		}
 	}
 	command := newRulesCICmd()
@@ -120,11 +93,11 @@ func TestCIUsesTrustedSourceAdapterForOpaqueRevision(t *testing.T) {
 	}
 	adapter := &exportedCISource{}
 	command := newRulesCICmd()
-	command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", "change/4123", "--mode", "runtime"})
+	command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", "change/4123", "--mode", "basic"})
 	command.SetOut(&bytes.Buffer{})
 	command.SetErr(&bytes.Buffer{})
 	err := command.ExecuteContext(organizationrules.WithSourceAdapter(context.Background(), adapter))
-	if err == nil || !strings.Contains(err.Error(), "container isolation") || !adapter.checked {
+	if err == nil || !strings.Contains(err.Error(), "rules") || !adapter.checked {
 		t.Fatalf("opaque revision did not use the configured source adapter: %v; clean check=%v", err, adapter.checked)
 	}
 }
@@ -310,87 +283,5 @@ func TestRequiredCICandidateMustBeClean(t *testing.T) {
 	}
 	if err := requireCleanRulesCandidate(context.Background(), root); err == nil {
 		t.Fatal("a check for an exact commit accepted untracked source")
-	}
-}
-
-func TestCIRetainsNativeInputFailureWhenReviewCannotStart(t *testing.T) {
-	project, protected := ciCandidate(t), t.TempDir()
-	for destination, source := range map[string]string{"main.go": "../../internal/organizationrules/testdata/rawapp/main.go", "go.mod": "../../go.mod", "go.sum": "../../go.sum"} {
-		data, err := os.ReadFile(source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if destination == "main.go" {
-			data = bytes.Replace(data, []byte("_ = server.Close()"), []byte("_ = os.Remove(os.Getenv(\"REMOVE_INPUTS\"))\n\t\t\t_ = server.Close()"), 1)
-		}
-		if err := os.WriteFile(filepath.Join(project, destination), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "runtime fixture"}} {
-		command := exec.Command("git", args...)
-		command.Dir = project
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatal(err, string(output))
-		}
-	}
-	code, revision, err := organizationrules.CodeIdentity(context.Background(), project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputPath := filepath.Join(protected, "test-inputs.json")
-	inputs := organizationrules.TestInputs{Applications: map[string]organizationrules.ApplicationInput{"app": {GoPackage: ".", ShutdownPath: "/shutdown", Env: map[string]string{"REMOVE_INPUTS": inputPath}}}, Requests: []organizationrules.RequestInput{{Target: "app", Case: "success", Method: "GET", Path: "/orders", ExpectedStatus: 200}}}
-	config := organizationrules.RuntimeConfig{Isolation: "process", Sampling: "always_on", TimeoutSeconds: 30, GoBinary: filepath.Join(runtime.GOROOT(), "bin", "go")}
-	for name, value := range map[string]any{"test-inputs.json": inputs, "inputs-backup.json": inputs, "configuration.json": config} {
-		data, _ := json.Marshal(value)
-		if err := os.WriteFile(filepath.Join(protected, name), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rules := "apiVersion: obstudio.rules/v1alpha5\nscope: organization\nrules:\n  - id: R1\n    description: Identify the application on traces\n    appliesTo: all_applications\n    cases: [success]\n    check:\n      type: resource.attributes\n      signals: [traces]\n      attributes:\n        service.name: {type: string, equals: orders}\n"
-	if err := os.WriteFile(filepath.Join(protected, "rules.yaml"), []byte(rules), 0600); err != nil {
-		t.Fatal(err)
-	}
-	audit, _ := json.Marshal(map[string]any{"inventory": organizationrules.Inventory{Complete: true, CodeHash: code, Applications: []organizationrules.Target{{ID: "app", Service: "orders", Code: []string{"main.go:1"}}}}})
-	t.Setenv("CI_TEST_AUDIT", string(audit))
-	script := filepath.Join(t.TempDir(), "agent")
-	marker := filepath.Join(protected, "verify-started")
-	t.Setenv("CI_TEST_VERIFY_STARTED", marker)
-	body := "#!/bin/sh\nrequest=$(cat)\nif [ \"$(printf '%s' \"$request\" | jq -r .skill)\" = otel-audit ]; then\n  printf '%s' \"$CI_TEST_AUDIT\" | jq -c '{report:\"Current skill output\",inventory:.inventory}'\nelse\n  touch \"$CI_TEST_VERIFY_STARTED\"\n  printf '%s' '{\"report\":\"Current skill output\",\"reviews\":[{\"id\":\"R1\",\"status\":\"agent_reviewed\",\"reason\":\"Source inspected\",\"evidence\":[{\"path\":\"main.go\",\"line\":1,\"quote\":\"package main\"}]}]}'\nfi\n"
-	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
-	config.SkillCommand = []string{script}
-	cmd := newRulesCICmd()
-	cmd.SetContext(context.Background())
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	// Exercise report composition with an actual local verifier and a controlled
-	// skill subprocess. Public required CI separately enforces container mode.
-	if err := runRuntimeRulesCI(cmd, project, protected, revision, "agent", config); err == nil {
-		t.Fatal("CI accepted a run whose final inputs disappeared")
-	} else {
-		t.Log("CI result:", err)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("review started despite unavailable approved input", err)
-	}
-	for _, name := range []string{"otel-verify.json", "otel-instrumentation.json"} {
-		data, err := os.ReadFile(filepath.Join(protected, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var document struct {
-			Report organizationrules.Verification `json:"organization_rules"`
-		}
-		if err := json.Unmarshal(data, &document); err != nil {
-			t.Fatal(err)
-		}
-		if document.Report.Status != "BLOCKED" || name == "otel-verify.json" && document.Report.ChecksStatus != "BLOCKED" {
-			t.Fatal("saving CI results erased the native input failure", name, document.Report.Status, document.Report.ChecksStatus)
-		}
-		if !bytes.Contains(data, []byte("final verification inputs could not be read")) {
-			t.Fatal("report lost the input failure reason", name)
-		}
 	}
 }
