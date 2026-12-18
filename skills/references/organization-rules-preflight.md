@@ -29,8 +29,9 @@ next run.
    once. For an interactive skill run, add `--setup` so missing configuration
    can be completed in Studio before the command returns. Add `--required`
    when organization rules are explicitly requested. It reads the configured local file or fetches the configured remote
-   link, validates the rules, and returns a unique execution-copy path,
-   YAML, raw hash, and source metadata. An explicit `exists: false` means no
+   link, validates the rules, and returns an immutable execution copy, its
+   YAML, raw hash, and source metadata. Studio reuses the copy when the
+   rules and source revision match. An explicit `exists: false` means no
    local rules are saved. A failed remote fetch, invalid source configuration,
    or invalid file leaves organization work unfinished. Never substitute the
    local file, cached rules, or packaged defaults after that failure. Source
@@ -124,8 +125,9 @@ setup metadata need an update for this handoff.
 CI and noninteractive jobs use the protected rules file or selected remote
 source with runner credentials. They report setup failures without opening a
 UI, prompting, changing source settings, or using a developer's keychain.
-Keep LLM-off report validation and LLM-on skill/runtime checks in their existing
-CI paths. Explicit CI rules inputs keep precedence over interactive defaults.
+See [Organization standards in CI](organization-rules-ci.md) for the source
+gate and separate runtime results. Explicit CI rules inputs keep precedence
+over interactive defaults.
 
 
 Use the approved current Studio binary for native commands. When the host supplies
