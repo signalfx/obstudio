@@ -1691,7 +1691,11 @@ def organization_input_definitions(report: dict[str, Any]) -> dict[str, Any]:
             key = field["key"]
             previous = definitions.get(key)
             if previous and any(previous[name] != field[name] for name in ("label", "description")):
-                fail(f"required organization input {key} has conflicting definitions; use separate keys for different application values")
+                fail(
+                    f"required organization input {key} has conflicting definitions in findings "
+                    f"{previous['finding_ids'][0]} and {finding['id']}; reuse one definition for "
+                    "the same value or use separate keys for different values"
+                )
             if previous is None:
                 definitions[key] = {**field, "finding_ids": []}
             definitions[key]["finding_ids"].append(finding["id"])
@@ -3469,7 +3473,7 @@ def organization_rule_coverage(report: dict[str, Any]) -> dict[str, Any]:
     applicable = len(rules) - not_applicable
     return {"covered": covered, "not_covered": applicable - covered, "not_applicable": not_applicable,
             "scope_complete": section.get("discovery", {}).get("complete") is not False,
-            "applicable": applicable, "percent": round(100 * covered / applicable) if applicable else None,
+            "applicable": applicable, "percent": 100 * covered // applicable if applicable else None,
             "rules": sorted(rules.values(), key=lambda row: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", row["id"])])}
 
 

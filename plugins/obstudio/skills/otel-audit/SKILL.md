@@ -30,6 +30,10 @@ and follow the part for this workflow. Load the current rules on every run,
 including runs with existing reports or saved selections. Keep this skill's
 application-edit permissions and selection gates.
 
+When several findings require the same deployment value, define its input key,
+label, and description once. Reuse that definition in each finding's
+`requiredInputs`. Give distinct deployment values distinct keys.
+
 
 ## Overview
 

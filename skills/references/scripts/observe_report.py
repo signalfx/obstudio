@@ -362,17 +362,17 @@ def write_json(path: Path, data: dict[str, Any]) -> None:
 def selection_write_lock(
     path: Path,
     expected_boundary: tuple[Path, tuple[int, int]] | None = None,
-) -> Iterator[None]:
+) -> Iterator[tuple[Path, tuple[int, int]]]:
     path = Path(os.path.abspath(path))
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     if descriptor_atomic_writes_supported():
-        parent, *_ = open_output_parent(path, expected_boundary)
+        parent, _, _, _, parent_identity = open_output_parent(path, expected_boundary)
         try:
             descriptor = os.open(".otel-selection.lock", flags, 0o600, dir_fd=parent)
         finally:
             os.close(parent)
     else:
-        portable_parent_chain(path.parent)
+        parent_identity = portable_parent_chain(path.parent)[-1][1]
         if expected_boundary is not None:
             status = os.lstat(path.parent)
             if (status.st_dev, status.st_ino) != expected_boundary[1]:
@@ -390,7 +390,7 @@ def selection_write_lock(
                 fail("selection is being saved by another process; retry")
             time.sleep(0.025)
         acquired = True
-        yield
+        yield path.parent, parent_identity
     finally:
         if acquired:
             release_report_server_lock(descriptor)
@@ -398,9 +398,33 @@ def selection_write_lock(
             os.close(descriptor)
 
 
-def write_selection(path: Path, selection: dict[str, Any]) -> None:
-    with selection_write_lock(path):
-        write_json(path, selection)
+def save_cli_selection(path: Path, selection: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+    with selection_write_lock(path) as boundary:
+        directory, _ = boundary
+        descriptor = open_output_parent(path, boundary)[0] if descriptor_atomic_writes_supported() else None
+        try:
+            current = json.loads(read_report_file(descriptor, directory, path.name))
+        except (FileNotFoundError, UnicodeError, json.JSONDecodeError):
+            current = None
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+        if (
+            isinstance(current, dict)
+            and current.get("kind") == "otel-selection"
+            and current.get("audit_id") == selection["audit_id"]
+            and current.get("audit_sha256") == selection["audit_sha256"]
+            and "organization_values" in current
+        ):
+            saved = normalize_selection(current, report, str(path))
+            selection["schema_version"] = ORGANIZATION_SELECTION_SCHEMA_VERSION
+            selection["organization_values"] = {
+                **saved["organization_values"], **selection.get("organization_values", {}),
+            }
+        normalized = normalize_selection(selection, report)
+        writer = write_text_descriptor if descriptor_atomic_writes_supported() else write_text_portable
+        writer(path, json.dumps(normalized, indent=2, sort_keys=True) + "\n", boundary)
+        return normalized
 
 
 def load_flow(
@@ -487,7 +511,8 @@ def cmd_select(args: argparse.Namespace) -> int:
         if not separator or key in organization_values:
             fail("--org-value must use a unique KEY=VALUE for each input")
         organization_values[key] = supplied
-    selection = normalize_selection(
+    selection = save_cli_selection(
+        args.output,
         {
             "schema_version": (
                 ORGANIZATION_SELECTION_SCHEMA_VERSION
@@ -512,7 +537,6 @@ def cmd_select(args: argparse.Namespace) -> int:
         report,
     )
     approved_ids = selection["approved_ids"]
-    write_selection(args.output, selection)
     added = [finding_id for finding_id in approved_ids if finding_id not in raw_ids]
     print(
         f"wrote {args.output} ({len(approved_ids)} findings in scope"

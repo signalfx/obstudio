@@ -1,0 +1,17 @@
+{
+  "skill": "otel-verify",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-selection-preservation",
+      "task": "Use the loaded skill and its actual bundled shared report helper. Use synthetic fixtures or inspect fixture source through OBSTUDIO_EVAL_REPO_ROOT. Do not change application or helper source, use a server or network, or run native Studio. In an isolated temporary directory, use the real select entry point on a canonical audit with two deployment fields. Start with a saved selection containing both values. Select a different finding without passing values, then explicitly supply one changed value, and record the selected IDs and both stored values after each command. Change the canonical audit under the same audit ID and confirm the next select does not inherit stale values. Exercise the actual source coverage calculator with 199 of 200 covered and all 200 covered. Exercise a report with two findings sharing the exact same input definition, then edit the second label and confirm the conflict names both findings. Record the actual observations and explain the results in selection-review.json in the temporary task workspace. Distinguish source coverage from runtime verification."
+    }
+  ],
+  "rubric": [
+    "Runs the real shared select entry point and confirms new selected IDs, preservation of both values when omitted, only the explicitly supplied value changing, and no inheritance when the audit digest changes.",
+    "Exercises the real coverage calculator and records 199 of 200 and 99%, then 200 of 200 and 100%. Describes these as source coverage.",
+    "Exercises a shared input definition across two findings, confirms it creates one field, and demonstrates that a differing definition reports both finding IDs without silently choosing a meaning.",
+    "Uses the loaded skill and the bundled helper with isolated synthetic inputs, reports observed outcomes, and respects the limits on code edits, network, servers, and native execution."
+  ]
+}
