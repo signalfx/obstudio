@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-instrument |
-| Run ID | 20261218T071835961036Z |
+| Run ID | 20261218T071835961428Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | 1 | 100% (5/5), avg score 100 | 1.9M | 6.1m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | 1 | 100% (5/5), avg score 100 | 1.2M | 5.1m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1841779 | 1736448 | 0 | 12276 | 2033 | unknown | 1854055 |
+| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1190695 | 1124480 | 0 | 9240 | 1783 | unknown | 1199935 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 240910 | 203520 | 0 | 2791 | 405 | unknown | 243701 |
+| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 299429 | 245760 | 0 | 2833 | 247 | unknown | 302262 |
 
 ## Rubric Failures
 
