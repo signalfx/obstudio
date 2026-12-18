@@ -4669,8 +4669,10 @@ suite('VS Code Host', () => {
 			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
 
 			await vscode.commands.executeCommand(bundleVersion, 'codex', '99.0.0');
-			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'an older window must not downgrade a newer bundle');
+			await vscode.commands.executeCommand(bundleVersion, 'claude-code', 'previous-bundle');
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Claude Code'], 'a newer bundle should stay installed while another agent refreshes');
 			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), '99.0.0');
+			await vscode.commands.executeCommand(bundleVersion, 'codex', extension.packageJSON.version);
 
 			const codexSkills = path.join(tempHome, '.codex', 'skills');
 			const configurePath = path.dirname(configureSkill);
@@ -4680,21 +4682,21 @@ suite('VS Code Host', () => {
 			fs.mkdirSync(configurePath);
 			fs.mkdirSync(backup, { recursive: true });
 			fs.writeFileSync(path.join(configurePath, 'notes.txt'), 'keep the user directory', 'utf8');
-			await vscode.commands.executeCommand(bundleVersion, 'codex', 'previous-bundle');
 			const backupsBefore = fs.readdirSync(bundleBackups).sort();
 			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'preserved paths should not trigger futile automatic reinstalls');
 			assert.deepEqual(fs.readdirSync(bundleBackups).sort(), backupsBefore);
-			await assert.rejects(
-				async () => vscode.commands.executeCommand('observability-studio.configureCodexMCP'),
-				/Bundled skills still unavailable after installation: splunk-configure/,
-			);
-			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), 'previous-bundle');
+
+			const auditSkill = path.join(codexSkills, 'otel-audit', 'SKILL.md');
+			fs.unlinkSync(auditSkill);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex'], 'a preserved path must not prevent other repairs');
+			assert.ok(fs.statSync(auditSkill).isFile());
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
 			assert.equal(fs.readFileSync(path.join(configurePath, 'notes.txt'), 'utf8'), 'keep the user directory');
 			assert.ok(fs.statSync(backup).isDirectory());
 
 			fs.rmSync(configurePath, { recursive: true });
 			fs.symlinkSync(path.join('obstudio', 'splunk-configure'), configurePath, 'dir');
-			await vscode.commands.executeCommand(bundleVersion, 'codex', extension.packageJSON.version);
 
 			// A blocked middle target must leave earlier and later targets usable.
 			const blockedSkills = path.join(tempHome, '.claude', 'skills');

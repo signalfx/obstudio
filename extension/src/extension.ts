@@ -3887,23 +3887,19 @@ function needsAgentIntegrationUpdate(
 	context: vscode.ExtensionContext,
 	bundledSkills: readonly string[] | undefined,
 ): boolean {
+	if (getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching') {
+		return true;
+	}
 	const installedVersion = getStoredSkillsBundleVersion(context, spec.target);
 	const bundleVersion = getBundleVersion(context);
 	if (isNewerAgentSkillsBundle(installedVersion, bundleVersion)) {
 		return false;
 	}
 	const skillsRoot = spec.skillsRoot(os.homedir());
-	const missingSkills = bundledSkills === undefined ? undefined : missingAgentSkills(skillsRoot, bundledSkills);
-	const preserved = missingSkills?.find((name) => hasPreservedAgentSkillPath(skillsRoot, name));
-	if (preserved !== undefined) {
-		appendObserverOutputLine(`Could not refresh ${spec.label} skills. The installer preserves ${path.join(skillsRoot, preserved)} because a backup already exists.`);
-		return false;
-	}
-	return getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching' || agentSkillsBundleNeedsUpdate(
-		installedVersion,
-		bundleVersion,
-		missingSkills === undefined ? undefined : missingSkills.length === 0,
-	);
+	const noRepairableSkillsMissing = bundledSkills === undefined
+		? undefined
+		: missingAgentSkills(skillsRoot, bundledSkills).every((name) => hasPreservedAgentSkillPath(skillsRoot, name));
+	return agentSkillsBundleNeedsUpdate(installedVersion, bundleVersion, noRepairableSkillsMissing);
 }
 
 async function recordAgentIntegrationConfigFingerprint(
@@ -4094,7 +4090,14 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 		if (promptGeneration !== agentIntegrationPromptGeneration || observerEndpoints?.mcpUrl !== mcpUrl) {
 			return;
 		}
+		const canOfferInstall = (spec: AgentIntegrationSpec): boolean => (
+			getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching'
+			|| !isNewerAgentSkillsBundle(getStoredSkillsBundleVersion(context, spec.target), getBundleVersion(context))
+		);
 		const shownSpecs = detectedSpecs.filter((spec) => {
+			if (!canOfferInstall(spec)) {
+				return false;
+			}
 			const dismissed = context.globalState.get<boolean>(integrationPromptDismissalKey(spec.target)) === true;
 			if (!dismissed) {
 				return true;
@@ -4158,6 +4161,7 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 				true,
 				() => promptGeneration === agentIntegrationPromptGeneration
 					&& observerEndpoints?.mcpUrl === mcpUrl,
+				canOfferInstall,
 			).finally(() => {
 				agentIntegrationPromptInstallOperations.delete(promptInstall);
 			});
@@ -4263,17 +4267,16 @@ async function configureAgentMCPNow(
 		}
 		await recordAgentIntegrationConfigFingerprint(context, spec, mcpUrl, installedConfig);
 		await context.globalState.update(integrationPromptDismissalKey(target), undefined);
-		const bundledSkills = getBundledAgentSkills(context);
-		if (bundledSkills !== undefined) {
-			const missingSkills = missingAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills);
-			if (missingSkills.length > 0) {
-				throw new Error(`Bundled skills still unavailable after installation: ${missingSkills.join(', ')}.`);
-			}
-		}
-		// Record the bundle version so that future version changes trigger a re-install.
+		// The installed bundle can be current even if a user-owned discovery path hides a skill.
 		await recordSkillsBundleVersion(context, target);
 		outputChannel.appendLine(`${label} integration enabled for ${mcpUrl}`);
-		if (showSuccessMessage) {
+		const bundledSkills = getBundledAgentSkills(context);
+		const missingSkills = bundledSkills === undefined ? [] : missingAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills);
+		if (missingSkills.length > 0) {
+			const message = `${label} is connected. Bundled skills unavailable: ${missingSkills.join(', ')}.`;
+			outputChannel.appendLine(message);
+			void vscode.window.showWarningMessage(message);
+		} else if (showSuccessMessage) {
 			void vscode.window.showInformationMessage(
 				`${label} integration enabled. Restart ${label} to load the bundled skills.`,
 			);
