@@ -472,16 +472,7 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	report.Status = "BLOCKED"
 	for index := range report.Checks {
 		if err := ctx.Err(); err != nil {
-			for remaining := index; remaining < len(report.Checks); remaining++ {
-				check := &report.Checks[remaining]
-				check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: "verification interrupted before this check completed"})
-			}
-			if persist != nil {
-				if persistErr := persist(*report); persistErr != nil {
-					return errors.Join(err, persistErr)
-				}
-			}
-			return err
+			return persistInterruptedChecks(report, index, err, persist)
 		}
 		check := &report.Checks[index]
 		attempt := Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: check.Blocked}
@@ -546,6 +537,9 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 				}
 			}
 		}
+		if err := ctx.Err(); err != nil && attempt.Status == "BLOCKED" {
+			return persistInterruptedChecks(report, index, err, persist)
+		}
 		check.Attempts = append(history[check.ID], attempt)
 		if attempt.Status == "FAIL" {
 			report.Status = "FAIL"
@@ -557,6 +551,23 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 		}
 	}
 	return ctx.Err()
+}
+
+func persistInterruptedChecks(report *Verification, start int, interrupted error, persist func(Verification) error) error {
+	for index := start; index < len(report.Checks); index++ {
+		check := &report.Checks[index]
+		if status, _ := check.result(report.Bindings); status == "FAIL" {
+			report.Status = "FAIL"
+			continue
+		}
+		check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: "verification interrupted before this check completed"})
+	}
+	if persist != nil {
+		if err := persist(*report); err != nil {
+			return errors.Join(interrupted, err)
+		}
+	}
+	return interrupted
 }
 
 func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings, digests sourceDigests) ([]EvidenceFile, string) {
