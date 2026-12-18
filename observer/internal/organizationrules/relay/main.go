@@ -4,20 +4,26 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
 func main() {
-	if len(os.Args) != 4 {
-		log.Fatal("expected the socket directory, application address, and OTLP address")
+	if len(os.Args) != 5 {
+		log.Fatal("expected a socket directory, application address, OTLP address, and startup deadline")
 	}
 	sockets, application, otlp := os.Args[1], os.Args[2], os.Args[3]
+	deadline, err := strconv.ParseInt(os.Args[4], 10, 64)
+	if err != nil {
+		log.Fatal("invalid startup deadline")
+	}
 	telemetry, err := net.Listen("tcp", otlp)
 	if err != nil {
 		log.Fatal(err)
@@ -29,13 +35,12 @@ func main() {
 
 	// Publish the request socket only after the application accepts TCP.
 	// This readiness check sends no HTTP request to the application.
-	for {
-		connection, err := net.DialTimeout("tcp", application, 250*time.Millisecond)
-		if err == nil {
-			connection.Close()
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, deadline))
+	err = waitForTCP(ctx, application)
+	cancel()
+	if err != nil {
+		log.Print("application did not start listening before the verification deadline")
+		os.Exit(124)
 	}
 	requests, err := net.Listen("unix", filepath.Join(sockets, "app.sock"))
 	if err != nil {
@@ -43,6 +48,24 @@ func main() {
 	}
 	defer requests.Close()
 	forward(requests, "tcp", application, overflow)
+}
+
+func waitForTCP(ctx context.Context, address string) error {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	dialer := net.Dialer{Timeout: 250 * time.Millisecond}
+	for {
+		connection, err := dialer.DialContext(ctx, "tcp", address)
+		if err == nil {
+			connection.Close()
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func forward(listener net.Listener, network, address, overflow string) {

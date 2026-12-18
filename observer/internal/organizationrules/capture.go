@@ -3,6 +3,7 @@ package organizationrules
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -77,9 +78,18 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	proto := mediaType == "application/x-protobuf"
+	if err := c.ingest(r.URL.Path, mediaType == "application/x-protobuf", body); err != nil {
+		fail(err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte("{}"))
+}
+
+func (c *RawCapture) ingest(path string, proto bool, body []byte) error {
+	var err error
 	var ingest func()
-	switch r.URL.Path {
+	switch path {
 	case "/v1/traces":
 		var data ptrace.Traces
 		if proto {
@@ -111,18 +121,15 @@ func (c *RawCapture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ingest = func() { c.logs(data) }
 		}
 	default:
-		fail("unknown signal path")
-		return
+		return errors.New("unknown signal path")
 	}
 	if err != nil {
-		fail("malformed OTLP payload")
-		return
+		return errors.New("malformed OTLP payload")
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	ingest()
-	c.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte("{}"))
+	return nil
 }
 
 func (c *RawCapture) add(row Observation) {
