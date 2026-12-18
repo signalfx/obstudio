@@ -17,6 +17,7 @@ import (
 
 	"github.com/signalfx/obstudio/observer/internal/agenttest"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 	"github.com/signalfx/obstudio/observer/internal/skillpackage"
 )
 
@@ -478,7 +479,7 @@ func TestOrganizationRulesFailedSourceChangeKeepsPreviousSelection(t *testing.T)
 			if _, _, err := skillpackage.Import(workspace.Root, local); err != nil {
 				t.Fatal(err)
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/rules.yaml" {
 					w.WriteHeader(404)
 					return
@@ -557,7 +558,7 @@ func TestOrganizationRulesSetupRepairAndPinnedResolve(t *testing.T) {
 	if initial.Code != 200 || json.Unmarshal(initial.Body.Bytes(), &doc) != nil || doc.Setup.Status != "invalid_source" {
 		t.Fatal(initial.Code, initial.Body)
 	}
-	server := httptest.NewServer(http.NotFoundHandler())
+	server := ruletest.NewServer(t, http.NotFoundHandler())
 	defer server.Close()
 	cfg, _ := json.Marshal(organizationrules.SourceConfig{Mode: "remote", URL: server.URL + "/missing.yaml"})
 	failed := call("POST", "/source", string(cfg))
@@ -630,7 +631,7 @@ func TestConfluenceSourceAPIReturnsPartialDraftWithoutActivatingIt(t *testing.T)
 }
 
 func TestRepositoryDocumentSourceAPIRequestsConversionThenLoads(t *testing.T) {
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	remote := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("# Organization standard\nNever log credentials."))
 	}))
 	defer remote.Close()

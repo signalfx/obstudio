@@ -12,6 +12,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	gast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/text"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -98,9 +103,6 @@ func (w *Workspace) resolveRemoteURL(ctx context.Context, cfg SourceConfig) (Doc
 
 // Rules are identified by content, independently of their URL or file name.
 func (w *Workspace) resolveRemoteFile(ctx context.Context, cfg SourceConfig, raw []byte, origin RulesSource) (Document, error) {
-	if inspected := Inspect(raw); len(inspected.Diagnostics) == 0 || looksLikeRulesFile(raw) {
-		return w.activateSource(ctx, cfg, raw, origin)
-	}
 	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
 		return Document{}, setupFailure("invalid_document", "This file is not readable text. Use a text, Markdown, or HTML document.")
 	}
@@ -130,139 +132,56 @@ func (w *Workspace) resolveRemoteFile(ctx context.Context, cfg SourceConfig, raw
 	case "text/markdown":
 		format = "md"
 	}
-	return w.convertRemoteDocument(ctx, cfg, SourceDocument{Name: name, Format: format, Content: string(raw)}, origin)
+	source := SourceDocument{Name: name, Format: format, Content: string(raw)}
+	parsed, parseErr := decodeRulesDocument(raw)
+	if rulesNodeHasAPIVersion(&parsed) {
+		return w.activateInspectedSource(ctx, cfg, inspectDecodedRules(raw, &parsed, parseErr), origin)
+	}
+	if parseErr != nil && (rulesFileFormat(name, origin.mediaType) ||
+		bytes.Contains(raw, []byte("obstudio.rules/")) && !hasRemoteDocumentStructure(raw)) {
+		return Document{}, setupFailure("invalid_rules", "Remote rules could not be loaded. "+parseErr.Error())
+	}
+	return w.convertRemoteDocument(ctx, cfg, source, origin)
 }
 
-func looksLikeRulesFile(raw []byte) bool {
-	var document yaml.Node
-	if decodeRulesHeader(raw, &document) == nil {
-		return rulesNodeHasAPIVersion(&document)
+// Use the declared format for syntax errors only. A successful parse is
+// classified by its contents regardless of the filename or media type.
+func rulesFileFormat(name, mediaType string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".yaml", ".yml", ".json":
+		return true
 	}
-	text := strings.TrimPrefix(string(raw), "\ufeff")
-	firstNode := true
-	remainingBytes := 16 * MaxBytes
-	parsePrefix := func(input string) (yaml.Node, bool) {
-		var node yaml.Node
-		if len(input) > remainingBytes {
-			remainingBytes = 0
-			return node, false
-		}
-		remainingBytes -= len(input)
-		err := decodeRulesHeader([]byte(input), &node)
-		return node, err == nil
-	}
-	offset := 0
-	for _, line := range strings.Split(text, "\n") {
-		lineStart := offset
-		offset += len(line) + 1
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || trimmed == "---" || strings.HasPrefix(trimmed, "--- #") || strings.HasPrefix(trimmed, "%YAML ") || strings.HasPrefix(trimmed, "%TAG ") {
-			continue
-		}
-		if firstNode && strings.HasPrefix(trimmed, "{") {
-			return rulesFlowHasAPIVersion(text[lineStart+strings.Index(line, "{")+1:])
-		}
-		firstNode = false
-		key, _, _ := strings.Cut(trimmed, ":")
-		key = strings.Trim(strings.TrimSpace(strings.TrimPrefix(key, "?")), "\"'")
-		if key != "apiVersion" && !strings.Contains(trimmed, "obstudio.rules/") {
-			continue
-		}
-		if rulesVersionDeclaration(trimmed) && remainingBytes > 0 {
-			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-			// Check the key's YAML context; the original value is validated separately.
-			prefix := text[:lineStart] + indent + "apiVersion: obstudio.rules/detection\n"
-			if node, ok := parsePrefix(prefix); ok && rulesNodeHasAPIVersion(&node) {
-				return true
-			}
-		}
-		// Parse complete prefixes so quoted examples and root properties retain their context.
-		for end := min(offset, len(text)); remainingBytes > 0; {
-			if prefix, ok := parsePrefix(text[:end]); ok {
-				if rulesNodeHasAPIVersion(&prefix) {
-					return true
-				}
-				break
-			}
-			if end == len(text) {
-				break
-			}
-			next := strings.IndexByte(text[end:], '\n')
-			if next < 0 {
-				end = len(text)
-			} else {
-				end += next + 1
-			}
-		}
-		if remainingBytes == 0 {
-			return false
-		}
+	switch mediaType {
+	case "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml", "application/json":
+		return true
 	}
 	return false
 }
 
-// Parse complete root entries independently when a later value is malformed.
-func rulesFlowHasAPIVersion(text string) bool {
-	start, depth := 0, 0
-	var quote byte
-	comment := false
-	for i := 0; i < len(text); i++ {
-		char := text[i]
-		if comment {
-			comment = char != '\n'
-			continue
-		}
-		if quote != 0 {
-			if quote == '"' && char == '\\' {
-				i++
-			} else if char == quote {
-				if quote == '\'' && i+1 < len(text) && text[i+1] == '\'' {
-					i++
-				} else {
-					quote = 0
+func hasRemoteDocumentStructure(raw []byte) bool {
+	doc := goldmark.New(goldmark.WithExtensions(extension.Table)).Parser().Parse(text.NewReader(raw))
+	hasMarkup := false
+	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
+		switch block.(type) {
+		case *ast.FencedCodeBlock, *ast.HTMLBlock, *ast.Blockquote, *gast.Table:
+			hasMarkup = true
+		case *ast.Paragraph:
+			for i := 0; i < block.Lines().Len(); i++ {
+				line := block.Lines().At(i)
+				key, _, mapping := bytes.Cut(line.Value(raw), []byte(":"))
+				// A bare declaration can put its value on a later YAML line.
+				if mapping && bytes.Equal(bytes.Trim(bytes.TrimSpace(key), "\"'"), []byte("apiVersion")) {
+					return false
 				}
 			}
-			continue
-		}
-		switch char {
-		case '\'', '"':
-			if i == 0 || strings.ContainsRune(" \t\r\n,:{[", rune(text[i-1])) {
-				quote = char
-			}
-		case '#':
-			comment = i == 0 || strings.ContainsRune(" \t\r\n", rune(text[i-1]))
-		case '{', '[':
-			depth++
-		case '}', ']':
-			if depth > 0 {
-				depth--
-				continue
-			}
-			if char == '}' {
-				return flowEntryHasRulesAPIVersion(text[start:i])
-			}
-		case ',':
-			if depth == 0 {
-				if flowEntryHasRulesAPIVersion(text[start:i]) {
-					return true
+			for inline := block.FirstChild(); inline != nil; inline = inline.NextSibling() {
+				if inline.Kind() == ast.KindCodeSpan {
+					hasMarkup = true
 				}
-				start = i + 1
 			}
 		}
 	}
-	return flowEntryHasRulesAPIVersion(text[start:])
-}
-
-func hasRulesAPIVersion(raw []byte) bool {
-	var node yaml.Node
-	return decodeRulesHeader(raw, &node) == nil && rulesNodeHasAPIVersion(&node)
-}
-
-func decodeRulesHeader(raw []byte, node *yaml.Node) error {
-	if normalized, err := rulesYAMLInput(raw); err == nil {
-		raw = normalized
-	}
-	return yaml.Unmarshal(raw, node)
+	return hasMarkup
 }
 
 func rulesNodeHasAPIVersion(node *yaml.Node) bool {
@@ -271,30 +190,15 @@ func rulesNodeHasAPIVersion(node *yaml.Node) bool {
 	}
 	mapping := node.Content[0].Content
 	for index := 0; index+1 < len(mapping); index += 2 {
-		var key, version string
-		if mapping[index].Decode(&key) == nil && key == "apiVersion" &&
-			mapping[index+1].Decode(&version) == nil && strings.HasPrefix(version, "obstudio.rules/") {
-			return true
+		key, value := mapping[index], mapping[index+1]
+		if key.Kind == yaml.ScalarNode && key.Value == "apiVersion" {
+			if value.Kind == yaml.AliasNode && value.Alias != nil {
+				value = value.Alias
+			}
+			if value.Kind == yaml.ScalarNode && strings.HasPrefix(value.Value, "obstudio.rules/") {
+				return true
+			}
 		}
 	}
 	return false
-}
-
-func rulesVersionDeclaration(line string) bool {
-	key, value, ok := strings.Cut(line, ":")
-	return ok && strings.Trim(strings.TrimSpace(key), "\"'") == "apiVersion" && strings.HasPrefix(strings.TrimLeft(strings.TrimSpace(value), "\"'"), "obstudio.rules/")
-}
-
-func flowEntryHasRulesAPIVersion(entry string) bool {
-	for _, line := range strings.Split(entry, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if rulesVersionDeclaration(trimmed) {
-			return true
-		}
-		break
-	}
-	return hasRulesAPIVersion([]byte("{" + entry + "\n}"))
 }

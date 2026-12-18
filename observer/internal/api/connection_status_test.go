@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 	"github.com/zalando/go-keyring"
 )
 
@@ -27,7 +28,7 @@ func (s savedAPICredentials) Delete(service, id string) error     { delete(s, se
 func TestConnectionStatusAndDisconnectAPI(t *testing.T) {
 	for _, provider := range []string{"github", "gitlab", "confluence"} {
 		t.Run(provider, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/user") {
 					w.WriteHeader(403)
 					return

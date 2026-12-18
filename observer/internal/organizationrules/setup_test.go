@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestRulesSetupOptionalRequiredAndLocal(t *testing.T) {
@@ -112,7 +113,7 @@ func TestRulesSetupRemoteRetryAndIdentity(t *testing.T) {
 	var calls atomic.Int32
 	var code atomic.Int32
 	code.Store(401)
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		rw.WriteHeader(int(code.Load()))
 		_, _ = rw.Write([]byte(sourceRulesA))
@@ -167,7 +168,7 @@ func TestRulesSetupRemoteRetryAndIdentity(t *testing.T) {
 func TestRulesSetupEnvironmentRepairDoesNotPretendToRetestAccess(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_PROVIDER", "gitlab")
 	t.Setenv("OBSTUDIO_RULES_TOKEN", "")
-	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { rw.WriteHeader(403) }))
+	server := ruletest.NewServer(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { rw.WriteHeader(403) }))
 	defer server.Close()
 	t.Setenv("OBSTUDIO_RULES_SERVER_URL", server.URL)
 	w := NewWorkspace(t.TempDir())
@@ -191,7 +192,7 @@ func TestRulesSetupEnvironmentRepairDoesNotPretendToRetestAccess(t *testing.T) {
 
 func TestRulesSourceFailedSelectionRestoresMissingSettings(t *testing.T) {
 	w := NewWorkspace(t.TempDir())
-	server := httptest.NewServer(http.NotFoundHandler())
+	server := ruletest.NewServer(t, http.NotFoundHandler())
 	defer server.Close()
 	doc, err := w.SelectSource(context.Background(), SourceConfig{Mode: "remote", URL: server.URL + "/rules.yaml"}, server.URL)
 	if err != nil || doc.SourceError == "" || doc.Diagnostics == nil {
