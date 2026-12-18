@@ -34,13 +34,28 @@ func TestFinalVerificationReadFailurePreservesOnlyCurrentFailedResults(t *testin
 		{"changed input after fail", "FAIL", "BLOCKED", errors.New("audit inputs are stale")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			report := organizationrules.Verification{Status: tt.status}
-			recordFinalVerificationReadFailure(&report, tt.err)
+			report := organizationrules.Verification{Status: tt.status, Checks: []organizationrules.RequiredCheck{{ID: "required"}}}
+			recordFinalVerificationReadFailure(&report, organizationrules.Bindings{}, tt.err)
 			if report.Status != tt.want || report.ChecksStatus != tt.want || report.ChecksReason == "" {
 				t.Fatalf("summary = %q, checks = %q (%q), want %q", report.Status, report.ChecksStatus, report.ChecksReason, tt.want)
 			}
 		})
 	}
+	t.Run("unreadable audit records a known binding change", func(t *testing.T) {
+		report := organizationrules.Verification{Status: "FAIL", Bindings: organizationrules.Bindings{Code: "old"}}
+		current := organizationrules.Bindings{Code: "current"}
+		recordFinalVerificationReadFailure(&report, current, errors.New("audit needs a refresh"))
+		if report.CurrentBindings == nil || *report.CurrentBindings != current || report.Status != "BLOCKED" {
+			t.Fatal("stale runtime evidence is still current", report)
+		}
+	})
+	t.Run("canceled guidance only run leaves no runtime blocker", func(t *testing.T) {
+		report := organizationrules.Verification{Status: "BLOCKED"}
+		recordFinalVerificationReadFailure(&report, organizationrules.Bindings{}, context.Canceled)
+		if report.ChecksStatus != "" {
+			t.Fatal("guidance-only cancellation recorded runtime work", report.ChecksStatus)
+		}
+	})
 }
 
 func (s *interruptedVerificationSource) Revision(ctx context.Context, project string) (string, error) {
