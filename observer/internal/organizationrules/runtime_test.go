@@ -633,6 +633,29 @@ func TestTypedRuntimeCanceledRetryRejectsFailureFromChangedSource(t *testing.T) 
 	}
 }
 
+type interruptedRuntimeInventory struct {
+	testSourceAdapter
+	cancel context.CancelFunc
+}
+
+func (s interruptedRuntimeInventory) Files(ctx context.Context, _ string) ([]string, error) {
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+func TestRuntimeCanceledSourceScanStillRecognizesChangedRevision(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx = WithSourceAdapter(ctx, interruptedRuntimeInventory{
+		testSourceAdapter: testSourceAdapter{revision: "new"},
+		cancel:            cancel,
+	})
+	_, reason, changed := runtimeSourceReason(ctx, t.TempDir(), Bindings{Commit: "old"}, nil)
+	if !changed || reason != runtimeSourceChangedReason || !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatalf("source scan = %q, changed = %v, context = %v", reason, changed, ctx.Err())
+	}
+}
+
 func TestRuntimeCanceledWithoutTypedChecksLeavesWrittenReviewPending(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
