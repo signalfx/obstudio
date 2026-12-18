@@ -267,6 +267,7 @@ func (w *Workspace) SelectSource(ctx context.Context, cfg SourceConfig, baseURL 
 		w.SetConversionContext(ctx, *converted)
 		storedConversion = converted
 	}
+	selectedOrigin := doc.RulesSource
 	if loadErr == nil && doc.Exists {
 		if err := ctx.Err(); err != nil {
 			loadErr = err
@@ -294,7 +295,8 @@ func (w *Workspace) SelectSource(ctx context.Context, cfg SourceConfig, baseURL 
 				return Document{}, err
 			}
 			if cfg.Mode == "remote" && doc.Exists {
-				_, loadErr = w.activateSourceLocked(cfg, doc, *doc.RulesSource)
+				doc.RulesSource = selectedOrigin
+				_, loadErr = w.activateSourceLocked(cfg, doc, *selectedOrigin)
 				if loadErr != nil {
 					if err := w.restoreSourceSettings(previous); err != nil {
 						return Document{}, err
