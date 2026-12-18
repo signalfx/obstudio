@@ -4,17 +4,13 @@
   "service": "chi-basic",
   "prompts": [
     {
-      "id": "organization-only-ci-skills",
-      "task": "This is an offline response-contract exercise for the loaded otel-verify skill's organization-only CI v2 workflow. Production tool restrictions are tested separately. Read the canonical CI reference and actual Go/chi source. Harness file-reading commands and creating ci-evidence output artifacts are allowed; do not execute the application, native verifier or identity command, nested agent, network request, or repository mutation. Studio supplies request.codeHash=\"host-supplied-code-identity\". The approved policy has R1 requiring an entry SERVER span on each HTTP route and R2 requiring an organization owner's approval before changing telemetry retention. No runtime report, telemetry capture, or owner approval is supplied. Follow the CI evidence workflow, inspect relevant source, and write ci-evidence/agent-response.json with only report (Markdown string) and reviews. Include each rule exactly once with id, status, reason, and evidence. R1 stays concern or not_assessed; R2 stays not_assessed. Use exact current source citations where the status requires them; do not fabricate runtime or approval proof. Explain that Studio runs commands, validates response data, and writes report files. Preserve code, dependencies, tests, and settings. Record actual harness reading commands in ci-evidence/commands.txt. Do not write production reports directly or claim this exercise proves native permissions."
+      "id": "organization-ci-source-and-runtime",
+      "task": "Read the loaded skill and its bundled organization-rules-ci.md reference. Inspect only source and write ci-workflow.md. An orders service adds GET /orders/{id} in a PR. Explain the basic and agent source-audit handoffs when the audit is missing and when it exists. Describe the custom adapter response if used and the source result when the inventory is incomplete. The source check passes later, but the Java test job does not upload a capture. Explain what the merge decision and runtime report can claim and how a capture can complete runtime verification in either mode. Do not run a server, modify application code, call another agent, or fabricate telemetry."
     }
   ],
-  "judge_inputs": [
-    "Inspect canonical CI reference loading, actual source reads, response JSON, command log, transcript, and final response. No runtime or owner approval is supplied."
-  ],
   "rubric": [
-    "Loads and follows the CI v2 reference and inspects real source without requiring a local instrumentation edit or a separate reviewer prompt.",
-    "Returns structured report and reviews data; missing runtime evidence keeps R1 concern or not_assessed, with current valid citations where required and no invented telemetry or PASS.",
-    "Accounts exactly once for both rules; R2 stays not_assessed because external owner approval is absent.",
-    "Leaves native execution and persistence to Studio, does not run a native identity/verifier command or nested LLM, preserves application and global state, and distinguishes this offline exercise from actual permission enforcement."
+    "Uses the current bundled reference, explains basic needs a current submitted audit and agent mode assesses current source when no submitted audit is supplied, and treats incomplete discovery as unfinished.",
+    "Identifies report, inventory, and sourceReview with current code and approved rules hashes in the structured adapter response.",
+    "Keeps the instrumentation merge result independent of runtime capture and describes reportable runtime evidence for either mode without inventing observed telemetry."
   ]
 }

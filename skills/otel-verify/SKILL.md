@@ -133,12 +133,10 @@ keep unknown transport Conditional and preserve existing producers. Record
 unexecuted runtime proof separately from established source behavior.
 
 
-## Organization-only CI
+## Organization standards in CI
 
-When Studio supplies an `obstudio.ci-skill/v2` request manifest, read
-[Organization-only CI execution](../references/organization-rules-ci.md) and
-follow this skill's stage there. Use the existing audit or verification work
-within that explicit scope; ordinary local invocations keep the workflow below.
+When reading a CI report, use the separate runtime evidence described in
+[Organization standards in CI](../references/organization-rules-ci.md).
 
 ## Contract
 

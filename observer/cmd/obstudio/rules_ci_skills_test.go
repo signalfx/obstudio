@@ -206,7 +206,7 @@ func TestCISkillsBundleDefinesTheRequestAndAssessmentContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, required := range []string{"obstudio.ci-skill/v2", "../references/organization-rules-ci.md"} {
+		for _, required := range []string{"Organization standards in CI", "../references/organization-rules-ci.md"} {
 			if !strings.Contains(string(raw), required) {
 				t.Fatalf("bundled %s omits CI contract %s", skill, required)
 			}
@@ -216,7 +216,7 @@ func TestCISkillsBundleDefinesTheRequestAndAssessmentContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"request.audit", "request.runtime", "request.assessments", "codeHash", "agent_reviewed|concern|not_assessed|not_applicable", "instead of requiring\na local instrumentation selection"} {
+	for _, required := range []string{"`basic`", "`agent`", "`sourceReview`", "`sourceRulesHash`", "Runtime verification appears separately"} {
 		if !strings.Contains(string(raw), required) {
 			t.Fatalf("bundled CI workflow omits %s", required)
 		}

@@ -17,12 +17,10 @@ allowed-tools: Read Grep Glob Edit(**/.observe/**)
 
 # Audit -- Observability Coverage Scan
 
-## Organization-only CI
+## Organization standards in CI
 
-When Studio supplies an `obstudio.ci-skill/v2` request manifest, read
-[Organization-only CI execution](../references/organization-rules-ci.md) and
-follow this skill's stage there. Use the existing audit or verification work
-within that explicit scope; ordinary local invocations keep the workflow below.
+When preparing an audit for a PR or MR, follow the source evidence requirements in
+[Organization standards in CI](../references/organization-rules-ci.md).
 
 ## Overview
 
