@@ -636,6 +636,19 @@ func TestTypedRuntimeCanceledRetryRejectsFailureFromChangedSource(t *testing.T) 
 	}
 }
 
+func TestRuntimeCanceledWithoutTypedChecksLeavesWrittenReviewPending(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	report := Verification{Status: "BLOCKED"}
+	err := RunChecks(ctx, t.TempDir(), &report, TestInputs{}, RuntimeConfig{TimeoutSeconds: 1}, func(Verification) error {
+		t.Fatal("no typed runtime checks to save")
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || report.ChecksStatus != "" {
+		t.Fatalf("checks = %q, error = %v, want no runtime result and cancellation", report.ChecksStatus, err)
+	}
+}
+
 func TestRuntimePersistsNonfiniteCaptureAsBlockedAndKeepsEveryAttempt(t *testing.T) {
 	file, inventory, bindings, _ := verificationFixture(t)
 	bindings = runtimeSourceBindings(t, "../..", bindings)
