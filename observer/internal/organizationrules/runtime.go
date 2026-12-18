@@ -231,11 +231,12 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	digests := make(sourceDigests)
 	var sourceFiles []EvidenceFile
 	sourceReason := ""
+	sourceChanged := false
 	if config.Isolation != "" && config.Isolation != "process" {
 		sourceReason = "container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application"
 	}
 	if sourceReason == "" && len(report.Checks) > 0 {
-		sourceFiles, sourceReason = runtimeSourceReason(ctx, directory, report.Bindings, digests)
+		sourceFiles, sourceReason, sourceChanged = runtimeSourceReason(ctx, directory, report.Bindings, digests)
 	}
 	if report.routeInventory != nil && report.routeInventory.CodeHash != report.Bindings.Code {
 		sourceReason = "audit route inventory describes different code; refresh audit"
@@ -256,7 +257,7 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	report.Status = "BLOCKED"
 	for index := range report.Checks {
 		if err := ctx.Err(); err != nil {
-			return persistInterruptedChecks(report, index, err, persist)
+			return persistInterruptedChecks(report, index, sourceChanged, err, persist)
 		}
 		check := &report.Checks[index]
 		attempt := Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: check.Blocked}
@@ -302,8 +303,9 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 			} else if config.Sampling != "always_on" {
 				attempt.Reason = "application sampling configuration must be always_on"
 			} else {
-				if _, changed := runtimeSourceReason(ctx, directory, report.Bindings, digests); changed != "" {
+				if _, changed, mismatch := runtimeSourceReason(ctx, directory, report.Bindings, digests); changed != "" {
 					sourceReason = changed
+					sourceChanged = mismatch
 					attempt.Reason = changed
 				} else {
 					capture, err := captureRequest(ctx, directory, app, *request, check.Target, report.routeInventory, config)
@@ -311,8 +313,9 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 					if err != nil {
 						attempt.Reason = err.Error()
 					} else {
-						if _, changed := runtimeSourceReason(ctx, directory, report.Bindings, digests); changed != "" {
+						if _, changed, mismatch := runtimeSourceReason(ctx, directory, report.Bindings, digests); changed != "" {
 							sourceReason = changed
+							sourceChanged = mismatch
 							attempt.Reason = changed
 						} else {
 							attempt.Status, attempt.Reason = Evaluate(*check, capture)
@@ -322,7 +325,7 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 			}
 		}
 		if err := ctx.Err(); err != nil && attempt.Status == "BLOCKED" {
-			return persistInterruptedChecks(report, index, err, persist)
+			return persistInterruptedChecks(report, index, sourceChanged, err, persist)
 		}
 		check.Attempts = append(history[check.ID], attempt)
 		if attempt.Status == "FAIL" {
@@ -334,17 +337,28 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 			}
 		}
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return persistInterruptedChecks(report, len(report.Checks), sourceChanged, err, persist)
+	}
+	return nil
 }
 
-func persistInterruptedChecks(report *Verification, start int, interrupted error, persist func(Verification) error) error {
+func persistInterruptedChecks(report *Verification, start int, sourceChanged bool, interrupted error, persist func(Verification) error) error {
+	if sourceChanged {
+		report.Status = "BLOCKED"
+	}
 	for index := start; index < len(report.Checks); index++ {
 		check := &report.Checks[index]
-		if status, _ := check.result(report.Bindings); status == "FAIL" {
+		if status, _ := check.result(report.Bindings); !sourceChanged && status == "FAIL" {
 			report.Status = "FAIL"
 			continue
 		}
 		check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: "verification interrupted before this check completed"})
+	}
+	report.ChecksStatus = report.Status
+	report.ChecksReason = "verification interrupted before finalizing results"
+	if report.Status == "BLOCKED" {
+		report.Reason = report.ChecksReason
 	}
 	if persist != nil {
 		if err := persist(*report); err != nil {
@@ -354,15 +368,15 @@ func persistInterruptedChecks(report *Verification, start int, interrupted error
 	return interrupted
 }
 
-func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings, digests sourceDigests) ([]EvidenceFile, string) {
+func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings, digests sourceDigests) ([]EvidenceFile, string, bool) {
 	files, code, revision, err := sourceIdentity(ctx, directory, digests)
 	if err != nil {
-		return nil, "audited source identity is unavailable: " + err.Error()
+		return nil, "audited source identity is unavailable: " + err.Error(), false
 	}
 	if code != bindings.Code || revision != bindings.Commit {
-		return nil, "audited source changed since planning; refresh audit and verification inputs"
+		return nil, "audited source changed since planning; refresh audit and verification inputs", true
 	}
-	return files, ""
+	return files, "", false
 }
 
 func captureRequest(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, inventory *Inventory, config RuntimeConfig) (Capture, error) {
