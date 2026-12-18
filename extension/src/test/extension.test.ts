@@ -2261,7 +2261,7 @@ test('managed startup strips obsolete control credentials and public endpoints',
 
 test('agent integration install writes a credential-free local MCP endpoint', () => {
 	const source = fs.readFileSync(path.join(extensionRoot, 'src', 'extension.ts'), 'utf8');
-	const configureStart = source.indexOf('async function queueAgentIntegrationConfiguration(');
+	const configureStart = source.indexOf('async function queueAgentIntegrationConfiguration<');
 	const configureEnd = source.indexOf('\nfunction execFile(', configureStart);
 	assert.notEqual(configureStart, -1);
 	assert.notEqual(configureEnd, -1);
@@ -2297,10 +2297,9 @@ test('automatic agent refresh removes stale authentication before prompting', ()
 	const refreshHandling = source.slice(refreshStart, refreshEnd);
 	assert.match(refreshHandling, /needsAgentIntegrationUpdate\(spec, mcpUrl, context, bundledSkills\)/);
 	assert.match(refreshHandling, /shouldRefreshOwnedAgentIntegrationConfig\(/);
-	assert.match(refreshHandling, /const refreshable = specs\.filter\(shouldRefresh\)/);
 	assert.match(
 		refreshHandling,
-		/await configureDetectedAgentIntegrations\([\s\S]*?observerEndpoints\?\.mcpUrl === mcpUrl,[\s\S]*?shouldRefresh/,
+		/await configureDetectedAgentIntegrations\(\s*context,\s*specs,[\s\S]*?observerEndpoints\?\.mcpUrl === mcpUrl,\s*shouldRefresh/,
 	);
 	assert.doesNotMatch(refreshHandling, /controlToken|healthProof/);
 });

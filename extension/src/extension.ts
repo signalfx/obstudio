@@ -4015,7 +4015,7 @@ function refreshOwnedAgentIntegrationConfig(
 
 	const previousRefresh = agentIntegrationRefreshOperation?.promise;
 	const runRefresh = async (): Promise<string[]> => {
-		if (observerEndpoints?.mcpUrl !== mcpUrl) {
+		if (observerEndpoints?.mcpUrl !== mcpUrl || specs.length === 0) {
 			return [];
 		}
 		const shouldRefresh = (spec: AgentIntegrationSpec): boolean => (
@@ -4025,14 +4025,9 @@ function refreshOwnedAgentIntegrationConfig(
 				readAgentIntegrationManagedConfig(spec),
 			)
 		);
-		const refreshable = specs.filter(shouldRefresh);
-		if (refreshable.length === 0) {
-			return [];
-		}
-
 		const refreshed = await configureDetectedAgentIntegrations(
 			context,
-			refreshable,
+			specs,
 			false,
 			true,
 			() => observerEndpoints?.mcpUrl === mcpUrl,
