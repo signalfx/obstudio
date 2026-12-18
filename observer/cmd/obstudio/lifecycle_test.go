@@ -21,6 +21,7 @@ import (
 
 	"github.com/signalfx/obstudio/observer/internal/api"
 	"github.com/signalfx/obstudio/observer/internal/credentials"
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 )
 
@@ -928,7 +929,9 @@ func TestManagedLifecycleRealBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	previewPath := filepath.Join(home, "preview.json")
-	startEnv := append(append([]string{}, baseEnv...), "OBSTUDIO_ENV_FILE="+envFile, "OBSTUDIO_DASHBOARDS_PREVIEW="+previewPath)
+	workspaceRoot := t.TempDir()
+	rulesRoot := t.TempDir()
+	startEnv := append(append([]string{}, baseEnv...), "OBSTUDIO_ENV_FILE="+envFile, "OBSTUDIO_DASHBOARDS_PREVIEW="+previewPath, "OBSTUDIO_WORKSPACE_ROOT="+workspaceRoot, "OBSTUDIO_RULES_WORKSPACE_ROOT="+rulesRoot)
 	runIn := func(dir string, env []string, args ...string) (string, error) {
 		command := exec.Command(binary, args...)
 		command.Env = env
@@ -965,6 +968,39 @@ func TestManagedLifecycleRealBinary(t *testing.T) {
 	if httpPort == 0 || failedStarts != 1 {
 		t.Fatalf("concurrent starts: successful port %d, failed starts %d", httpPort, failedStarts)
 	}
+	rulesYAML := "apiVersion: obstudio.rules/v1alpha4\nscope: organization\nrules: []\nguidance:\n  - id: G-PRIVACY\n    text: Never log credentials\n    review: agent\n"
+	rulesBody, err := json.Marshal(map[string]string{"yaml": rulesYAML, "expectedHash": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rulesClient := &http.Client{Timeout: 5 * time.Second}
+	savedRules, err := rulesClient.Post(fmt.Sprintf("http://127.0.0.1:%d/api/organization/rules/save", httpPort), "application/json", strings.NewReader(string(rulesBody)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedRules.Body.Close()
+	if savedRules.StatusCode != http.StatusOK {
+		t.Fatalf("save rules: %s", savedRules.Status)
+	}
+	assertSavedRules := func(port int) {
+		t.Helper()
+		response, err := rulesClient.Get(fmt.Sprintf("http://127.0.0.1:%d/api/organization/rules", port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var doc organizationrules.Document
+		if err := json.NewDecoder(response.Body).Decode(&doc); err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusOK || !doc.Exists || doc.YAML != rulesYAML || doc.Hash != organizationrules.Digest([]byte(rulesYAML)) || doc.Path != filepath.Join(rulesRoot, organizationrules.ProjectPath) || len(doc.Diagnostics) != 0 {
+			t.Fatalf("saved rules were not loaded from Studio's workspace: %+v", doc)
+		}
+		if _, err := os.Stat(filepath.Join(workspaceRoot, organizationrules.ProjectPath)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("rules were written into the application workspace: %v", err)
+		}
+	}
+	assertSavedRules(httpPort)
 	missingEnv := filepath.Join(t.TempDir(), "missing.env")
 	if output, err := run(baseEnv, "restart", "--env-file", missingEnv); err == nil || !strings.Contains(output, "load env file") {
 		t.Fatalf("restart with missing env = %v, output %q", err, output)
@@ -986,6 +1022,7 @@ func TestManagedLifecycleRealBinary(t *testing.T) {
 	if output, err := run(baseEnv, "status"); err != nil || !strings.Contains(output, fmt.Sprintf(":%d", restartedPort)) {
 		t.Fatalf("status after restart: %v\n%s", err, output)
 	}
+	assertSavedRules(restartedPort)
 	state, err := readSharedObserverState(filepath.Join(home, sharedObserverStateDirName, managedControlFileName))
 	if err != nil {
 		t.Fatal(err)

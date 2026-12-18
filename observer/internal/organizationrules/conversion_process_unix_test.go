@@ -11,26 +11,16 @@ import (
 	"strings"
 	"testing"
 	"time"
-)
 
-const codexPreflightFixture = `if [ "$1" = "app-server" ]; then
-  read -r initialize
-  printf '%s\n' '{"id":1,"result":{}}'
-  read -r initialized
-  read -r config
-  printf '%s\n' '{"id":2,"result":{"config":{}}}'
-  read -r requirements
-  printf '%s\n' '{"id":3,"result":{"requirements":null}}'
-  exit
-fi
-`
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
+)
 
 func TestGuidanceAttemptsRecordConfiguredAndSafeModeContexts(t *testing.T) {
 	root, bindings, items := guidanceFixture(t)
 	directory := t.TempDir()
 	const decision = `{"reviews":[{"id":"G-PRIVACY","status":"concern","reason":"Request headers reach the logger","evidence":[{"path":"app.py","line":2,"quote":"logger.info(request.headers['Authorization'])"}]}]}`
 	codex := directory + "/codex"
-	script := "#!/bin/sh\n" + codexPreflightFixture + "output=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"--output-last-message\" ]; then shift; output=\"$1\"; fi\n shift\ndone\n/bin/cat >/dev/null\n/bin/cat >\"$output\" <<'REVIEW_JSON'\n" + decision + "\nREVIEW_JSON\n"
+	script := "#!/bin/sh\n" + agenttest.CodexPreflight + "output=\"\"\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"--output-last-message\" ]; then shift; output=\"$1\"; fi\n shift\ndone\n/bin/cat >/dev/null\n/bin/cat >\"$output\" <<'REVIEW_JSON'\n" + decision + "\nREVIEW_JSON\n"
 	if err := os.WriteFile(codex, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +167,7 @@ func TestAgentDraftModelReadsBothAgentFormatsAndSanitizesFailures(t *testing.T) 
 	directory := t.TempDir()
 	t.Setenv("PATH", directory)
 	t.Setenv("CODEX_HOME", t.TempDir())
-	script := "#!/bin/sh\n" + codexPreflightFixture + `output=""
+	script := "#!/bin/sh\n" + agenttest.CodexPreflight + `output=""
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "--output-last-message" ]; then shift; output="$1"; fi
   shift

@@ -28,6 +28,7 @@ import (
 	"github.com/signalfx/obstudio/observer/internal/freeaccount"
 	"github.com/signalfx/obstudio/observer/internal/localguard"
 	"github.com/signalfx/obstudio/observer/internal/mcp"
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"github.com/signalfx/obstudio/observer/internal/otlp"
 	"github.com/signalfx/obstudio/observer/internal/store"
 	"github.com/signalfx/obstudio/observer/internal/validator"
@@ -95,6 +96,9 @@ func newRootCmd(config *runConfig) *cobra.Command {
 		Version: version,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			if err := loadConfiguredEnvFile(config.envFile); err != nil {
+				return err
+			}
+			if err := applyEditorEnvironmentDefaults(); err != nil {
 				return err
 			}
 			resolved := resolveRunConfig(*config)
@@ -266,6 +270,11 @@ func run(config runConfig) error {
 	stopManaged := make(chan struct{}, 1)
 	freeAccountSubmitter := freeaccount.New(freeaccount.Config{})
 	mux := http.NewServeMux()
+	rulesWorkspace := organizationrules.NewWorkspace(envOr("OBSTUDIO_RULES_WORKSPACE_ROOT", envOr("OBSTUDIO_WORKSPACE_ROOT", "")))
+	var rulesActivity api.RulesActivity
+	if idle != nil {
+		rulesActivity = idle.begin
+	}
 	api.Register(mux, s, v, validatorManager, api.ServerInfo{
 		Kind:          "obstudio",
 		APIVersion:    "v1",
@@ -285,7 +294,7 @@ func run(config runConfig) error {
 		MCPURL: observerState.MCPURL,
 	}, splunkExportController, splunkTracesController,
 		newSplunkExportConfigurationRefresher(splunkExportController, splunkTracesController, connectionSettings),
-		freeAccountSubmitter, userConfig.api, userConfig.status, api.SplunkCloudSettingsSaver(connectionSettings.SaveCloud), api.SplunkCloudPreferencesSaver(connectionSettings.SaveCloudPreferences), api.SplunkCloudStorageManaged(connectionSettings.CloudStorageManaged), api.SplunkCloudCleanupPending(connectionSettings.CloudCleanupPending),
+		freeAccountSubmitter, rulesWorkspace, rulesActivity, userConfig.api, userConfig.status, api.SplunkCloudSettingsSaver(connectionSettings.SaveCloud), api.SplunkCloudPreferencesSaver(connectionSettings.SaveCloudPreferences), api.SplunkCloudStorageManaged(connectionSettings.CloudStorageManaged), api.SplunkCloudCleanupPending(connectionSettings.CloudCleanupPending),
 		api.SplunkLogsSettings{Controller: logsController, Save: connectionSettings.SaveLogs, SavePreferences: connectionSettings.SaveLogsPreferences, HasCredential: connectionSettings.HasLogsCredential, CleanupPending: connectionSettings.LogsCleanupPending, Refresh: func() error { return connectionSettings.RefreshLogs(logsController) }})
 	mux.Handle("POST /otel/v1/traces", rcv.HTTPHandler())
 	mux.Handle("POST /v2/trace/otlp", rcv.HTTPHandler())
@@ -466,6 +475,26 @@ func loadConfiguredEnvFile(flagValue string) error {
 		return err
 	}
 	log.Printf("loaded env file: %s", path)
+	return nil
+}
+
+// Editor discoveries are fallbacks: explicit shell and env-file settings win.
+func applyEditorEnvironmentDefaults() error {
+	if strings.TrimSpace(os.Getenv("OBSTUDIO_RULES_WORKSPACE_ROOT")) == "" {
+		if root := os.Getenv("OBSTUDIO_WORKSPACE_ROOT"); strings.TrimSpace(root) != "" {
+			if err := os.Setenv("OBSTUDIO_RULES_WORKSPACE_ROOT", root); err != nil {
+				return err
+			}
+		}
+	}
+	for _, suffix := range []string{"RULES_WORKSPACE_ROOT", "CODEX_PATH", "CLAUDE_PATH"} {
+		key := "OBSTUDIO_" + suffix
+		if value := os.Getenv("OBSTUDIO_EDITOR_DEFAULT_" + suffix); strings.TrimSpace(os.Getenv(key)) == "" && value != "" {
+			if err := os.Setenv(key, value); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

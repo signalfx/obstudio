@@ -147,6 +147,8 @@ func classifyActivity(r *http.Request) activityKind {
 	switch {
 	case r.Method == http.MethodPost && (path == "/mcp" || path == "/v2/trace/otlp" || strings.HasPrefix(path, "/otel/")):
 		return activityTracked
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/organization/rules/"):
+		return activityTracked
 	case path == managedStopPath:
 		return activityIgnored
 	case r.Method == http.MethodGet && path == "/mcp":

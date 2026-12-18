@@ -243,9 +243,11 @@ describe("capability-off-surfaces", () => {
       const tablist = screen.getByRole("tablist", { name: "Splunk Observability Studio sections" });
       document.getElementById("tab-cloud")!.focus();
       fireEvent.keyDown(tablist, { key: "ArrowRight" });
+      expect(selected("tab-rules")).toBe(true);
+      fireEvent.keyDown(tablist, { key: "ArrowRight" });
       expect(selected("tab-overview")).toBe(true);
       fireEvent.keyDown(tablist, { key: "End" });
-      expect(selected("tab-cloud")).toBe(true);
+      expect(selected("tab-rules")).toBe(true);
 
       act(() => notifyConfigRefresh());
       act(() => notifyConfigRefresh());

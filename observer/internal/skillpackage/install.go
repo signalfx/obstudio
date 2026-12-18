@@ -60,6 +60,31 @@ func ImportIfHash(project string, data []byte, expected string) (*organizationru
 var ErrRulesChanged = errors.New("Studio rules changed since this draft was opened; download your draft and reopen the saved rules")
 
 func importRules(project string, data []byte, expected *string) (*organizationrules.File, string, error) {
+	return importRulesWithSettings(project, data, expected, nil, atomicWrite)
+}
+
+// ImportLocal selects local mode and replaces rules in the same rollback batch.
+func ImportLocal(project string, data []byte) (*organizationrules.File, string, error) {
+	return importLocal(project, data, nil, atomicWrite)
+}
+
+// ImportLocalIfHash selects local rules only if the saved file is unchanged.
+func ImportLocalIfHash(project string, data []byte, expected string) (*organizationrules.File, string, error) {
+	return importLocal(project, data, &expected, atomicWrite)
+}
+
+func importLocal(project string, data []byte, expected *string, write func(*os.Root, string, *Entry) error) (*organizationrules.File, string, error) {
+	var file *organizationrules.File
+	var name string
+	err := organizationrules.NewWorkspace(project).UpdateSource(organizationrules.SourceConfig{Mode: "local"}, func(path string, settings []byte) error {
+		var err error
+		file, name, err = importRulesWithSettings(project, data, expected, map[string]*Entry{path: {Data: settings, Mode: 0600}}, write)
+		return err
+	})
+	return file, name, err
+}
+
+func importRulesWithSettings(project string, data []byte, expected *string, settings map[string]*Entry, write func(*os.Root, string, *Entry) error) (*organizationrules.File, string, error) {
 	file, err := organizationrules.Validate(data)
 	if err != nil {
 		return nil, "", err
@@ -89,7 +114,10 @@ func importRules(project string, data []byte, expected *string) (*organizationru
 	}
 	origin, _ := json.Marshal(rulesOrigin{Kind: "import", Hash: file.Hash})
 	updates := map[string]*Entry{organizationrules.ProjectPath: {Data: data, Mode: 0o644}, ".obstudio/rules-origin.json": {Data: append(origin, '\n'), Mode: 0o644}}
-	if err := writeBatch(root, updates, atomicWrite); err != nil {
+	for name, entry := range settings {
+		updates[name] = entry
+	}
+	if err := writeBatch(root, updates, write); err != nil {
 		return nil, "", err
 	}
 	return file, filepath.Join(absolute, filepath.FromSlash(organizationrules.ProjectPath)), nil

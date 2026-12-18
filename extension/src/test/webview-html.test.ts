@@ -19,6 +19,7 @@ describe('getObserverWebviewHtml', () => {
 			'vscode-webview://extension-id/dist/webview/main.css',
 		);
 		assert.ok(html.includes('<div id="root"></div>'));
+		assert.ok(html.includes('<meta name="obstudio-host-capabilities" content="save-file view-state">'));
 		assert.ok(html.includes('<script src="vscode-webview://extension-id/dist/webview/main.js"></script>'));
 		assert.ok(html.includes('<link rel="stylesheet" href="vscode-webview://extension-id/dist/webview/main.css">'));
 		assert.equal(html.includes('<iframe'), false);
