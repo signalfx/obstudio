@@ -394,6 +394,11 @@ fi
             installer.install(archive, digest, root / "installed")
             self.assertEqual((root / "installed/policy/rules.yaml").read_bytes(), (root / "installed/policy/test-inputs.json").read_bytes())
 
+    def test_component_accepts_the_packaged_ci_modes(self):
+        template = (ROOT.parents[1] / "templates/organization-rules.yml").read_text()
+        mode_options = template.split("    mode:\n", 1)[1].split("    rules-url:", 1)[0]
+        self.assertRegex(mode_options, r"(?m)^      options: \['', basic, agent\]$")
+
     def test_composite_action_installs_forwards_inputs_and_keeps_failure_reports(self):
         action = (ROOT / "action.yml").read_text()
         self.assertRegex(action, r"(?m)^    default: \$\{\{ github.sha \}\}$")

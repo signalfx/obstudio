@@ -15,7 +15,7 @@ spec:
       description: Installed Studio CI bundle on the runner
     mode:
       default: ''
-      options: ['', basic, agent, auto, runtime]
+      options: ['', basic, agent]
       description: Optional override of installed ciMode
     rules-url:
       default: ''
