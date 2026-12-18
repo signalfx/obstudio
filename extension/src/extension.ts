@@ -18,7 +18,9 @@ import {
 	codexObstudioHasNoAuthorization,
 	getCodexObstudioSection,
 	getCodexObstudioUrl,
+	hasInstalledAgentSkills,
 	hasNoAuthorizationHeader,
+	readAgentSkillsManifest,
 	shouldRefreshOwnedAgentIntegrationConfig,
 	type AgentIntegrationConfigFingerprint,
 	type AgentIntegrationManagedConfig,
@@ -237,7 +239,6 @@ const outdatedManagedObserverShutdownTimeoutMs = 5_000;
 const outdatedManagedObserverForceShutdownTimeoutMs = 2_000;
 const agentIntegrationPromptDismissedPrefix = 'agentIntegrationPromptDismissed.';
 const agentSkillsBundleVersionPrefix = 'agentSkillsBundleVersion.';
-const agentSkillsBundleVersions = new Map<AgentIntegrationTarget, string>();
 const agentIntegrationConfigFingerprintPrefix = 'agentIntegrationConfigFingerprint.v1.';
 const splunkCloudExportEnabledStateKey = 'splunkCloudExportEnabled.v1';
 const splunkCloudCleanupPendingSecretKey = 'splunkCloudCleanupPending.v1';
@@ -284,7 +285,7 @@ type AgentIntegrationSpec = {
 	jsonRemoteIncompatibleFields?: ReadonlyArray<'args' | 'command'>;
 	jsonRemoteType?: 'http';
 	label: string;
-	skillsSentinelPath: (home: string) => string;
+	skillsRoot: (home: string) => string;
 	target: AgentIntegrationTarget;
 };
 
@@ -433,7 +434,7 @@ const agentIntegrationSpecs: AgentIntegrationSpec[] = [
 		configFormat: 'toml',
 		configPath: (home) => path.join(home, '.codex', 'config.toml'),
 		detectPaths: (home) => [path.join(home, '.codex')],
-		skillsSentinelPath: (home) => path.join(home, '.codex', 'skills', 'otel-instrument', 'SKILL.md'),
+		skillsRoot: (home) => path.join(home, '.codex', 'skills'),
 	},
 	{
 		target: 'claude-code',
@@ -442,7 +443,7 @@ const agentIntegrationSpecs: AgentIntegrationSpec[] = [
 		configPath: (home) => path.join(home, '.claude.json'),
 		detectPaths: (home) => [path.join(home, '.claude'), path.join(home, '.claude.json')],
 		jsonRemoteType: 'http',
-		skillsSentinelPath: (home) => path.join(home, '.claude', 'skills', 'otel-instrument', 'SKILL.md'),
+		skillsRoot: (home) => path.join(home, '.claude', 'skills'),
 	},
 	{
 		target: 'cursor',
@@ -451,7 +452,7 @@ const agentIntegrationSpecs: AgentIntegrationSpec[] = [
 		configPath: (home) => path.join(home, '.cursor', 'mcp.json'),
 		detectPaths: (home) => [path.join(home, '.cursor')],
 		jsonRemoteType: 'http',
-		skillsSentinelPath: (home) => path.join(home, '.cursor', 'skills', 'otel-instrument', 'SKILL.md'),
+		skillsRoot: (home) => path.join(home, '.cursor', 'skills'),
 	},
 	{
 		target: 'kiro',
@@ -460,7 +461,7 @@ const agentIntegrationSpecs: AgentIntegrationSpec[] = [
 		configPath: (home) => path.join(home, '.kiro', 'settings', 'mcp.json'),
 		detectPaths: (home) => [path.join(home, '.kiro')],
 		jsonRemoteIncompatibleFields: ['command', 'args'],
-		skillsSentinelPath: (home) => path.join(home, '.kiro', 'skills', 'otel-instrument', 'SKILL.md'),
+		skillsRoot: (home) => path.join(home, '.kiro', 'skills'),
 	},
 ];
 
@@ -728,7 +729,6 @@ export async function activate(context: vscode.ExtensionContext) {
 			agentIntegrationPromptMcpUrl = undefined;
 			recentAgentIntegrationPrompts = [];
 			agentIntegrationConfigFingerprints.clear();
-			agentSkillsBundleVersions.clear();
 			for (const spec of agentIntegrationSpecs) {
 				await context.globalState.update(integrationPromptDismissalKey(spec.target), undefined);
 				await context.globalState.update(`${agentSkillsBundleVersionPrefix}${spec.target}`, undefined);
@@ -767,14 +767,16 @@ export async function activate(context: vscode.ExtensionContext) {
 			vscode.commands.registerCommand('observability-studio.internal.agentSkillsBundleVersionForTest', async (target: AgentIntegrationTarget, version?: string) => {
 				if (!agentIntegrationSpecs.some((spec) => spec.target === target)) { throw new Error('Unknown integration'); }
 				if (version !== undefined) {
+					// Simulate a version update from another extension host.
 					await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
-					agentSkillsBundleVersions.set(target, version);
 				}
 				return getStoredSkillsBundleVersion(context, target);
 			}),
 			vscode.commands.registerCommand('observability-studio.internal.refreshOwnedAgentIntegrationsForTest', () => {
 				if (observerEndpoints === undefined) { throw new Error('Studio is not running'); }
-				return refreshOwnedAgentIntegrationConfig(context, getDetectedAgentIntegrations(), observerEndpoints.mcpUrl);
+				return refreshOwnedAgentIntegrationConfig(
+					context, getDetectedAgentIntegrations(), observerEndpoints.mcpUrl, getBundledAgentSkills(context),
+				);
 			}),
 			vscode.commands.registerCommand('observability-studio.internal.isolateCloudMigrationStateForTest', (enabled: boolean) => observerCloudLifecycleOperations.run(async () => {
 				restoreCloudMigrationStateForTest?.();
@@ -3854,12 +3856,13 @@ function getAgentIntegrationConfigState(
 	}
 }
 
-function hasInstalledAgentSkills(spec: AgentIntegrationSpec): boolean {
-	const sentinel = spec.skillsSentinelPath(os.homedir());
-	const skillsRoot = path.dirname(path.dirname(sentinel));
-	return fs.existsSync(sentinel) && [
-		'otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules',
-	].every((name) => fs.existsSync(path.join(skillsRoot, name, 'SKILL.md')));
+function getBundledAgentSkills(context: vscode.ExtensionContext): string[] | undefined {
+	try {
+		return readAgentSkillsManifest(context.asAbsolutePath(path.join('dist', 'skills-manifest.json')));
+	} catch (error) {
+		appendObserverOutputLine(`Could not check bundled agent skills: ${getErrorMessage(error)}`);
+		return undefined;
+	}
 }
 
 function getBundleVersion(context: vscode.ExtensionContext): string {
@@ -3868,23 +3871,27 @@ function getBundleVersion(context: vscode.ExtensionContext): string {
 }
 
 function getStoredSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): string | undefined {
-	return agentSkillsBundleVersions.get(target)
-		?? context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
+	return context.globalState.get<string>(`${agentSkillsBundleVersionPrefix}${target}`);
 }
 
 async function recordSkillsBundleVersion(context: vscode.ExtensionContext, target: AgentIntegrationTarget): Promise<void> {
 	const version = getBundleVersion(context);
 	await context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, version);
-	agentSkillsBundleVersions.set(target, version);
 }
 
-function needsAgentIntegrationUpdate(spec: AgentIntegrationSpec, mcpUrl: string, context?: vscode.ExtensionContext): boolean {
+function needsAgentIntegrationUpdate(
+	spec: AgentIntegrationSpec,
+	mcpUrl: string,
+	context: vscode.ExtensionContext,
+	bundledSkills: readonly string[] | undefined,
+): boolean {
 	if (getAgentIntegrationConfigState(spec, mcpUrl) !== 'matching') {
 		return true;
 	}
-	const installed = hasInstalledAgentSkills(spec);
-	return context === undefined ? !installed : agentSkillsBundleNeedsUpdate(
-		getStoredSkillsBundleVersion(context, spec.target), getBundleVersion(context), installed,
+	return bundledSkills !== undefined && agentSkillsBundleNeedsUpdate(
+		getStoredSkillsBundleVersion(context, spec.target),
+		getBundleVersion(context),
+		hasInstalledAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills),
 	);
 }
 
@@ -3927,6 +3934,7 @@ async function configureDetectedAgentIntegrations(
 	}
 
 	const mcpUrl = observerEndpoints.mcpUrl;
+	const bundledSkills = forceAll ? undefined : getBundledAgentSkills(context);
 	const configured: string[] = [];
 	for (const spec of specs) {
 		if (!shouldContinue()) {
@@ -3935,7 +3943,7 @@ async function configureDetectedAgentIntegrations(
 		if (!shouldConfigure(spec)) {
 			continue;
 		}
-		if (!forceAll && !needsAgentIntegrationUpdate(spec, mcpUrl, context)) {
+		if (!forceAll && !needsAgentIntegrationUpdate(spec, mcpUrl, context, bundledSkills)) {
 			continue;
 		}
 
@@ -3970,6 +3978,7 @@ function refreshOwnedAgentIntegrationConfig(
 	context: vscode.ExtensionContext,
 	specs: AgentIntegrationSpec[],
 	mcpUrl: string,
+	bundledSkills: readonly string[] | undefined,
 ): Promise<string[]> {
 	const operationKey = crypto.createHash('sha256')
 		.update(`${mcpUrl}\0${specs.map((spec) => spec.target).join(',')}`)
@@ -3986,7 +3995,7 @@ function refreshOwnedAgentIntegrationConfig(
 			return [];
 		}
 		const shouldRefresh = (spec: AgentIntegrationSpec): boolean => (
-			needsAgentIntegrationUpdate(spec, mcpUrl, context)
+			needsAgentIntegrationUpdate(spec, mcpUrl, context, bundledSkills)
 			&& shouldRefreshOwnedAgentIntegrationConfig(
 				getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 				readAgentIntegrationManagedConfig(spec),
@@ -4035,8 +4044,9 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	const offerGeneration = agentIntegrationPromptGeneration;
 	const mcpUrl = observerEndpoints.mcpUrl;
 	const detectedSpecs = getDetectedAgentIntegrations();
+	const bundledSkills = detectedSpecs.length > 0 ? getBundledAgentSkills(context) : undefined;
 	try {
-		await refreshOwnedAgentIntegrationConfig(context, detectedSpecs, mcpUrl);
+		await refreshOwnedAgentIntegrationConfig(context, detectedSpecs, mcpUrl, bundledSkills);
 	} catch (error) {
 		appendObserverOutputLine(`Automatic agent configuration refresh failed: ${getErrorMessage(error)}`);
 	}
@@ -4059,9 +4069,10 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	agentIntegrationPromptGeneration = promptGeneration;
 	const promptPromise = (async () => {
 		for (const spec of detectedSpecs) {
-			if (getStoredSkillsBundleVersion(context, spec.target) === undefined
+			if (bundledSkills !== undefined
+				&& getStoredSkillsBundleVersion(context, spec.target) === undefined
 				&& getAgentIntegrationConfigState(spec, mcpUrl) === 'matching'
-				&& hasInstalledAgentSkills(spec)
+				&& hasInstalledAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills)
 				&& !shouldRefreshOwnedAgentIntegrationConfig(
 					getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 					readAgentIntegrationManagedConfig(spec),
@@ -4082,7 +4093,7 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 		if (shownSpecs.length === 0) {
 			return;
 		}
-		const needsUpdate = shownSpecs.some((spec) => needsAgentIntegrationUpdate(spec, mcpUrl, context));
+		const needsUpdate = shownSpecs.some((spec) => needsAgentIntegrationUpdate(spec, mcpUrl, context, bundledSkills));
 		if (!needsUpdate) {
 			return;
 		}

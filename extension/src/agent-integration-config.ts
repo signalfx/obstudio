@@ -1,4 +1,6 @@
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 export type AgentIntegrationConfigFingerprint = {
 	configurationDigest: string;
@@ -52,6 +54,25 @@ export function agentSkillsBundleNeedsUpdate(
 	requiredSkillsPresent: boolean,
 ): boolean {
 	return !requiredSkillsPresent || installedVersion !== bundleVersion;
+}
+
+export function readAgentSkillsManifest(manifestPath: string): string[] {
+	const skills: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+	if (!Array.isArray(skills) || skills.length === 0
+		|| !skills.every((name) => typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name))) {
+		throw new Error('Invalid bundled skills manifest.');
+	}
+	return skills;
+}
+
+export function hasInstalledAgentSkills(skillsRoot: string, skills: readonly string[]): boolean {
+	return skills.every((name) => {
+		try {
+			return fs.statSync(path.join(skillsRoot, name, 'SKILL.md'), { throwIfNoEntry: false })?.isFile() === true;
+		} catch {
+			return false;
+		}
+	});
 }
 
 export function caseInsensitiveHeaderValue(

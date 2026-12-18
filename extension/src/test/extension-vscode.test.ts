@@ -4580,7 +4580,7 @@ suite('VS Code Host', () => {
 		}
 	});
 
-	test('owned matching integrations refresh missing organization workflows without prompting', async function () {
+	test('owned matching integrations refresh missing bundled skills and outdated recorded versions', async function () {
 		this.timeout(30_000);
 
 		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-home-'));
@@ -4648,22 +4648,25 @@ suite('VS Code Host', () => {
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
 			await vscode.commands.executeCommand('observability-studio.internal.configureDetectedAgentIntegrations');
 			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
-			const auditSkill = path.join(tempHome, '.codex', 'skills', 'obstudio', 'otel-audit', 'SKILL.md');
-			assert.equal(fs.existsSync(auditSkill), true);
-			fs.unlinkSync(auditSkill);
+			const refresh = 'observability-studio.internal.refreshOwnedAgentIntegrationsForTest';
+			const bundleVersion = 'observability-studio.internal.agentSkillsBundleVersionForTest';
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'complete bundles should skip refresh');
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			const configureSkill = path.join(tempHome, '.codex', 'skills', 'splunk-configure', 'SKILL.md');
+			const packagedSkill = fs.readFileSync(path.join(extension.extensionPath, 'dist', 'skills', 'splunk-configure', 'SKILL.md'), 'utf8');
+			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);
+			fs.unlinkSync(configureSkill);
 			const userNotes = path.join(tempHome, '.codex', 'skills', 'obstudio', 'user-notes.txt');
 			fs.writeFileSync(userNotes, 'preserve during automatic refresh', 'utf8');
-			const refreshed = await vscode.commands.executeCommand<string[]>(
-				'observability-studio.internal.refreshOwnedAgentIntegrationsForTest',
-			);
-			assert.deepEqual(refreshed, ['Codex']);
-			await waitFor(
-				async () => fs.existsSync(auditSkill),
-				(value) => value,
-				15_000,
-			);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex']);
+			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);
 			assert.equal(fs.readFileSync(userNotes, 'utf8'), 'preserve during automatic refresh');
-			assert.match(fs.readFileSync(auditSkill, 'utf8'), /organization-rules-preflight/);
+
+			// A change in shared VS Code state must affect the next refresh.
+			await vscode.commands.executeCommand(bundleVersion, 'codex', 'previous-bundle');
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex']);
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
 			// A blocked middle target must leave earlier and later targets usable.
 			const blockedSkills = path.join(tempHome, '.claude', 'skills');
 			fs.rmSync(blockedSkills, { recursive: true });

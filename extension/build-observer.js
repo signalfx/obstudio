@@ -72,6 +72,15 @@ function stageSkills(paths, run = execFileSync) {
 		paths.skillsOutDir,
 		{ recursive: true },
 	);
+	const skills = fs.readdirSync(paths.skillsOutDir, { withFileTypes: true })
+		.filter((entry) => entry.isDirectory()
+			&& fs.statSync(path.join(paths.skillsOutDir, entry.name, "SKILL.md"), { throwIfNoEntry: false })?.isFile())
+		.map((entry) => entry.name)
+		.sort();
+	if (skills.length === 0) {
+		throw new Error("No skills staged for the extension.");
+	}
+	fs.writeFileSync(path.join(path.dirname(paths.skillsOutDir), "skills-manifest.json"), JSON.stringify(skills) + "\n");
 	console.log("Skills staged.");
 }
 
