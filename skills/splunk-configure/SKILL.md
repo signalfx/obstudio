@@ -43,7 +43,10 @@ requires a fresh audit before generation. Ask the user to refresh it and keep
 the existing Terraform. For organization results, read the optional
 `.observe/otel-instrumentation.json` and `.observe/otel-verify.json` files.
 Require `organization_rules.bindings.rules` to match the loaded hash. If the
-section has `currentBindings`, its `rules` must match too. Missing or stale
+section has `currentBindings`, its `rules` must match too. Compare the same
+bindings' `code` with the audit's
+`organization_rules.currentSource.inventory.codeHash` when a current-source
+refresh exists, or `organization_rules.codeHash` otherwise. Missing or stale
 bindings leave that organization evidence unavailable. Keep using Markdown
 for ordinary telemetry evidence and leave application code and settings unchanged.
 

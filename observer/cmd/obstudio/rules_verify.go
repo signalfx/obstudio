@@ -209,10 +209,7 @@ func newRulesExecutionCommandsWithOptions(runtimeOnly bool) []*cobra.Command {
 			}
 			_, _, _, current, err := loadOrganizationInputs(ctx, project, rulesPath, auditPath, inputPath, configPath)
 			if err != nil {
-				report.Status = "BLOCKED"
-				report.Reason = "final verification inputs could not be read: " + err.Error()
-				report.NotApplicableRules = nil
-				report.ChecksStatus, report.ChecksReason = "BLOCKED", report.Reason
+				recordFinalVerificationReadFailure(&report, err)
 			} else {
 				report.Finish(current)
 			}
@@ -397,6 +394,9 @@ func loadOrganizationInputs(ctx context.Context, project, rulesPath, auditPath, 
 	}
 	code, commit, err := organizationrules.CodeIdentity(ctx, project)
 	if err != nil {
+		if interrupted := ctx.Err(); interrupted != nil {
+			return nil, inventory, organizationAuditSection{}, bindings, interrupted
+		}
 		return nil, inventory, organizationAuditSection{}, bindings, err
 	}
 	bindings = organizationrules.Bindings{Rules: file.Hash, Code: code, Audit: organizationrules.Digest(audit), TestInputs: organizationrules.Digest(inputs), Configuration: organizationrules.Digest(config), Verifier: organizationrules.Digest(verifier), Commit: commit}
@@ -405,4 +405,13 @@ func loadOrganizationInputs(ctx context.Context, project, rulesPath, auditPath, 
 		return nil, inventory, report.Organization, bindings, err
 	}
 	return file, inventory, report.Organization, bindings, nil
+}
+
+func recordFinalVerificationReadFailure(report *organizationrules.Verification, err error) {
+	if report.Status != "FAIL" || (!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)) {
+		report.Status = "BLOCKED"
+	}
+	report.Reason = "final verification inputs could not be read: " + err.Error()
+	report.NotApplicableRules = nil
+	report.ChecksStatus, report.ChecksReason = report.Status, report.Reason
 }
