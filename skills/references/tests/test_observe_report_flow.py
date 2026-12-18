@@ -417,7 +417,12 @@ else:os.close(fd)
             for selected, extra, expected in [
                 ("OTEL-001", [], original["organization_values"]),
                 ("ORG-api", ["--org-value", "api.region=east"], {"api.application-id": "checkout", "api.region": "east"}),
+                ("ORG-api", ["--org-value", "api.application-id=repaired"], {"api.application-id": "repaired", "api.region": "east"}),
             ]:
+                if expected.get("api.application-id") == "repaired":
+                    invalid = json.loads(output.read_text())
+                    invalid["organization_values"]["api.application-id"] = ""
+                    MODULE.write_json(output, invalid)
                 result = subprocess.run(
                     [sys.executable, str(SCRIPT), "select", str(audit), "--ids", selected, "-o", str(output), *extra],
                     capture_output=True, text=True, timeout=10,
@@ -448,6 +453,48 @@ else:os.close(fd)
         report["findings"][1]["required_inputs"][0]["label"] = "Different ID"
         with self.assertRaisesRegex(MODULE.ReportError, "app-id.*org-entry and org-exit"):
             MODULE.organization_input_definitions(report)
+
+    def test_cli_select_preserves_values_with_a_relative_portable_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            audit, output = root / "audit.json", root / "selection.json"
+            audit.write_text(json.dumps(sample_organization_report()))
+            argv = ["select", str(audit), "--ids", "ORG-api", "-o", os.path.relpath(output)]
+            with mock.patch.object(MODULE, "descriptor_atomic_writes_supported", return_value=False), mock.patch("builtins.print"):
+                initial = MODULE.build_parser().parse_args([*argv, "--org-value", "api.application-id=checkout"])
+                self.assertEqual(MODULE.cmd_select(initial), 0)
+                self.assertEqual(MODULE.cmd_select(MODULE.build_parser().parse_args(argv)), 0)
+            self.assertEqual(json.loads(output.read_text())["organization_values"], {"api.application-id": "checkout"})
+
+    def test_cli_select_rejects_an_audit_replaced_while_waiting_to_save(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "audit.json", root / "selection.json"
+            raw = sample_organization_report()
+            audit.write_text(json.dumps(raw))
+            lock = MODULE.selection_write_lock
+            newer = {}
+
+            @contextmanager
+            def concurrent_save(path):
+                with lock(path) as boundary:
+                    raw["summary"].append("New audit evidence")
+                    audit.write_text(json.dumps(raw))
+                    report = MODULE.normalize_audit_report(raw)
+                    newer.update(MODULE.normalize_selection({
+                        **MODULE.empty_selection(report), "schema_version": 4,
+                        "requested_ids": ["ORG-api"],
+                        "approved_ids": ["ORG-api"],
+                        "organization_values": {"api.application-id": "newer-value"},
+                    }, report))
+                    MODULE.write_json(output, newer)
+                    yield boundary
+
+            args = MODULE.build_parser().parse_args(["select", str(audit), "--ids", "OTEL-001", "-o", str(output)])
+            with mock.patch.object(MODULE, "selection_write_lock", concurrent_save):
+                with self.assertRaisesRegex(MODULE.ReportError, "Audit changed"):
+                    MODULE.cmd_select(args)
+            self.assertEqual(json.loads(output.read_text()), newer)
 
     def test_organization_coverage_counts_rules_instead_of_route_instances(self) -> None:
         raw = sample_organization_report()

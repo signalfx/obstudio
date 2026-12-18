@@ -398,8 +398,17 @@ def selection_write_lock(
             os.close(descriptor)
 
 
-def save_cli_selection(path: Path, selection: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+def save_cli_selection(
+    path: Path,
+    selection: dict[str, Any],
+    report: dict[str, Any],
+    audit_path: Path,
+) -> dict[str, Any]:
+    path = Path(os.path.abspath(path))
     with selection_write_lock(path) as boundary:
+        latest_audit = load_canonical_audit_for_selection(audit_path)
+        if audit_digest(latest_audit) != selection["audit_sha256"]:
+            fail("Audit changed while preparing the selection; retry against the current audit")
         directory, _ = boundary
         descriptor = open_output_parent(path, boundary)[0] if descriptor_atomic_writes_supported() else None
         try:
@@ -416,10 +425,10 @@ def save_cli_selection(path: Path, selection: dict[str, Any], report: dict[str, 
             and current.get("audit_sha256") == selection["audit_sha256"]
             and "organization_values" in current
         ):
-            saved = normalize_selection(current, report, str(path))
+            saved_values = as_object(current["organization_values"], f"{path}.organization_values")
             selection["schema_version"] = ORGANIZATION_SELECTION_SCHEMA_VERSION
             selection["organization_values"] = {
-                **saved["organization_values"], **selection.get("organization_values", {}),
+                **saved_values, **selection.get("organization_values", {}),
             }
         normalized = normalize_selection(selection, report)
         writer = write_text_descriptor if descriptor_atomic_writes_supported() else write_text_portable
@@ -535,6 +544,7 @@ def cmd_select(args: argparse.Namespace) -> int:
             **({"organization_values": organization_values} if organization_values else {}),
         },
         report,
+        args.audit_json,
     )
     approved_ids = selection["approved_ids"]
     added = [finding_id for finding_id in approved_ids if finding_id not in raw_ids]
