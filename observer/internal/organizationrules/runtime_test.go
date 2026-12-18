@@ -507,11 +507,13 @@ func TestTypedRuntimeCancellationPreservesHistoryAndUnfinishedChecks(t *testing.
 	for _, test := range []struct {
 		name        string
 		env         map[string]string
+		lastCheck   bool
 		wantCheck   string
 		wantSummary string
 	}{
 		{name: "completed_pass", wantCheck: "PASS", wantSummary: "BLOCKED"},
 		{name: "completed_failure", env: map[string]string{"SOURCE_RESOURCE_MODE": "default_service"}, wantCheck: "FAIL", wantSummary: "FAIL"},
+		{name: "final capture before input recheck", lastCheck: true, wantCheck: "PASS", wantSummary: "BLOCKED"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := runtimeSDKFixture(t)
@@ -520,6 +522,9 @@ func TestTypedRuntimeCancellationPreservesHistoryAndUnfinishedChecks(t *testing.
 			bindings = runtimeSourceBindings(t, root, bindings)
 			inventory.CodeHash = bindings.Code
 			report := Plan(file, inventory, bindings)
+			if test.lastCheck {
+				report.Checks = report.Checks[:1]
+			}
 			for index := range report.Checks {
 				check := &report.Checks[index]
 				check.Attempts = []Attempt{{Bindings: bindings, Rule: check.Rule, Target: check.Target, Status: "PASS", Reason: "prior attempt"}}
@@ -544,6 +549,9 @@ func TestTypedRuntimeCancellationPreservesHistoryAndUnfinishedChecks(t *testing.
 			}
 			if writes != 2 || saved.Status != test.wantSummary {
 				t.Fatalf("saved summary = %q in %d writes, want %q in 2 writes", saved.Status, writes, test.wantSummary)
+			}
+			if saved.ChecksStatus != test.wantSummary || !strings.Contains(saved.ChecksReason, "interrupted") {
+				t.Fatalf("saved checks = %s (%s), want %s and interruption reason", saved.ChecksStatus, saved.ChecksReason, test.wantSummary)
 			}
 			for index, check := range saved.Checks {
 				if len(check.Attempts) != 2 || check.Attempts[0].Reason != "prior attempt" {
@@ -597,6 +605,31 @@ func TestTypedRuntimeCanceledRetryPreservesCurrentFailure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTypedRuntimeCanceledRetryRejectsFailureFromChangedSource(t *testing.T) {
+	root := runtimeSDKFixture(t)
+	file, inventory, bindings, _ := verificationFixture(t)
+	report := Plan(file, inventory, bindings)
+	failed := &report.Checks[1]
+	failed.Attempts = []Attempt{{Bindings: bindings, Rule: failed.Rule, Target: failed.Target, Status: "FAIL"}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var saved Verification
+	err := RunChecks(ctx, root, &report, TestInputs{}, RuntimeConfig{TimeoutSeconds: 1}, func(value Verification) error {
+		saved = value
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || saved.Status != "BLOCKED" {
+		t.Fatalf("saved status = %q, error = %v, want BLOCKED and cancellation", saved.Status, err)
+	}
+	if _, reason := saved.Checks[0].result(bindings); !strings.Contains(reason, "source changed") {
+		t.Fatalf("expected a detected source mismatch, got %q", reason)
+	}
+	if status, _ := saved.Checks[1].result(bindings); status != "BLOCKED" {
+		t.Fatalf("prior failure status = %s, want BLOCKED after source changed", status)
 	}
 }
 
