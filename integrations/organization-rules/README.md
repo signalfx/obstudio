@@ -30,22 +30,14 @@ it received. Missing runtime inputs, a failed assertion, or an application
 that cannot start does not change the instrumentation gate. Jobs with both
 checks and blockers show the two outcomes separately in the PR or MR.
 
-Use `"ciGate":"runtime"` in the protected configuration for an installation
-that deliberately requires runtime results. That setting keeps the older
-runtime gate, including its submitted-evidence contract for basic mode. An
-existing `"ciMode":"runtime"` configuration keeps that gate unless the
-organization explicitly chooses `"ciGate":"instrumentation"`.
-
 ## Select a CI mode
 
-Set `ciMode` in protected `policy/configuration.json`:
+Set `ciMode` in protected `policy/configuration.json`. Studio uses `basic` when omitted.
 
 | Mode | Instrumentation evidence | Runtime evidence |
 |---|---|---|
 | `basic` | Revalidates a submitted source audit against the candidate and approved rules | Evaluates an external capture or shows current submitted results |
 | `agent` | Validates submitted source evidence or uses an agent with read and search tools to assess current source | Evaluates an external capture when supplied. Otherwise runs native checks when configured |
-| `auto` | Chooses agent mode when a reviewer is configured and basic mode otherwise | Uses the selected mode |
-| `runtime` | Uses a submitted source audit when the instrumentation gate is explicitly selected | Runs native checks when supported; an explicitly configured agent selects agent mode |
 
 ### Report validation with LLM off
 
@@ -57,9 +49,7 @@ Committing generated reports does not change `codeHash`. A submitted
 `.observe/otel-instrumentation.json` can supply current runtime results for
 the report.
 
-Use `{"ciMode":"basic"}`. Installations that explicitly require runtime
-verification in basic mode still submit the instrumentation report and
-`.observe/organization-rules-evidence.json` created by `obstudio rules evidence create`.
+Use `{"ciMode":"basic"}`.
 
 ### Audit with LLM on
 
@@ -79,11 +69,7 @@ A protected `skillCommand` adapter reads the `obstudio.ci-skill/v2` manifest
 and returns JSON. For a tool-assisted instrumentation assessment, the request includes
 `sourceRulesHash` and omits `skillPath`. Its response contains `report`, `inventory`, and
 `sourceReview`. The latter records the input code and rules hashes and the
-per-rule source evidence using the ordinary Studio audit shape. The
-explicit runtime gate keeps the audit response with `report` and `inventory`,
-then invokes `otel-verify` with the native runtime results. Replace the older
-prompt-only `reviewCommand` with a structured adapter or a supported coding
-agent.
+per-rule source evidence using the ordinary Studio audit shape. Use a structured adapter or a supported coding agent.
 
 ### Use runtime evidence from an existing CI job
 
@@ -154,8 +140,7 @@ Stage the artifact outside the candidate checkout. Put the approved
   `runtime-evidence` input.
 - In a custom verifier job, download the artifact for the candidate revision
   and set `ORG_RULES_RUNTIME_EVIDENCE` to its absolute path. If you invoke
-  `obstudio rules ci` directly, use `--gate instrumentation` and
-  `--runtime-evidence` with the candidate and policy arguments.
+  `obstudio rules ci` directly, use `--runtime-evidence` with the candidate and policy arguments.
 
 In both LLM modes, Studio checks that the artifact matches the commit, code,
 rules, and test inputs, then evaluates the telemetry for each case in the
@@ -206,7 +191,7 @@ CI supports installed local rules or a remote rules-file link. For GitLab, set
 `APPROVED_RULES_MODE=remote` and `APPROVED_RULES_URL` to download from a link.
 The wrapper passes its read token only to retrieval and reuses that copy for
 the whole job. Other providers can save the same URL profile in their
-protected policy directory and use `obstudio rules ci --gate instrumentation`. The provider supplies
+protected policy directory and use `obstudio rules ci`. The provider supplies
 Git checkout and result publishing. Earlier repository/branch/path and fixed
 commit settings remain readable for compatibility.
 
@@ -295,7 +280,6 @@ organization-rules/
   ci_summary.py
   policy/
     rules.yaml
-    audit-application
     test-inputs.json
     configuration.json
 ```
@@ -309,11 +293,6 @@ binary, and policy files.
 For runtime checks, the organization supplies these application-specific
 inputs:
 
-- In runtime-only mode, `audit-application`, when installed, is an executable that receives the candidate directory
-  and exact commit SHA. It prints the current audit report as JSON, including
-  complete application and route inventory and the native code identity. It
-  must stop when discovery is incomplete. Updating an old report's code hash
-  alone is insufficient.
 - `test-inputs.json` names the application targets and requests to exercise.
   Its optional `applications[id].service` declares the service identity Studio
   supplies during verification. Use it when source expects an externally
@@ -327,9 +306,7 @@ inputs:
 
 For the instrumentation gate, submit a complete `.observe/otel-audit.json`
 with current source coverage. An agent can use read and search tools to obtain
-the inventory and coverage when this file is missing. Agent mode with the
-explicit runtime gate obtains fresh inventory through `otel-audit`. Studio
-validates the audit's code binding before runtime checks.
+the inventory and coverage when this file is missing. Studio validates the audit's code binding before runtime checks.
 
 Local process verification starts a fresh application process and gives it a
 dedicated telemetry receiver. The process has the developer's filesystem and
@@ -368,8 +345,8 @@ through `applications[id].command`; Studio uses arguments after its first
 element when launching the compiled application.
 
 For a GitLab shell runner, install the prepared files on its dedicated Linux
-machine. The following variables name the organization's reviewed input files:
-`RULES_FILE`, `AUDIT_ADAPTER`, `TEST_INPUTS_FILE`, and `CONFIGURATION_FILE`.
+machine. The following variables name the organization’s reviewed input files:
+`RULES_FILE`, `TEST_INPUTS_FILE`, and `CONFIGURATION_FILE`.
 
 ```sh
 sudo install -d /opt/organization-rules/bin /opt/organization-rules/policy
@@ -378,15 +355,13 @@ sudo install -m 755 integrations/organization-rules/run.sh \
   integrations/organization-rules/gitlab-project.sh \
   integrations/organization-rules/git-askpass /opt/organization-rules/
 sudo install -m 644 integrations/organization-rules/{report_directory,ci_summary}.py /opt/organization-rules/
-sudo install -m 755 "$AUDIT_ADAPTER" /opt/organization-rules/policy/audit-application
 sudo install -m 644 "$RULES_FILE" /opt/organization-rules/policy/rules.yaml
 sudo install -m 644 "$TEST_INPUTS_FILE" /opt/organization-rules/policy/test-inputs.json
 sudo install -m 644 "$CONFIGURATION_FILE" /opt/organization-rules/policy/configuration.json
 /opt/organization-rules/bin/obstudio rules validate /opt/organization-rules/policy/rules.yaml
 ```
 
-The trusted runner needs Bash, Git, curl, jq, Docker, Python 3 for bundled skill helpers, and any dependencies of
-`audit-application` when that adapter is used. Create a working directory owned by the runner account,
+The trusted runner needs Bash, Git, curl, jq, and Python 3. Install Docker if Studio will start the test application. Create a working directory owned by the runner account,
 such as `/srv/obstudio/jobs`, and set `ORG_RULES_JOB_ROOT` to that path. When
 the runner itself is containerized, mount this directory at the same absolute
 path on the Docker host and runner. Studio starts sibling application

@@ -2,13 +2,10 @@
 
 The GitHub Action and GitLab component run the same Studio CI bundle. Choose
 `basic` to validate submitted source evidence or `agent` to let a coding agent
-assess the source with read and search tools when a submitted audit is missing. Both gate on required organization instrumentation and
-report runtime evidence separately. Set `"ciGate":"runtime"` to require
-runtime verification on the protected runner.
+assess the source with read and search tools when a submitted audit is missing. Both check required instrumentation before merging and report runtime evidence
+separately.
 
-An omitted `mode` input keeps the bundle's `configuration.json` unchanged.
-Set `mode` to `basic`, `agent`, `auto`, or `runtime` to override it for a job.
-The runner guide describes how `auto` and the existing `runtime` mode work.
+Set `mode` to `basic` or `agent` to override it for a job.
 
 ## Build a runner bundle
 
@@ -25,9 +22,8 @@ python3 integrations/organization-rules/package.py \
 Use a binary built for the runner's operating system and CPU. The policy
 directory contains `rules.yaml` and `configuration.json`. Include
 `test-inputs.json` when the runner can exercise the application. The bundle
-includes these files and the shared runner scripts. An optional `audit-application` executable supports existing
-runtime-only installations. Other files, including local credentials, stay out
-of the bundle.
+includes these files and the shared runner scripts. Keep local credentials
+outside the bundle.
 
 For LLM-off jobs, use this configuration:
 
@@ -42,10 +38,9 @@ For LLM-on jobs, use:
 ```
 
 Use `claude-code` for Claude Code. Install and [authenticate the agent](README.md#agent-authentication)
-to assess code when the submitted audit is missing or when an agent runs the
-explicit runtime gate. To run the application in Studio's verifier, configure
+to assess code when the submitted audit is missing. To run the application in Studio's verifier, configure
 Docker, a supported application build, and the requests in `test-inputs.json`.
-With the instrumentation gate, an
+An
 [existing application test job](README.md#use-runtime-evidence-from-an-existing-ci-job)
 can provide a telemetry artifact.
 
@@ -145,8 +140,7 @@ candidate checkout to include [runtime results from an existing CI job](README.m
 The Action defaults to `github.sha` for a normal checkout.
 Supply `commit` as above when the workflow explicitly checks out the PR head.
 Set `mode: agent` to let a coding agent assess source through read and search
-tools when the submitted audit is missing. The explicit runtime gate keeps
-the packaged audit and verification skills.
+tools when the submitted audit is missing.
 The Action adds a job summary and returns its report directory through
 `steps.rules.outputs.reports`, including on verification failure. Publish that
 directory as the job's artifacts. A failed verification fails the step.
@@ -245,5 +239,3 @@ for the selected commit, `codeHash`, `rulesHash`, and rule results.
 
 For the instrumentation gate, check that a runtime failure remains visible
 alongside a passing instrumentation result and the change can still merge.
-For an explicit runtime gate, confirm that the same runtime failure blocks
-merging.

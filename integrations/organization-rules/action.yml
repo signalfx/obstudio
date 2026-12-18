@@ -1,5 +1,5 @@
 name: Studio organization rules
-description: Validate organization reports or run Studio audit and verification skills
+description: Check organization instrumentation and report runtime verification
 inputs:
   installation:
     description: Absolute directory containing an installed Studio CI bundle
@@ -17,7 +17,7 @@ inputs:
     description: Commit checked out in the application directory
     default: ${{ github.sha }}
   mode:
-    description: Optional override of installed ciMode (basic, agent, auto, or runtime)
+    description: Optional override of installed ciMode (basic or agent)
     default: ''
   rules-url:
     description: Optional remote rules link, fetched once before checks

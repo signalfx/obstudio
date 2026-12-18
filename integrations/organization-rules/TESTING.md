@@ -31,8 +31,7 @@ application and a separate protected policy directory, then exercise both modes:
 
 For either mode, confirm that runtime failures and blockers stay visible in
 their own section. A missing runtime input should leave a passing
-instrumentation gate green. With `ciGate` set to `runtime`, verify that the
-same missing input blocks the job.
+instrumentation gate green. Check that the runtime section identifies the missing input.
 
 `TestCIExternalRuntimeEvidence` runs on Windows, macOS, and Linux. In both
 LLM modes, the test packages a telemetry fixture and reads it in the verifier.

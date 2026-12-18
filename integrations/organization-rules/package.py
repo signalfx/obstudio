@@ -32,10 +32,9 @@ def main():
     config = json.loads(files["policy/configuration.json"].read_text())
     if not isinstance(config, dict):
         parser.error("configuration.json must contain an object")
-    for name in ("test-inputs.json", "audit-application"):
-        path = args.policy / name
-        if path.is_file() and not path.is_symlink():
-            files["policy/" + name] = path
+    test_inputs = args.policy / "test-inputs.json"
+    if test_inputs.is_file() and not test_inputs.is_symlink():
+        files["policy/test-inputs.json"] = test_inputs
     if not args.binary.is_file() or args.binary.is_symlink():
         parser.error("Provide a regular Studio binary")
     checksum = args.output.with_name(args.output.name + ".sha256")
@@ -50,7 +49,7 @@ def main():
             info = archive.gettarinfo(str(path), arcname=name)
             info.uid = info.gid = 0
             info.uname = info.gname = ""
-            info.mode = 0o755 if name in ("bin/obstudio", "run.sh", "run-package.sh", "gitlab-project.sh", "git-askpass", "policy/audit-application") else 0o644
+            info.mode = 0o755 if name in ("bin/obstudio", "run.sh", "run-package.sh", "gitlab-project.sh", "git-askpass") else 0o644
             with path.open("rb") as data:
                 archive.addfile(info, data)
     digest = hashlib.sha256(args.output.read_bytes()).hexdigest()

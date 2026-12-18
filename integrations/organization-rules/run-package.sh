@@ -6,8 +6,8 @@ set -euo pipefail
 : "${ORG_RULES_ARTIFACTS:?Set the report directory}"
 mode="${ORG_RULES_MODE:-}"
 case "$mode" in
-  ""|basic|agent|auto|runtime) ;;
-  *) printf 'Mode must be basic, agent, auto, or runtime\n' >&2; exit 1 ;;
+  ""|basic|agent) ;;
+  *) printf 'Mode must be basic or agent\n' >&2; exit 1 ;;
 esac
 [[ "$OBSTUDIO_CI_ROOT" = /* && "$CANDIDATE" = /* && "$ORG_RULES_ARTIFACTS" = /* && "$ORG_RULES_ARTIFACTS" != / ]] || exit 1
 if [[ -n "${ORG_RULES_JOB_ROOT:-}" ]]; then

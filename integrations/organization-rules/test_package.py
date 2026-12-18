@@ -238,9 +238,10 @@ exit "$TEST_EXIT"
         policy.mkdir()
         (policy / "rules.yaml").write_text("rules: []\n")
         (policy / "configuration.json").write_text(json.dumps(config if config is not None else {"ciMode":"agent","reviewAgent":"codex"}, separators=(",", ":")))
-        if config is not None and config.get("ciMode") == "runtime" and not config.get("reviewAgent"):
-            (policy / "audit-application").write_text('#!/bin/sh\nprintf "{}"\n')
-        (policy / "test-inputs.json").write_text("{}")
+        if hardlinked:
+            os.link(policy / "rules.yaml", policy / "test-inputs.json")
+        else:
+            (policy / "test-inputs.json").write_text("{}")
         (policy / "token").write_text("must not be packaged")
         binary = root / "binary"
         binary.write_text('''#!/usr/bin/env bash
@@ -256,8 +257,6 @@ if [[ "$2" = ci ]]; then
   exit "${TEST_EXIT:-0}"
 fi
 ''')
-        if hardlinked:
-            os.link(binary, policy / "audit-application")
         archive = root / "bundle.tar.gz"
         subprocess.run(["python3", str(ROOT / "package.py"), "--binary", str(binary), "--policy", str(policy), "--output", str(archive)], check=True, capture_output=True)
         return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -272,7 +271,7 @@ fi
             self.assertFalse((destination / "policy/token").exists())
             self.assertTrue(os.access(destination / "bin/obstudio", os.X_OK))
             self.assertEqual((destination / "policy/configuration.json").read_text(), '{"ciMode":"agent","reviewAgent":"codex"}')
-            for mode, status in [(mode, status) for mode in ["basic", "agent", "auto", "runtime"] for status in [0, 7]]:
+            for mode, status in [(mode, status) for mode in ["basic", "agent"] for status in [0, 7]]:
                 reports = root / (mode + str(status))
                 result = subprocess.run(["bash", str(destination / "run-package.sh")], env={
                     **os.environ, "OBSTUDIO_CI_ROOT": str(destination), "CANDIDATE": str(root / "candidate"),
@@ -288,7 +287,7 @@ fi
             self.assertEqual(json.loads((destination / "policy/configuration.json").read_text())["ciMode"], "agent")
 
     def test_omitted_mode_preserves_installed_configuration(self):
-        for config in [{"ciMode": "agent", "reviewAgent": "codex"}, {"ciMode": "auto", "reviewAgent": "codex"}, {"ciMode": "runtime"}, {"ciMode": "basic"}, {}]:
+        for config in [{"ciMode": "agent", "reviewAgent": "codex"}, {"ciMode": "basic"}, {}]:
             with self.subTest(config=config), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 archive, digest = self.build(root, config)
@@ -349,7 +348,7 @@ fi
                 "ORG_RULES_MODE": "unknown",
             }, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Mode must be basic, agent, auto, or runtime", result.stderr)
+            self.assertIn("Mode must be basic or agent", result.stderr)
             self.assertFalse(reports.exists())
 
     def test_install_rejects_bundle_missing_report_directory_helper(self):
@@ -390,10 +389,10 @@ fi
             root = Path(directory)
             archive, digest = self.build(root, hardlinked=True)
             with tarfile.open(archive, "r:gz") as bundle:
-                for name in ("bin/obstudio", "policy/audit-application"):
+                for name in ("policy/rules.yaml", "policy/test-inputs.json"):
                     self.assertTrue(bundle.getmember(name).isfile(), name)
             installer.install(archive, digest, root / "installed")
-            self.assertEqual((root / "installed/bin/obstudio").read_bytes(), (root / "installed/policy/audit-application").read_bytes())
+            self.assertEqual((root / "installed/policy/rules.yaml").read_bytes(), (root / "installed/policy/test-inputs.json").read_bytes())
 
     def test_composite_action_installs_forwards_inputs_and_keeps_failure_reports(self):
         action = (ROOT / "action.yml").read_text()
