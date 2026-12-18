@@ -562,6 +562,44 @@ func TestTypedRuntimeCancellationPreservesHistoryAndUnfinishedChecks(t *testing.
 	}
 }
 
+func TestTypedRuntimeCanceledRetryPreservesCurrentFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*Bindings)
+		want string
+	}{
+		{name: "same inputs", edit: func(*Bindings) {}, want: "FAIL"},
+		{name: "changed test inputs", edit: func(b *Bindings) { b.TestInputs = "old" }, want: "BLOCKED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, inventory, bindings, _ := verificationFixture(t)
+			report := Plan(file, inventory, bindings)
+			failed := &report.Checks[0]
+			previous := bindings
+			tc.edit(&previous)
+			failed.Attempts = []Attempt{{Bindings: previous, Rule: failed.Rule, Target: failed.Target, Status: "FAIL", Reason: "required attribute missing"}}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			var saved Verification
+			err := RunChecks(ctx, t.TempDir(), &report, TestInputs{}, RuntimeConfig{TimeoutSeconds: 1}, func(value Verification) error {
+				saved = value
+				return nil
+			})
+			if !errors.Is(err, context.Canceled) || saved.Status != tc.want {
+				t.Fatalf("saved status = %q, error = %v, want %s and cancellation", saved.Status, err, tc.want)
+			}
+			if status, reason := saved.Checks[0].result(bindings); status != tc.want || (status == "FAIL" && reason != "required attribute missing") {
+				t.Fatalf("retried check = %s (%s), want %s", status, reason, tc.want)
+			}
+			for _, check := range saved.Checks[1:] {
+				if status, reason := check.result(bindings); status != "BLOCKED" || !strings.Contains(reason, "interrupted") {
+					t.Fatalf("unfinished check %s = %s (%s)", check.ID, status, reason)
+				}
+			}
+		})
+	}
+}
+
 func TestRuntimePersistsNonfiniteCaptureAsBlockedAndKeepsEveryAttempt(t *testing.T) {
 	file, inventory, bindings, _ := verificationFixture(t)
 	bindings = runtimeSourceBindings(t, "../..", bindings)
