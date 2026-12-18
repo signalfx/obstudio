@@ -80,12 +80,12 @@ func newRulesCICmd() *cobra.Command {
 		cmd.SetContext(context.WithValue(cmd.Context(), ciSourceKey{}, selected))
 		return runInstrumentationRulesCI(cmd, candidate, protected, commit, selectedMode, runtimeEvidence, config)
 	}}
-	cmd.Long = "Validate a submitted source audit in basic mode or assess source when the audit is missing in agent mode. Instrumentation determines the merge result. Runtime verification is reported separately."
+	cmd.Long = "Validate a submitted source audit in basic mode or run a fresh source assessment in agent mode. Instrumentation determines the merge result. Runtime verification is reported separately."
 	cmd.Flags().StringVar(&candidate, "candidate", ".", "Read-only candidate checkout")
 	cmd.Flags().StringVar(&protected, "protected-root", "", "Protected rules, audit, test inputs, configuration and output directory")
 	cmd.Flags().StringVar(&commit, "commit", "", "Exact commit for the required check")
 	cmd.Flags().StringVar(&commit, "revision", "", "Exact source revision (--commit remains supported)")
-	cmd.Flags().StringVar(&mode, "mode", "", "basic validates a submitted source audit; agent can assess source when the audit is missing (default basic)")
+	cmd.Flags().StringVar(&mode, "mode", "", "basic validates a submitted source audit; agent runs a fresh source assessment (default basic)")
 	cmd.Flags().StringVar(&gate, "gate", "", "Select the instrumentation merge gate")
 	cmd.Flags().StringVar(&runtimeEvidence, "runtime-evidence", "", "Downloaded CI runtime evidence file outside the candidate checkout")
 	return cmd

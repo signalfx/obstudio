@@ -16,8 +16,8 @@ deletions, linked worktrees, and nested repositories. The component tests also
 track a file after setup and confirm both publication and exit cleanup preserve
 it. Direct shared-runner tests reject policy/application directory overlaps,
 including symbolic-link aliases, before cleanup. A policy checkout with tracked
-report files is rejected while its files remain intact. Agent mode can assess
-source through read and search tools when a submitted audit is unavailable.
+report files is rejected while its files remain intact. Agent mode assesses the
+current source through read and search tools on each run.
 
 ## Deployment checks
 
@@ -27,7 +27,7 @@ application and a separate protected policy directory, then exercise both modes:
 | Mode | Passing case | Failing cases |
 |---|---|---|
 | `basic` | CI checks out the requested revision and validates the submitted audit against `codeHash` and `rulesHash` | Change code or rules while keeping an old audit, or omit a required assessment |
-| `agent` | A submitted audit passes without a model, and a missing audit triggers assessment through read and search tools | Omit required instrumentation or interrupt the audit |
+| `agent` | CI runs a fresh assessment with read and search tools even with a valid submitted audit | Omit required instrumentation or interrupt the assessment with a passing submitted audit present |
 
 For either mode, confirm that runtime failures and blockers stay visible in
 their own section. A missing runtime input should leave a passing

@@ -105,7 +105,7 @@ class GitHubReportTests(unittest.TestCase):
         workflow = WORKFLOW.read_text()
         title = "Update organization standards section"
         step = workflow.split("- name: " + title, 1)[1]
-        self.assertIn("vars.ORG_RULES_PUBLISH_SUMMARY == 'true'", step)
+        self.assertIn("steps.summary-app.outcome == 'success'", step)
         self.assertNotIn("ORG_RULES_SUMMARY_TOKEN", workflow.split("- name: " + title, 1)[0])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -137,8 +137,35 @@ class GitHubReportTests(unittest.TestCase):
         self.assertIn("protected/policy/organization-rules-ci.json", workflow)
         self.assertIn("protected/policy/organization-rules-ci.md", workflow)
         self.assertIn("github.event.pull_request.head.sha", workflow)
-        self.assertIn("protected/policy/skill-workspace*/*-agent.jsonl", workflow)
-        self.assertIn("protected/policy/skill-workspace*/*-agent.txt", workflow)
+        self.assertNotIn("protected/policy/skill-workspace*/*-agent", workflow)
+        self.assertNotIn("protected/policy/console.txt", workflow)
+
+    def test_app_separates_required_check_from_optional_description_access(self):
+        workflow = WORKFLOW.read_text()
+        check = workflow.split("id: check-app", 1)[1].split("- name:", 1)[0]
+        summary = workflow.split("- name: Create PR summary token", 1)[1].split("- name:", 1)[0]
+        self.assertIn("permission-checks: write", check)
+        self.assertNotIn("permission-pull-requests", check)
+        self.assertIn("vars.ORG_RULES_PUBLISH_SUMMARY == 'true'", summary)
+        self.assertIn("permission-pull-requests: write", summary)
+        self.assertNotIn("permission-checks", summary)
+        self.assertIn("continue-on-error: true", summary)
+        self.assertIn("ORG_RULES_SUMMARY_TOKEN: ${{ steps.summary-app.outputs.token }}", workflow)
+
+    def test_protected_runner_does_not_print_console_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / "protected" / "policy"
+            policy.mkdir(parents=True)
+            (policy.parent / "run.sh").write_text("printf 'private verifier console output\\n' >&2\nexit 19\n")
+            result = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", step_script("Verify with protected code and policy")],
+                env={**os.environ, "GITHUB_WORKSPACE": str(root)}, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 19, result.stderr)
+            self.assertNotIn("private verifier console output", result.stdout + result.stderr)
+            self.assertIn("private verifier console output", (policy / "console.txt").read_text())
+            self.assertEqual((policy / "console.txt").stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

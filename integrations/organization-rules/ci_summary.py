@@ -28,7 +28,8 @@ def markdown(value, limit=250):
     text = " ".join(str(value or "").split())
     if len(text) > limit:
         text = text[:limit - 1] + "…"
-    return re.sub(r"([\\`*_{}\[\]()#+!|])", r"\\\1", html.escape(text, quote=False)).replace("@", "@\u200b")
+    text = re.sub(r"([\\`*_{}\[\]()#+!|~$])", r"\\\1", html.escape(text, quote=False))
+    return text.replace("@", "@\u200b").replace("://", ":\u200b//").replace("www.", "www.\u200b")
 
 
 def read_report(path, revision):
@@ -93,7 +94,7 @@ def render_instrumentation_gate(report, revision, report_url, report_available):
         if key == "runtime":
             lines.append("Informational")
         if section.get("reason") and not stale:
-            lines.extend(("", markdown(section["reason"])))
+            lines.extend(("", "| Reason |", "| --- |", f"| {markdown(section['reason'])} |"))
         rows = {outcome: {} for outcome in RESULT_LABELS}
         for check in [] if stale else section.get("checks") or []:
             if check["status"] in rows:

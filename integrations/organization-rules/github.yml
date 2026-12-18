@@ -26,6 +26,7 @@ jobs:
         with:
           app-id: ${{ vars.ORG_RULES_CHECK_APP_ID }}
           private-key: ${{ secrets.ORG_RULES_CHECK_APP_PRIVATE_KEY }}
+          permission-checks: write
       - name: Start check on exact candidate
         id: check
         env:
@@ -64,11 +65,18 @@ jobs:
           OBSTUDIO_RULES_SERVER_URL: ${{ vars.ORG_RULES_SERVER_URL || github.server_url }}
           OBSTUDIO_RULES_TOKEN_TYPE: ${{ vars.ORG_RULES_TOKEN_TYPE || 'bearer' }}
           OBSTUDIO_RULES_TOKEN: ${{ secrets.ORG_RULES_READ_TOKEN || github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           export CANDIDATE="$GITHUB_WORKSPACE/candidate"
           export PROTECTED_ROOT="$GITHUB_WORKSPACE/protected/policy"
           export OBSTUDIO_BIN="$GITHUB_WORKSPACE/protected/bin/obstudio"
-          bash "$GITHUB_WORKSPACE/protected/run.sh"
+          result=0
+          (umask 077; bash "$GITHUB_WORKSPACE/protected/run.sh" > "$PROTECTED_ROOT/console.txt" 2>&1) || result=$?
+          if [[ "$result" != 0 ]]; then
+            printf 'Organization rules verification failed. See the check report when available.\n' >&2
+          fi
+          exit "$result"
       - name: Show organization check report
         if: always()
         run: |
@@ -96,15 +104,22 @@ jobs:
             protected/policy/otel-*.json
             protected/policy/otel-*.md
             protected/policy/otel-*.html
-            protected/policy/skill-workspace*/*-agent.jsonl
-            protected/policy/skill-workspace*/*-agent.txt
             protected/policy/organization-rules-ci.json
             protected/policy/organization-rules-ci.md
           if-no-files-found: warn
-      - name: Update organization standards section
+      - name: Create PR summary token
         if: ${{ !cancelled() && vars.ORG_RULES_PUBLISH_SUMMARY == 'true' && steps.check.outputs.id }}
+        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        id: summary-app
+        continue-on-error: true
+        with:
+          app-id: ${{ vars.ORG_RULES_CHECK_APP_ID }}
+          private-key: ${{ secrets.ORG_RULES_CHECK_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: Update organization standards section
+        if: ${{ !cancelled() && steps.summary-app.outcome == 'success' }}
         env:
-          ORG_RULES_SUMMARY_TOKEN: ${{ steps.check-app.outputs.token }}
+          ORG_RULES_SUMMARY_TOKEN: ${{ steps.summary-app.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |

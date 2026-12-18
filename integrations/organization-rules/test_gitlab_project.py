@@ -113,7 +113,7 @@ class ProjectWorkflowTests(unittest.TestCase):
             if expect_api:
                 self.assertEqual(called.read_text(), str(jobs))
 
-    def test_both_gitlab_collectors_keep_reports_and_skill_transcripts(self):
+    def test_both_gitlab_collectors_publish_reports_and_omit_private_diagnostics(self):
         for source in [SCRIPT, SCRIPT.with_name("gitlab-verifier.yml")]:
             with self.subTest(source=source.name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -127,7 +127,7 @@ class ProjectWorkflowTests(unittest.TestCase):
                 for folder, name in [("skill-workspace-abc", "otel-audit-agent.jsonl"), ("skill-workspace", "otel-verify-agent.txt")]:
                     (policy / folder).mkdir()
                     (policy / folder / name).write_text("synthetic transcript")
-                    expected[name] = "synthetic transcript"
+                (policy / "console.txt").write_text("private verifier console output")
                 script = source.read_text()
                 if source.suffix == ".yml":
                     script = textwrap.dedent(re.search(r"(?ms)^  script:\n    - \|\n(.*?)(?=^  artifacts:)", script).group(1))

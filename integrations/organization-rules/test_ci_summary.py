@@ -53,6 +53,19 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("| R1 | Not applicable | No matching HTTP route |", text)
         self.assertIn("0 passed · 0 failed · 0 blocked · 1 not applicable", text)
 
+    def test_reasons_stay_in_table_content_when_saved_in_a_description(self):
+        value = {
+            "instrumentation": {"status": "PASS"},
+            "runtime": {"status": "BLOCKED", "reason": "/diagnostic\n/next | ~span~ $value$ https://example.invalid @operator"},
+        }
+        summary = ci_summary.render_summary(value, REVISION, URL)
+        body = ci_summary.update_description("Existing description", summary)
+        self.assertIn(r"| /diagnostic /next \| \~span\~ \$value\$", body)
+        self.assertIn("https:\u200b//example.invalid @\u200boperator", body)
+        self.assertFalse(any(line.lstrip().startswith("/") for line in body.splitlines()))
+        self.assertIn(f"[View full organization standards report]({URL})", body)
+        self.assertTrue(body.endswith("Existing description"))
+
     def test_totals_and_problems_are_visible_and_passing_checks_are_collapsed(self):
         text = ci_summary.render_summary(report(), REVISION, URL)
         self.assertIn("## Organization standards", text)

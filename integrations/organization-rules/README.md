@@ -53,16 +53,18 @@ Use `{"ciMode":"basic"}`.
 ### Audit with LLM on
 
 Use `{"ciMode":"agent","reviewAgent":"codex"}` or select `claude-code`.
-Studio validates a submitted source audit with the same checks as basic mode.
-If the audit file is missing, the coding agent uses Studio's read and search
-tools to assess the current source. Studio validates the returned evidence
-before deciding whether the gate passes. A job with a current submitted audit
-can run without an LLM, including when CI fetches approved rules YAML from a
-remote repository.
+On each Agent run, the coding agent uses Studio's read and search tools to
+assess the current source against the approved rules. Studio validates the
+fresh assessment before deciding whether the gate passes. An unfinished
+assessment blocks the instrumentation gate. Use Basic mode to validate a
+submitted audit without an LLM.
 
 To collect optional runtime evidence, supply the Linux container settings
-and reviewed `test-inputs.json` described in the runner setup. Studio limits
-that runtime phase to two minutes after the source check.
+and reviewed `test-inputs.json` described in the runner setup. Studio gives the
+runtime phase two minutes by default. Set `runtimeBudgetSeconds` in the
+protected `configuration.json` to change the total budget for building,
+starting, and testing the app. It accepts 1 to 600 seconds. Omit it or use 0
+for the default. The runner's job timeout still applies.
 
 A protected `skillCommand` adapter reads the `obstudio.ci-skill/v2` manifest
 and returns JSON. For a tool-assisted instrumentation assessment, the request includes
@@ -226,7 +228,13 @@ Basic and agent modes write `organization-rules-ci.json` and
 the Markdown in its job output and uploads both files. GitHub includes the
 report in the job summary and required check and uploads the files as artifacts.
 Reports identify the exact source revision, approved rules checksum and format
-version, mismatched files, and agent decisions when applicable.
+version, mismatched files, and agent decisions when applicable. Keep artifact
+access consistent with the source evidence and rules those reports reference.
+
+Raw agent transcripts and verifier console output stay in the protected job
+workspace. To inspect them, rerun the protected `run.sh` in a private workspace
+and capture its output there. The console log and transcripts can contain rule
+text and source excerpts.
 
 ### Organization standards on PRs and MRs
 
@@ -237,8 +245,10 @@ Expand the details for other checks, or open the full report in GitHub Actions
 or the GitLab job log. The job result controls merging.
 
 - In the protected GitHub workflow, set `ORG_RULES_PUBLISH_SUMMARY` to `true`.
-  Give the existing GitHub App Pull requests write access in addition to its
-  check permissions. Include `ci_summary.py` in the protected control checkout.
+  Give the existing GitHub App Pull requests write access. The workflow mints
+  a separate token with that permission for the description update. The check
+  token requests only Checks write. Include `ci_summary.py` in the protected
+  control checkout.
 - In the protected GitLab project job, set `ORG_RULES_SUMMARY_TOKEN` to a
   masked project credential with API access that can edit the application's
   merge requests. Make it available to the dedicated MR job in the
@@ -302,9 +312,10 @@ inputs:
 - `configuration.json` selects container isolation, capture timeout, sampling,
   and the coding agent for written-rule review when needed.
 
-For the instrumentation gate, submit a complete `.observe/otel-audit.json`
-with current source coverage. An agent can use read and search tools to obtain
-the inventory and coverage when this file is missing. Studio validates the audit's code binding before runtime checks.
+For the instrumentation gate in Basic mode, submit a complete
+`.observe/otel-audit.json` with current source coverage. In Agent mode, Studio
+uses the inventory and coverage from the fresh assessment. Studio validates
+the audit's code binding before runtime checks.
 
 Local process verification starts a fresh application process and gives it a
 dedicated telemetry receiver. The process has the developer's filesystem and
@@ -437,8 +448,8 @@ and Git fetch, then removes it from its environment before verification.
 
 The job checks the project and pipeline through GitLab's API, fetches the exact
 commit, and runs the installed verifier and policy. Application source runs in
-the verifier's separate application container. JSON reports and `console.txt`
-appear under the job's `organization-rules-artifacts` artifact. Set
+the verifier's separate application container. The published reports appear
+under the job's `organization-rules-artifacts` artifact. Set
 `ORG_RULES_REPORT_DIRECTORY` to use another untracked folder relative to the job
 directory, such as `ci/organization-rules-reports`. Reserve that folder for
 reports. Cleanup preserves tracked files, including staged additions and files
@@ -502,6 +513,12 @@ change a customer's ruleset.
 | `ORG_RULES_CONTROL_READ_TOKEN` | Secret | Read access to the private configuration repository |
 | `ORG_RULES_CHECK_APP_ID` | Variable | GitHub App ID |
 | `ORG_RULES_CHECK_APP_PRIVATE_KEY` | Secret | Private key used to publish the App's check |
+| `OPENAI_API_KEY` | Secret | Codex API authentication for Agent mode |
+| `ANTHROPIC_API_KEY` | Secret | Claude Code API authentication for Agent mode |
+
+For Agent mode, provision the selected agent on the runner or add its install
+and authentication steps to the protected workflow before verification. Follow
+[Agent authentication](#agent-authentication) for the selected agent.
 
 The workflow uses `pull_request_target` so GitHub reads the workflow from the
 base repository. Candidate files are fetched as data; the installed verifier
@@ -520,8 +537,8 @@ enforcement has not been exercised by the local GitLab test.
 
 The source audit assesses each written instruction against its scope and
 cites source evidence. Basic mode validates the assessment in the submitted
-audit. Agent mode can assess source through read and search tools when a
-submitted audit is missing. Legacy `review: human` items stay
+audit. Agent mode assesses the current source through read and search tools on
+every run. Legacy `review: human` items stay
 blocked until a supported owner approval record is available.
 
 ## Roll out updated rules

@@ -181,11 +181,11 @@ rules:
 						test.edit(&artifact)
 						writeCIOrganizationJSON(t, evidencePath, artifact)
 					}
-					// With a submitted source audit even agent mode needs no
-					// provider login. It must use the same evidence evaluator.
-					writeCIOrganizationJSON(t, filepath.Join(protected, "configuration.json"), organizationrules.RuntimeConfig{
-						CIMode: mode, SkillCommand: []string{filepath.Join(protected, "must-not-run")},
-					})
+					config := organizationrules.RuntimeConfig{CIMode: mode, SkillCommand: []string{filepath.Join(protected, "must-not-run")}}
+					if mode == "agent" {
+						config.SkillCommand = ciAssessmentFixture(t, protected, inventory, review)
+					}
+					writeCIOrganizationJSON(t, filepath.Join(protected, "configuration.json"), config)
 					gate := "instrumentation"
 					if test.legacyGate {
 						gate = "runtime"
@@ -207,6 +207,9 @@ rules:
 						result.Status != test.gate || result.Instrumentation == nil || result.Instrumentation.Status != test.gate ||
 						result.Runtime == nil || result.Runtime.Status != test.runtime || (checkErr == nil) != (test.gate == "PASS") {
 						t.Fatalf("expected gate=%s and runtime=%s, read=%v run=%v report=%s", test.gate, test.runtime, err, checkErr, data)
+					}
+					if mode == "agent" && result.SourceAssessment == nil || mode == "basic" && result.SourceAssessment != nil {
+						t.Fatalf("wrong source assessment for %s: %s", mode, data)
 					}
 					if bytes.Contains(data, []byte(`"traceId"`)) || bytes.Contains(data, []byte("private raw capture metadata")) {
 						t.Fatal("CI summary published raw telemetry")

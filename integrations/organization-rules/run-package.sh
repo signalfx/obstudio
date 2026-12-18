@@ -26,13 +26,13 @@ if [[ -n "$mode" ]]; then
 fi
 export OBSTUDIO_BIN="$OBSTUDIO_CI_ROOT/bin/obstudio"
 result=0
-bash "$OBSTUDIO_CI_ROOT/run.sh" > "$ORG_RULES_ARTIFACTS/console.txt" 2>&1 || result=$?
-for file in "$PROTECTED_ROOT"/organization-rules-ci.{json,md} "$PROTECTED_ROOT"/otel-*.{json,md,html} "$PROTECTED_ROOT"/skill-workspace*/*-agent.{jsonl,txt}; do
+bash "$OBSTUDIO_CI_ROOT/run.sh" > "$PROTECTED_ROOT/console.txt" 2>&1 || result=$?
+for file in "$PROTECTED_ROOT"/organization-rules-ci.{json,md} "$PROTECTED_ROOT"/otel-*.{json,md,html}; do
   [[ ! -f "$file" ]] || cp "$file" "$ORG_RULES_ARTIFACTS/"
 done
 if [[ -f "$ORG_RULES_ARTIFACTS/organization-rules-ci.md" ]]; then
   cat "$ORG_RULES_ARTIFACTS/organization-rules-ci.md"
 else
-  cat "$ORG_RULES_ARTIFACTS/console.txt"
+  printf 'Organization rules verification did not produce a report. See the protected verifier setup.\n' >&2
 fi
 exit "$result"

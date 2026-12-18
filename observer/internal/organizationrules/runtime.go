@@ -416,6 +416,7 @@ type RuntimeConfig struct {
 	GoBinary              string   `json:"goBinary,omitempty"`
 	Sampling              string   `json:"sampling"`
 	TimeoutSeconds        int      `json:"timeoutSeconds"`
+	RuntimeBudgetSeconds  int      `json:"runtimeBudgetSeconds,omitempty"`
 	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
 	ReviewAgent           string   `json:"reviewAgent,omitempty"`
 	CIMode                string   `json:"ciMode,omitempty"`

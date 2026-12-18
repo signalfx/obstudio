@@ -2,7 +2,7 @@
 
 The GitHub Action and GitLab component run the same Studio CI bundle. Choose
 `basic` to validate submitted source evidence or `agent` to let a coding agent
-assess the source with read and search tools when a submitted audit is missing. Both check required instrumentation before merging and report runtime evidence
+assess the current source with read and search tools on each run. Both check required instrumentation before merging and report runtime evidence
 separately.
 
 Set `mode` to `basic` or `agent` to override it for a job.
@@ -38,7 +38,7 @@ For LLM-on jobs, use:
 ```
 
 Use `claude-code` for Claude Code. Install and [authenticate the agent](README.md#agent-authentication)
-to assess code when the submitted audit is missing. To run the application in Studio's verifier, configure
+for each protected Agent run. To run the application in Studio's verifier, configure
 Docker, a supported application build, and the requests in `test-inputs.json`.
 An
 [existing application test job](README.md#use-runtime-evidence-from-an-existing-ci-job)
@@ -113,8 +113,9 @@ consumers on their selected commit until they choose to update.
 2. Configure its `organization-rules` environment with the control repository,
    approved commit, read credentials, and check-app credentials named in that
    workflow. The check app needs permission to write checks on the application
-   repository. Use the agent and runtime dependencies only for the checks that
-   need them.
+   repository. For Agent mode, install and authenticate the selected agent in
+   the protected workflow. If you publish to PR descriptions, enable Pull
+   requests write so the workflow can mint a separate summary token.
 3. In an organization ruleset, require the approved verifier workflow to pass
    before merging, and require the check App's `Organization rules` check for
    the target branch. The workflow requirement covers App authentication and
@@ -140,7 +141,7 @@ candidate checkout to include [runtime results from an existing CI job](README.m
 The Action defaults to `github.sha` for a normal checkout.
 Supply `commit` as above when the workflow explicitly checks out the PR head.
 Set `mode: agent` to let a coding agent assess source through read and search
-tools when the submitted audit is missing.
+tools on each run.
 The Action adds a job summary and returns its report directory through
 `steps.rules.outputs.reports`, including on verification failure. Publish that
 directory as the job's artifacts. A failed verification fails the step.

@@ -247,6 +247,8 @@ exit "$TEST_EXIT"
         binary.write_text('''#!/usr/bin/env bash
 set -eu
 if [[ "$2" = ci ]]; then
+  printf 'private verifier console output\n' >&2
+  if [[ -n "${TEST_FAIL_BEFORE_REPORT:-}" ]]; then exit 19; fi
   jq . "$PROTECTED_ROOT/configuration.json" > "$PROTECTED_ROOT/organization-rules-ci.json"
   printf 'report generated\n' > "$PROTECTED_ROOT/organization-rules-ci.md"
   if [[ "$(jq -r .ciMode "$PROTECTED_ROOT/configuration.json")" = agent ]]; then
@@ -281,10 +283,25 @@ fi
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(json.loads((reports / "organization-rules-ci.json").read_text())["ciMode"], mode)
                 self.assertTrue((reports / "organization-rules-ci.md").is_file())
-                if mode == "agent":
-                    self.assertEqual((reports / "otel-audit-agent.jsonl").read_text(), "synthetic agent event\n")
-                    self.assertTrue((reports / "otel-audit-agent.txt").is_file())
+                self.assertEqual({path.name for path in reports.iterdir()}, {"organization-rules-ci.json", "organization-rules-ci.md"})
+                self.assertNotIn("private verifier console output", result.stdout + result.stderr)
             self.assertEqual(json.loads((destination / "policy/configuration.json").read_text())["ciMode"], "agent")
+
+    def test_package_failure_before_report_keeps_console_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, digest = self.build(root)
+            destination, reports = root / "installed", root / "reports"
+            installer.install(archive, digest, destination)
+            result = subprocess.run(["bash", str(destination / "run-package.sh")], env={
+                **os.environ, "OBSTUDIO_CI_ROOT": str(destination), "CANDIDATE": str(root / "candidate"),
+                "CANDIDATE_SHA": "a" * 40, "ORG_RULES_ARTIFACTS": str(reports),
+                "ORG_RULES_JOB_ROOT": str(root), "TEST_FAIL_BEFORE_REPORT": "1",
+            }, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 19, result.stderr)
+            self.assertEqual(list(reports.iterdir()), [])
+            self.assertIn("did not produce a report", result.stderr)
+            self.assertNotIn("private verifier console output", result.stdout + result.stderr)
 
     def test_omitted_mode_preserves_installed_configuration(self):
         for config in [{"ciMode": "agent", "reviewAgent": "codex"}, {"ciMode": "basic"}, {}]:
