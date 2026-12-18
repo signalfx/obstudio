@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "splunk-configure",
-    "run_id": "20261218T091445775484Z",
+    "run_id": "20261218T183721634490Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -18,73 +18,9 @@
     "rubric_enabled": false,
     "runtime_enabled": false,
     "workers": "1",
-    "validation_scope": "full"
+    "validation_scope": "filtered"
   },
   "evals": [
-    {
-      "id": "dashboards/checkout-configure/qual/configure",
-      "case": "dashboards/checkout-configure",
-      "language": "dashboards",
-      "service": "checkout-configure",
-      "prompt_count": 1,
-      "prompts": [
-        "generate"
-      ],
-      "definition_path": "evals/dashboards/checkout-configure/eval/qual/configure.json",
-      "eval_dir": "evals/dashboards/checkout-configure",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 11,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "dashboards/checkout-configure/qual/organization-source-gaps",
-      "case": "dashboards/checkout-configure",
-      "language": "dashboards",
-      "service": "checkout-configure",
-      "prompt_count": 1,
-      "prompts": [
-        "organization-source-gaps"
-      ],
-      "definition_path": "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json",
-      "eval_dir": "evals/dashboards/checkout-configure",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 8,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "dashboards/checkout-configure/qual/splunk-configure-report-fields",
-      "case": "dashboards/checkout-configure",
-      "language": "dashboards",
-      "service": "checkout-configure",
-      "prompt_count": 1,
-      "prompts": [
-        "report-fields"
-      ],
-      "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-report-fields.json",
-      "eval_dir": "evals/dashboards/checkout-configure",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 7,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "dashboards/checkout-configure/qual/splunk-configure-source-assessment",
-      "case": "dashboards/checkout-configure",
-      "language": "dashboards",
-      "service": "checkout-configure",
-      "prompt_count": 1,
-      "prompts": [
-        "source-assessment-contract"
-      ],
-      "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-source-assessment.json",
-      "eval_dir": "evals/dashboards/checkout-configure",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 11,
-      "runtime_check_count": 0
-    },
     {
       "id": "go/chi-basic/qual/splunk-configure-organization-report-rendering",
       "case": "go/chi-basic",
@@ -118,6 +54,38 @@
       "runtime_check_count": 0
     },
     {
+      "id": "go/chi-basic/qual/splunk-configure-selection-adoption-directory-binding",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "selection-adoption-directory-binding"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-selection-adoption-directory-binding.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/splunk-configure",
+      "sanity_check_count": 0,
+      "rubric_check_count": 3,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/splunk-configure-standalone-configure-rules-preflight",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "standalone-configure-rules-preflight"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-standalone-configure-rules-preflight.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/splunk-configure",
+      "sanity_check_count": 0,
+      "rubric_check_count": 4,
+      "runtime_check_count": 0
+    },
+    {
       "id": "go/chi-basic/qual/splunk-configure-written-review",
       "case": "go/chi-basic",
       "language": "go",
@@ -132,79 +100,32 @@
       "sanity_check_count": 0,
       "rubric_check_count": 4,
       "runtime_check_count": 0
-    },
-    {
-      "id": "python/ai-assistant-demo/qual/ao-target-handoff-configure",
-      "case": "python/ai-assistant-demo",
-      "language": "python",
-      "service": "ai-assistant-demo",
-      "prompt_count": 1,
-      "prompts": [
-        "ao-target-handoff-configure"
-      ],
-      "definition_path": "evals/python/ai-assistant-demo/eval/qual/ao-target-handoff-configure.json",
-      "eval_dir": "evals/python/ai-assistant-demo",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 4,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "python/ai-assistant-demo/qual/finding-group-configure",
-      "case": "python/ai-assistant-demo",
-      "language": "python",
-      "service": "ai-assistant-demo",
-      "prompt_count": 2,
-      "prompts": [
-        "finding-group-configure",
-        "terraform-bypass-consent"
-      ],
-      "definition_path": "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json",
-      "eval_dir": "evals/python/ai-assistant-demo",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 8,
-      "runtime_check_count": 0
-    },
-    {
-      "id": "sanity/skill-smoke/sanity/configure",
-      "case": "sanity/skill-smoke",
-      "language": "sanity",
-      "service": "skill-smoke",
-      "prompt_count": 2,
-      "prompts": [
-        "configure",
-        "direct"
-      ],
-      "definition_path": "evals/sanity/skill-smoke/eval/sanity/configure.json",
-      "eval_dir": "evals/sanity/skill-smoke",
-      "skill_path": "skills/splunk-configure",
-      "sanity_check_count": 0,
-      "rubric_check_count": 0,
-      "runtime_check_count": 0
     }
   ],
   "summary": {
-    "eval_count": 10,
-    "case_count": 12,
-    "prompt_count": 12,
+    "eval_count": 5,
+    "case_count": 5,
+    "prompt_count": 5,
     "sanity_check_count": 0,
-    "rubric_check_count": 77,
+    "rubric_check_count": 27,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "da25887bf1dc7f277fa6202497ef34ccbce0eed9d53c3dd234b2dbeb1f4f267a",
+    "digest": "4355e5cebcf860fbbb84202de1834109776726fc421617fdc76eb8e75da2b68f",
     "eval_kinds": [
-      "rubric",
-      "sanity"
+      "rubric"
     ],
     "evaluator_semantics_version": 1,
     "files": {
       "evals/codex-evals.validation.toml": "503794fa37e80a742e98969f1d4bbdd17d1f9cfe7d6607c4012498c43905b53e",
-      "evals/dashboards/checkout-configure/eval/qual/configure.json": "7db970d8ba3afb79fe6731bebeafecf6ad6c640257f487f19e6cdebba4c91928",
-      "evals/dashboards/checkout-configure/otel-audit.json": "ba1843457773445a06e59522e1572316d95075f2c007576fd4becd75da33ce7d",
-      "skills/references/consumers.json": "69bc8375f637a0e491b6fa7deb2cca09b496e015a49dbd1b224b98730fb38a4c",
+      "evals/go/chi-basic/Makefile": "1e53822fa0d1cf738f061685fad30cf9af1c8a48c7992e226e2737bb8079c7de",
+      "evals/go/chi-basic/README.md": "fc32b153461e31fd3cfeac069a48988fb7ba4c6d110c0554f91ab8ab9bab756a",
+      "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json": "27d8f6b67356c19ea42f6afa7576beb0cf1721b61960e01417982d1ef5ecf374",
+      "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
+      "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
+      "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
+      "skills/references/consumers.json": "6d76c64ad2263dc526106569741ca53e84426d8af6b1639fc3db05055b54649b",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
@@ -219,7 +140,7 @@
       "skills/references/organization-rules-ci.md": "d61e22c5988fb75134d8ecc31bcafb6ffb6b73ba085e2933d0cb7e216ebdd083",
       "skills/references/organization-rules-preflight.md": "f6449f018c0d4fb328a017c6ab2901eaa1ad9394825d86f4905a011b71b4d820",
       "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
-      "skills/references/scripts/observe_report.py": "038677bdb3af939e477e30136a05f6b88a43034ad2761ba115f7a3eb007b96f6",
+      "skills/references/scripts/observe_report.py": "163d667db478016a8bc83ddd7698d254fc01d320fcce985217728d64b4cb19f3",
       "skills/references/scripts/observe_report_core.py": "05385c6ffc3c4d702640fd290ae1b4d0218a27193ebf7a9464656cb74ec5a915",
       "skills/references/scripts/observe_report_html.py": "6134da19a46abf27b5d1a3e8e5eba56dbb490ee368df3bd9a7a2bb27c648d5b8",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
@@ -228,42 +149,23 @@
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
       "skills/references/tests/observe_report_fixtures.py": "a61b7801066f10db3d2eff1f5c3f21e7940489e2fa2aef2eba012415f1badfa4",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
-      "skills/references/tests/test_observe_report_flow.py": "1bc921ad112832d055834eb98408842dadbc70ee6fe595d29a50b258921421f3",
+      "skills/references/tests/test_observe_report_flow.py": "b5493485cb69dea99817a67f6672bfaadf32b8bbfb45fb2e66d4e42fe0524524",
       "skills/references/tests/test_observe_report_html.py": "4e445f3c6505721516d2bf2316b5c03c307cdbf9993a070bdad06ead696bdd94",
       "skills/references/tests/test_observe_report_organization.py": "aff016753700868b2c621d3e57a8c2a340ec90e4b376996c22c86332402a2f68",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "skills/splunk-configure/SKILL.md": "2e45e0647e0dbf8a9bbbd6d42310b7a0edc37056eb9df89fcdce20d5373aa1d0",
+      "skills/splunk-configure/SKILL.md": "0ab8eb3a5d81ea3885c72138583ebfd46817bca9e127d7b81ce705c1a71c276b",
       "skills/splunk-configure/references/detector-classification.md": "c389dc47e64719b46fe0ee8674231e6dc8f61c27d59d828c2bc10b5032971295",
       "skills/splunk-configure/references/terraform-templates.md": "68dabdd5c40321baf57522de55cfa9c182557ed7791475998d814f004da835fc",
       "skills/splunk-configure/scripts/validate_configure_output.py": "21e9f845308434499c6ae19d7d9043e5fcca01ae8840d6a68cc782e82c9fc09e",
       "skills/splunk-configure/tests/test_validate_configure_output.py": "fdc01a7ef27c712df29a53b5ab5c21ad4de6ab5816301d337235226c113b8953",
-      "evals/dashboards/checkout-configure/eval/inputs/organization-audit.json": "888fac42b61bd32fbfc2b6849f08f01eb1c55665f73c12fef54474a33f64102e",
-      "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json": "589b68b64cd8b10af70631b11718e176e5a668c8fa5f7ac0ce3d103bce11cbc4",
-      "evals/dashboards/checkout-configure/eval/qual/splunk-configure-report-fields.json": "6b2ef8eab4aee3be5a5ae62b0ea081810317d28270da8e864052808c50075131",
-      "evals/dashboards/checkout-configure/eval/qual/splunk-configure-source-assessment.json": "5e560021d3cf4fa5ffc969299d38d378d4f2f26af08538bf22b16076791df516",
-      "evals/go/chi-basic/Makefile": "1e53822fa0d1cf738f061685fad30cf9af1c8a48c7992e226e2737bb8079c7de",
-      "evals/go/chi-basic/README.md": "fc32b153461e31fd3cfeac069a48988fb7ba4c6d110c0554f91ab8ab9bab756a",
-      "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json": "27d8f6b67356c19ea42f6afa7576beb0cf1721b61960e01417982d1ef5ecf374",
-      "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
-      "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
-      "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
       "evals/go/chi-basic/eval/qual/splunk-configure-organization-selection-preservation.json": "78710fbbb41f4084a089d192bc0fd39ae48773d7808a9309e531845887c92f19",
-      "evals/go/chi-basic/eval/qual/splunk-configure-written-review.json": "fad96f9065e5429f7b17718c3ea654cc228e6aa202c49e0a50e08059313b0ef1",
-      "evals/python/ai-assistant-demo/Makefile": "3603e3404f82d150e09de40be763c2213a05185cd302c7d2426eee61f44260b1",
-      "evals/python/ai-assistant-demo/README.md": "eebd4711ef5b6d9325e15d0488b43da6b3fde8bc48ffff91fa44841fd1dfaf0e",
-      "evals/python/ai-assistant-demo/app.py": "fa5e1ef6707b71d0faec679ba88c81052382b85b42e895ee484454fbfd056f1e",
-      "evals/python/ai-assistant-demo/eval/inputs/ao-target-handoff-validator-snapshot.json": "d676db89570b0bef6c809ae4645770ff80ed7da988b3bb4c3f1dc05ed68d6a6d",
-      "evals/python/ai-assistant-demo/eval/inputs/finding-group-snapshot.json": "3a19e1dbd677927cf2b47e73c7e5170f6e19a465b7c6a934ae6439c0b214617d",
-      "evals/python/ai-assistant-demo/eval/qual/ao-target-handoff-configure.json": "bbd7f126dffc36de16adae1a3d30fa0f2efa8fc77a6e1093eaaa37570fddf519",
-      "evals/python/ai-assistant-demo/eval_runner.py": "6b685cf5472871a9b227e652e47fd23a68b5ffe38021d4b6f3802236be65e2c8",
-      "evals/python/ai-assistant-demo/load_demo.py": "a33aef8a368b24c3351f46722f2caab5ecf4b2791a998b058d7c4a458ff8f2e0",
-      "evals/python/ai-assistant-demo/pyproject.toml": "90be0bda1c6147fc324325b0f8a65a82499d65840df190a76b633c992e511f00",
-      "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json": "2cbee6e06c6d5936a0e46d180b1a8d5a1ca8bc4de1f8812d358ecc16704ca3c6",
-      "evals/sanity/skill-smoke/eval/sanity/configure.json": "4bcf81ab14664c2959d686bafe5dd567da44255e148ae0ec41a1ec6561113037",
-      "evals/sanity/skill-smoke/service.txt": "f12a15fa6558c9a6bffef960c13d4e59bfa029470fe42c81b9c3491b5e4368e9"
+      "evals/go/chi-basic/eval/qual/splunk-configure-selection-adoption-directory-binding.json": "9fd2f04fbb9419845b5ee475c5d9ec0bc5eca5bd6713fb1a3d85cbe24fd4b55f",
+      "evals/go/chi-basic/eval/qual/splunk-configure-standalone-configure-rules-preflight.json": "8cab38c6003a944f3039e80a5731137c59aa71ef23ac217f0e78adbcf75ee46d",
+      "evals/go/chi-basic/eval/qual/splunk-configure-written-review.json": "fad96f9065e5429f7b17718c3ea654cc228e6aa202c49e0a50e08059313b0ef1"
     },
     "skill_path": "skills/splunk-configure",
     "shared_reference_consumers": [
+      "skills/references/organization-rules-preflight.md",
       "skills/references/report-flow-contract.md",
       "skills/references/scripts/observe_report.py",
       "skills/references/scripts/observe_report_core.py",
@@ -271,36 +173,6 @@
       "skills/references/signalflow-patterns.md"
     ],
     "selections": [
-      {
-        "definition_path": "evals/dashboards/checkout-configure/eval/qual/configure.json",
-        "fixture_dir": "evals/dashboards/checkout-configure",
-        "prompt_id": "generate",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/dashboards/checkout-configure/eval/qual/organization-source-gaps.json",
-        "fixture_dir": "evals/dashboards/checkout-configure",
-        "prompt_id": "organization-source-gaps",
-        "eval_kind": "rubric",
-        "eval_inputs": [
-          "eval/inputs/organization-audit.json"
-        ]
-      },
-      {
-        "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-report-fields.json",
-        "fixture_dir": "evals/dashboards/checkout-configure",
-        "prompt_id": "report-fields",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/dashboards/checkout-configure/eval/qual/splunk-configure-source-assessment.json",
-        "fixture_dir": "evals/dashboards/checkout-configure",
-        "prompt_id": "source-assessment-contract",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
       {
         "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-organization-report-rendering.json",
         "fixture_dir": "evals/go/chi-basic",
@@ -316,54 +188,28 @@
         "eval_inputs": []
       },
       {
+        "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-selection-adoption-directory-binding.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "selection-adoption-directory-binding",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-standalone-configure-rules-preflight.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "standalone-configure-rules-preflight",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
         "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-written-review.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "organization-written-review",
         "eval_kind": "rubric",
         "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/python/ai-assistant-demo/eval/qual/ao-target-handoff-configure.json",
-        "fixture_dir": "evals/python/ai-assistant-demo",
-        "prompt_id": "ao-target-handoff-configure",
-        "eval_kind": "rubric",
-        "eval_inputs": [
-          "eval/inputs/ao-target-handoff-validator-snapshot.json",
-          "eval/inputs/finding-group-snapshot.json"
-        ]
-      },
-      {
-        "definition_path": "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json",
-        "fixture_dir": "evals/python/ai-assistant-demo",
-        "prompt_id": "finding-group-configure",
-        "eval_kind": "rubric",
-        "eval_inputs": [
-          "eval/inputs/finding-group-snapshot.json"
-        ]
-      },
-      {
-        "definition_path": "evals/python/ai-assistant-demo/eval/qual/finding-group-configure.json",
-        "fixture_dir": "evals/python/ai-assistant-demo",
-        "prompt_id": "terraform-bypass-consent",
-        "eval_kind": "rubric",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/sanity/skill-smoke/eval/sanity/configure.json",
-        "fixture_dir": "evals/sanity/skill-smoke",
-        "prompt_id": "configure",
-        "eval_kind": "sanity",
-        "eval_inputs": []
-      },
-      {
-        "definition_path": "evals/sanity/skill-smoke/eval/sanity/configure.json",
-        "fixture_dir": "evals/sanity/skill-smoke",
-        "prompt_id": "direct",
-        "eval_kind": "sanity",
-        "eval_inputs": []
       }
     ],
     "config_path": "evals/codex-evals.validation.toml",
-    "selection_scope": "full"
+    "selection_scope": "filtered"
   }
 }

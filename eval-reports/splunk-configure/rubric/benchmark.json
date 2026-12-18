@@ -7,7 +7,7 @@
     "mode": "with_skill",
     "eval_kind": "rubric",
     "skill": "splunk-configure",
-    "run_id": "20261218T091445770438Z",
+    "run_id": "20261218T183713303196Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "gpt-6.1-sol",
     "rubric_enabled": true,
@@ -16,83 +16,83 @@
     "config_path": "evals/codex-evals.toml"
   },
   "summary": {
-    "eval_count": 1,
-    "prompt_count": 1,
+    "eval_count": 2,
+    "prompt_count": 2,
     "failure_count": 0,
     "with_skill": {
-      "prompt_count": 1,
-      "command_count": 23,
-      "duration_seconds": 170.215,
-      "agent_duration_seconds": 121.199,
-      "tokens": 1102142,
-      "agent_tokens": 795953,
+      "prompt_count": 2,
+      "command_count": 37,
+      "duration_seconds": 377.18,
+      "agent_duration_seconds": 302.188,
+      "tokens": 2106800,
+      "agent_tokens": 1672338,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
-        "usage_record_count": 1,
-        "selected_record_count": 1,
-        "input_tokens": 789615,
-        "cached_input_tokens": 729728,
+        "usage_record_count": 2,
+        "selected_record_count": 2,
+        "input_tokens": 1656973,
+        "cached_input_tokens": 1527296,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 6338,
-        "reasoning_output_tokens": 562,
+        "output_tokens": 15365,
+        "reasoning_output_tokens": 2512,
         "provider_total_tokens": null,
-        "derived_total_tokens": 795953,
-        "effective_total_tokens": 795953,
+        "derived_total_tokens": 1672338,
+        "effective_total_tokens": 1672338,
         "coverage": {
-          "record_count": 1,
-          "modeled_count": 1,
-          "observed_count": 1,
-          "recognized_count": 1,
-          "preferred_total_count": 1,
+          "record_count": 2,
+          "modeled_count": 2,
+          "observed_count": 2,
+          "recognized_count": 2,
+          "preferred_total_count": 2,
           "field_counts": {
-            "input_tokens": 1,
-            "cached_input_tokens": 1,
-            "cache_creation_input_tokens": 1,
-            "output_tokens": 1,
-            "reasoning_output_tokens": 1,
+            "input_tokens": 2,
+            "cached_input_tokens": 2,
+            "cache_creation_input_tokens": 2,
+            "output_tokens": 2,
+            "reasoning_output_tokens": 2,
             "provider_total_tokens": 0,
-            "derived_total_tokens": 1
+            "derived_total_tokens": 2
           }
         }
       },
       "rubric": {
-        "passed": 5,
-        "total": 5,
-        "average_score": 100.0
+        "passed": 7,
+        "total": 7,
+        "average_score": 98.0
       },
-      "rubric_tokens": 306189,
-      "rubric_duration_seconds": 48.852,
+      "rubric_tokens": 434462,
+      "rubric_duration_seconds": 74.663,
       "rubric_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
-        "usage_record_count": 1,
-        "selected_record_count": 1,
-        "input_tokens": 303976,
-        "cached_input_tokens": 238336,
+        "usage_record_count": 2,
+        "selected_record_count": 2,
+        "input_tokens": 431383,
+        "cached_input_tokens": 324096,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 2213,
-        "reasoning_output_tokens": 149,
+        "output_tokens": 3079,
+        "reasoning_output_tokens": 372,
         "provider_total_tokens": null,
-        "derived_total_tokens": 306189,
-        "effective_total_tokens": 306189,
+        "derived_total_tokens": 434462,
+        "effective_total_tokens": 434462,
         "coverage": {
-          "record_count": 1,
-          "modeled_count": 1,
-          "observed_count": 1,
-          "recognized_count": 1,
-          "preferred_total_count": 1,
+          "record_count": 2,
+          "modeled_count": 2,
+          "observed_count": 2,
+          "recognized_count": 2,
+          "preferred_total_count": 2,
           "field_counts": {
-            "input_tokens": 1,
-            "cached_input_tokens": 1,
-            "cache_creation_input_tokens": 1,
-            "output_tokens": 1,
-            "reasoning_output_tokens": 1,
+            "input_tokens": 2,
+            "cached_input_tokens": 2,
+            "cache_creation_input_tokens": 2,
+            "output_tokens": 2,
+            "reasoning_output_tokens": 2,
             "provider_total_tokens": 0,
-            "derived_total_tokens": 1
+            "derived_total_tokens": 2
           }
         }
       }
@@ -101,21 +101,21 @@
   },
   "evals": [
     {
-      "id": "go/chi-basic/qual/splunk-configure-organization-selection-preservation",
+      "id": "go/chi-basic/qual/splunk-configure-selection-adoption-directory-binding",
       "case": "go/chi-basic",
       "language": "go",
       "service": "chi-basic",
       "prompt_count": 1,
       "prompts": [
-        "organization-selection-preservation"
+        "selection-adoption-directory-binding"
       ],
       "with_skill": {
         "prompt_count": 1,
-        "command_count": 23,
-        "duration_seconds": 170.215,
-        "agent_duration_seconds": 121.199,
-        "tokens": 1102142,
-        "agent_tokens": 795953,
+        "command_count": 22,
+        "duration_seconds": 178.244,
+        "agent_duration_seconds": 137.146,
+        "tokens": 1416568,
+        "agent_tokens": 1156946,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
@@ -123,14 +123,14 @@
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 789615,
-          "cached_input_tokens": 729728,
+          "input_tokens": 1150610,
+          "cached_input_tokens": 1072000,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 6338,
-          "reasoning_output_tokens": 562,
+          "output_tokens": 6336,
+          "reasoning_output_tokens": 1652,
           "provider_total_tokens": null,
-          "derived_total_tokens": 795953,
-          "effective_total_tokens": 795953,
+          "derived_total_tokens": 1156946,
+          "effective_total_tokens": 1156946,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -149,26 +149,26 @@
           }
         },
         "rubric": {
-          "passed": 5,
-          "total": 5,
-          "average_score": 100.0
+          "passed": 3,
+          "total": 3,
+          "average_score": 96.0
         },
-        "rubric_tokens": 306189,
-        "rubric_duration_seconds": 48.852,
+        "rubric_tokens": 259622,
+        "rubric_duration_seconds": 40.954,
         "rubric_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
           "usage_record_count": 1,
           "selected_record_count": 1,
-          "input_tokens": 303976,
-          "cached_input_tokens": 238336,
+          "input_tokens": 257924,
+          "cached_input_tokens": 194048,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 2213,
-          "reasoning_output_tokens": 149,
+          "output_tokens": 1698,
+          "reasoning_output_tokens": 314,
           "provider_total_tokens": null,
-          "derived_total_tokens": 306189,
-          "effective_total_tokens": 306189,
+          "derived_total_tokens": 259622,
+          "effective_total_tokens": 259622,
           "coverage": {
             "record_count": 1,
             "modeled_count": 1,
@@ -190,16 +190,111 @@
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/splunk-configure/20261218T091445770438Z/results/go/chi-basic/qual-splunk-configure-organization-selection-preservation/eval.json",
-        "with_skill": ".workspace/codex-evals/splunk-configure/20261218T091445770438Z/results/go/chi-basic/qual-splunk-configure-organization-selection-preservation/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/splunk-configure/20261218T091445770438Z/results/go/chi-basic/qual-splunk-configure-organization-selection-preservation/with_baseline.json"
+        "eval": ".workspace/codex-evals/splunk-configure/20261218T183713303196Z/results/go/chi-basic/qual-splunk-configure-selection-adoption-directory-binding/eval.json",
+        "with_skill": ".workspace/codex-evals/splunk-configure/20261218T183713303196Z/results/go/chi-basic/qual-splunk-configure-selection-adoption-directory-binding/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/splunk-configure/20261218T183713303196Z/results/go/chi-basic/qual-splunk-configure-selection-adoption-directory-binding/with_baseline.json"
+      }
+    },
+    {
+      "id": "go/chi-basic/qual/splunk-configure-standalone-configure-rules-preflight",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "standalone-configure-rules-preflight"
+      ],
+      "with_skill": {
+        "prompt_count": 1,
+        "command_count": 15,
+        "duration_seconds": 198.936,
+        "agent_duration_seconds": 165.042,
+        "tokens": 690232,
+        "agent_tokens": 515392,
+        "error_count": 0,
+        "agent_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 506363,
+          "cached_input_tokens": 455296,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 9029,
+          "reasoning_output_tokens": 860,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 515392,
+          "effective_total_tokens": 515392,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        },
+        "rubric": {
+          "passed": 4,
+          "total": 4,
+          "average_score": 100.0
+        },
+        "rubric_tokens": 174840,
+        "rubric_duration_seconds": 33.709,
+        "rubric_usage": {
+          "provider": "codex",
+          "source": "cumulative",
+          "observed": true,
+          "usage_record_count": 1,
+          "selected_record_count": 1,
+          "input_tokens": 173459,
+          "cached_input_tokens": 130048,
+          "cache_creation_input_tokens": 0,
+          "output_tokens": 1381,
+          "reasoning_output_tokens": 58,
+          "provider_total_tokens": null,
+          "derived_total_tokens": 174840,
+          "effective_total_tokens": 174840,
+          "coverage": {
+            "record_count": 1,
+            "modeled_count": 1,
+            "observed_count": 1,
+            "recognized_count": 1,
+            "preferred_total_count": 1,
+            "field_counts": {
+              "input_tokens": 1,
+              "cached_input_tokens": 1,
+              "cache_creation_input_tokens": 1,
+              "output_tokens": 1,
+              "reasoning_output_tokens": 1,
+              "provider_total_tokens": 0,
+              "derived_total_tokens": 1
+            }
+          }
+        }
+      },
+      "with_baseline": null,
+      "mode": "with_skill",
+      "result_paths": {
+        "eval": ".workspace/codex-evals/splunk-configure/20261218T183713303196Z/results/go/chi-basic/qual-splunk-configure-standalone-configure-rules-preflight/eval.json",
+        "with_skill": ".workspace/codex-evals/splunk-configure/20261218T183713303196Z/results/go/chi-basic/qual-splunk-configure-standalone-configure-rules-preflight/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/splunk-configure/20261218T183713303196Z/results/go/chi-basic/qual-splunk-configure-standalone-configure-rules-preflight/with_baseline.json"
       }
     }
   ],
   "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "b8203784b44a1d86b22159d3bbe4b1f5473941b1cdd24f9ff3148ed5963dd4d4",
+    "digest": "60c4be09dee3dd9a7ee7ca3cada58fb743356698e39fc536ba5c31a4f65f6d29",
     "eval_kinds": [
       "rubric"
     ],
@@ -208,11 +303,11 @@
       "evals/codex-evals.toml": "d89dac81794f47361a312db0b9e303f37a0e5ff60a075e2924ff3c9589ee472b",
       "evals/go/chi-basic/Makefile": "1e53822fa0d1cf738f061685fad30cf9af1c8a48c7992e226e2737bb8079c7de",
       "evals/go/chi-basic/README.md": "fc32b153461e31fd3cfeac069a48988fb7ba4c6d110c0554f91ab8ab9bab756a",
-      "evals/go/chi-basic/eval/qual/splunk-configure-organization-selection-preservation.json": "78710fbbb41f4084a089d192bc0fd39ae48773d7808a9309e531845887c92f19",
+      "evals/go/chi-basic/eval/qual/splunk-configure-selection-adoption-directory-binding.json": "9fd2f04fbb9419845b5ee475c5d9ec0bc5eca5bd6713fb1a3d85cbe24fd4b55f",
       "evals/go/chi-basic/go.mod": "2963ccc3e88e192ae7404763290907e6a14941d7f2c8bb0b1e65c247f11d57fb",
       "evals/go/chi-basic/main.go": "67a02fcffb4742f16d07db28f1fc45f284f115b27d12979baa942489936b5f96",
       "evals/go/chi-basic/main_test.go": "3086542870045245dcebf75d9eb05757be21704600ed92db982a06492d5efeb2",
-      "skills/references/consumers.json": "69bc8375f637a0e491b6fa7deb2cca09b496e015a49dbd1b224b98730fb38a4c",
+      "skills/references/consumers.json": "6d76c64ad2263dc526106569741ca53e84426d8af6b1639fc3db05055b54649b",
       "skills/references/coverage-decision-tree.md": "f1b071d4d8365a98d0c21b1192a1f474d0b2944755a4b5cb51b3b5c102573ead",
       "skills/references/full-runtime-acceptance.md": "585f42079d71460bbf7c68e4320ceabab6fcc1ba7c711948806c78c9d46736c5",
       "skills/references/genai-readiness.md": "b06758e80805b09ab485d81c3cc6284acf5e2d18c2af1c0359644f61b80deff4",
@@ -227,7 +322,7 @@
       "skills/references/organization-rules-ci.md": "d61e22c5988fb75134d8ecc31bcafb6ffb6b73ba085e2933d0cb7e216ebdd083",
       "skills/references/organization-rules-preflight.md": "f6449f018c0d4fb328a017c6ab2901eaa1ad9394825d86f4905a011b71b4d820",
       "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
-      "skills/references/scripts/observe_report.py": "038677bdb3af939e477e30136a05f6b88a43034ad2761ba115f7a3eb007b96f6",
+      "skills/references/scripts/observe_report.py": "163d667db478016a8bc83ddd7698d254fc01d320fcce985217728d64b4cb19f3",
       "skills/references/scripts/observe_report_core.py": "05385c6ffc3c4d702640fd290ae1b4d0218a27193ebf7a9464656cb74ec5a915",
       "skills/references/scripts/observe_report_html.py": "6134da19a46abf27b5d1a3e8e5eba56dbb490ee368df3bd9a7a2bb27c648d5b8",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
@@ -236,18 +331,20 @@
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
       "skills/references/tests/observe_report_fixtures.py": "a61b7801066f10db3d2eff1f5c3f21e7940489e2fa2aef2eba012415f1badfa4",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
-      "skills/references/tests/test_observe_report_flow.py": "1bc921ad112832d055834eb98408842dadbc70ee6fe595d29a50b258921421f3",
+      "skills/references/tests/test_observe_report_flow.py": "b5493485cb69dea99817a67f6672bfaadf32b8bbfb45fb2e66d4e42fe0524524",
       "skills/references/tests/test_observe_report_html.py": "4e445f3c6505721516d2bf2316b5c03c307cdbf9993a070bdad06ead696bdd94",
       "skills/references/tests/test_observe_report_organization.py": "aff016753700868b2c621d3e57a8c2a340ec90e4b376996c22c86332402a2f68",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "skills/splunk-configure/SKILL.md": "2e45e0647e0dbf8a9bbbd6d42310b7a0edc37056eb9df89fcdce20d5373aa1d0",
+      "skills/splunk-configure/SKILL.md": "0ab8eb3a5d81ea3885c72138583ebfd46817bca9e127d7b81ce705c1a71c276b",
       "skills/splunk-configure/references/detector-classification.md": "c389dc47e64719b46fe0ee8674231e6dc8f61c27d59d828c2bc10b5032971295",
       "skills/splunk-configure/references/terraform-templates.md": "68dabdd5c40321baf57522de55cfa9c182557ed7791475998d814f004da835fc",
       "skills/splunk-configure/scripts/validate_configure_output.py": "21e9f845308434499c6ae19d7d9043e5fcca01ae8840d6a68cc782e82c9fc09e",
-      "skills/splunk-configure/tests/test_validate_configure_output.py": "fdc01a7ef27c712df29a53b5ab5c21ad4de6ab5816301d337235226c113b8953"
+      "skills/splunk-configure/tests/test_validate_configure_output.py": "fdc01a7ef27c712df29a53b5ab5c21ad4de6ab5816301d337235226c113b8953",
+      "evals/go/chi-basic/eval/qual/splunk-configure-standalone-configure-rules-preflight.json": "8cab38c6003a944f3039e80a5731137c59aa71ef23ac217f0e78adbcf75ee46d"
     },
     "skill_path": "skills/splunk-configure",
     "shared_reference_consumers": [
+      "skills/references/organization-rules-preflight.md",
       "skills/references/report-flow-contract.md",
       "skills/references/scripts/observe_report.py",
       "skills/references/scripts/observe_report_core.py",
@@ -256,9 +353,16 @@
     ],
     "selections": [
       {
-        "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-organization-selection-preservation.json",
+        "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-selection-adoption-directory-binding.json",
         "fixture_dir": "evals/go/chi-basic",
-        "prompt_id": "organization-selection-preservation",
+        "prompt_id": "selection-adoption-directory-binding",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/splunk-configure-standalone-configure-rules-preflight.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "standalone-configure-rules-preflight",
         "eval_kind": "rubric",
         "eval_inputs": []
       }
