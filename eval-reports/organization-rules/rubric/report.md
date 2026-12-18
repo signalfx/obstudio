@@ -7,30 +7,30 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | organization-rules |
-| Run ID | 20261217T202532956132Z |
+| Run ID | 20261218T071835961166Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
 | Workers | 1 |
-| Config | evals/codex-evals.organization-rules.toml |
+| Config | evals/codex-evals.toml |
 
 ## Rubric Summary
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-conversion-timeout | go/chi-basic | 1 | 100% (3/3), avg score 100 | 112.5K | 1.2m | - | - | - |
+| with_skill | go/chi-basic/qual/organization-rules-source-gaps | go/chi-basic | 1 | 100% (14/14), avg score 100 | 2.5M | 9.5m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-conversion-timeout | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 110816 | 84352 | 0 | 1654 | 319 | unknown | 112470 |
+| with_skill | go/chi-basic/qual/organization-rules-source-gaps | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 2497290 | 2405376 | 0 | 20730 | 5069 | unknown | 2518020 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/organization-rules-conversion-timeout | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 87139 | 58368 | 0 | 908 | 26 | unknown | 88047 |
+| with_skill | go/chi-basic/qual/organization-rules-source-gaps | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 355373 | 305920 | 0 | 4177 | 784 | unknown | 359550 |
 
 ## Rubric Failures
 
