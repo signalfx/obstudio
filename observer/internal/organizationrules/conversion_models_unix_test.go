@@ -556,6 +556,7 @@ func TestClaudeEffortMetadataDoesNotGuessCapabilities(t *testing.T) {
 func TestSelectedAgentRuntimeUsedForModelsConversionAndCISkills(t *testing.T) {
 	for _, test := range []struct{ agent, binary string }{{"codex", "codex"}, {"claude-code", "claude"}} {
 		t.Run(test.agent, func(t *testing.T) {
+			t.Setenv("CODEX_HOME", t.TempDir())
 			originalPath := os.Getenv("PATH")
 			installModelTestAgent(t, test.binary)
 			executable := filepath.Join(os.Getenv("PATH"), test.binary)
