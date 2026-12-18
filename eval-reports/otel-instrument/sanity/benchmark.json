@@ -7,7 +7,7 @@
     "mode": "with_skill",
     "eval_kind": "sanity",
     "skill": "otel-instrument",
-    "run_id": "20261209T185159945308Z",
+    "run_id": "20261218T071835960138Z",
     "agent_model": "gpt-6.1-sol",
     "judge_model": "-",
     "rubric_enabled": false,
@@ -17,50 +17,50 @@
   },
   "summary": {
     "eval_count": 1,
-    "prompt_count": 1,
+    "prompt_count": 2,
     "failure_count": 0,
     "with_skill": {
-      "prompt_count": 1,
-      "command_count": 1,
-      "duration_seconds": 13.354,
-      "agent_duration_seconds": 13.18,
-      "tokens": 100796,
-      "agent_tokens": 100796,
+      "prompt_count": 2,
+      "command_count": 2,
+      "duration_seconds": 112.413,
+      "agent_duration_seconds": 111.059,
+      "tokens": 96099,
+      "agent_tokens": 96099,
       "error_count": 0,
       "agent_usage": {
         "provider": "codex",
         "source": "cumulative",
         "observed": true,
-        "usage_record_count": 1,
-        "selected_record_count": 1,
-        "input_tokens": 100741,
-        "cached_input_tokens": 58496,
+        "usage_record_count": 2,
+        "selected_record_count": 2,
+        "input_tokens": 95976,
+        "cached_input_tokens": 67072,
         "cache_creation_input_tokens": 0,
-        "output_tokens": 55,
-        "reasoning_output_tokens": 0,
+        "output_tokens": 123,
+        "reasoning_output_tokens": 18,
         "provider_total_tokens": null,
-        "derived_total_tokens": 100796,
-        "effective_total_tokens": 100796,
+        "derived_total_tokens": 96099,
+        "effective_total_tokens": 96099,
         "coverage": {
-          "record_count": 1,
-          "modeled_count": 1,
-          "observed_count": 1,
-          "recognized_count": 1,
-          "preferred_total_count": 1,
+          "record_count": 2,
+          "modeled_count": 2,
+          "observed_count": 2,
+          "recognized_count": 2,
+          "preferred_total_count": 2,
           "field_counts": {
-            "input_tokens": 1,
-            "cached_input_tokens": 1,
-            "cache_creation_input_tokens": 1,
-            "output_tokens": 1,
-            "reasoning_output_tokens": 1,
+            "input_tokens": 2,
+            "cached_input_tokens": 2,
+            "cache_creation_input_tokens": 2,
+            "output_tokens": 2,
+            "reasoning_output_tokens": 2,
             "provider_total_tokens": 0,
-            "derived_total_tokens": 1
+            "derived_total_tokens": 2
           }
         }
       },
       "checks": {
-        "passed": 3,
-        "total": 3,
+        "passed": 6,
+        "total": 6,
         "skipped": 0
       }
     },
@@ -72,68 +72,69 @@
       "case": "sanity/skill-smoke",
       "language": "sanity",
       "service": "skill-smoke",
-      "prompt_count": 1,
+      "prompt_count": 2,
       "prompts": [
-        "direct"
+        "direct",
+        "runtime-preserving"
       ],
       "with_skill": {
-        "prompt_count": 1,
-        "command_count": 1,
-        "duration_seconds": 13.354,
-        "agent_duration_seconds": 13.18,
-        "tokens": 100796,
-        "agent_tokens": 100796,
+        "prompt_count": 2,
+        "command_count": 2,
+        "duration_seconds": 112.413,
+        "agent_duration_seconds": 111.059,
+        "tokens": 96099,
+        "agent_tokens": 96099,
         "error_count": 0,
         "agent_usage": {
           "provider": "codex",
           "source": "cumulative",
           "observed": true,
-          "usage_record_count": 1,
-          "selected_record_count": 1,
-          "input_tokens": 100741,
-          "cached_input_tokens": 58496,
+          "usage_record_count": 2,
+          "selected_record_count": 2,
+          "input_tokens": 95976,
+          "cached_input_tokens": 67072,
           "cache_creation_input_tokens": 0,
-          "output_tokens": 55,
-          "reasoning_output_tokens": 0,
+          "output_tokens": 123,
+          "reasoning_output_tokens": 18,
           "provider_total_tokens": null,
-          "derived_total_tokens": 100796,
-          "effective_total_tokens": 100796,
+          "derived_total_tokens": 96099,
+          "effective_total_tokens": 96099,
           "coverage": {
-            "record_count": 1,
-            "modeled_count": 1,
-            "observed_count": 1,
-            "recognized_count": 1,
-            "preferred_total_count": 1,
+            "record_count": 2,
+            "modeled_count": 2,
+            "observed_count": 2,
+            "recognized_count": 2,
+            "preferred_total_count": 2,
             "field_counts": {
-              "input_tokens": 1,
-              "cached_input_tokens": 1,
-              "cache_creation_input_tokens": 1,
-              "output_tokens": 1,
-              "reasoning_output_tokens": 1,
+              "input_tokens": 2,
+              "cached_input_tokens": 2,
+              "cache_creation_input_tokens": 2,
+              "output_tokens": 2,
+              "reasoning_output_tokens": 2,
               "provider_total_tokens": 0,
-              "derived_total_tokens": 1
+              "derived_total_tokens": 2
             }
           }
         },
         "checks": {
-          "passed": 3,
-          "total": 3,
+          "passed": 6,
+          "total": 6,
           "skipped": 0
         }
       },
       "with_baseline": null,
       "mode": "with_skill",
       "result_paths": {
-        "eval": ".workspace/codex-evals/otel-instrument/20261209T185159945308Z/results/sanity/skill-smoke/sanity-instrument/eval.json",
-        "with_skill": ".workspace/codex-evals/otel-instrument/20261209T185159945308Z/results/sanity/skill-smoke/sanity-instrument/with_skill.json",
-        "with_baseline": ".workspace/codex-evals/otel-instrument/20261209T185159945308Z/results/sanity/skill-smoke/sanity-instrument/with_baseline.json"
+        "eval": ".workspace/codex-evals/otel-instrument/20261218T071835960138Z/results/sanity/skill-smoke/sanity-instrument/eval.json",
+        "with_skill": ".workspace/codex-evals/otel-instrument/20261218T071835960138Z/results/sanity/skill-smoke/sanity-instrument/with_skill.json",
+        "with_baseline": ".workspace/codex-evals/otel-instrument/20261218T071835960138Z/results/sanity/skill-smoke/sanity-instrument/with_baseline.json"
       }
     }
   ],
   "failures": [],
   "source": {
     "digest_version": 4,
-    "digest": "0b3a8f0fc7fc5d97943cccab4f28f89de8dddcda35a63ea3a7efe7965b52070c",
+    "digest": "cfcded4577b312d35ad046a6d2f93fd0ea25f62126951ce405e6deaa67fd392d",
     "eval_kinds": [
       "sanity"
     ],
@@ -168,8 +169,8 @@
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "7f7b542ec888a05d5f38d6aa41bb040c276e6f24eddba1b0097178446519ed69",
       "skills/references/logging-readiness.md": "d8d5c826843555eaa51598baada3c036b0fcd1de4cd49dc6fa8ce576b612c6a9",
-      "skills/references/organization-rules-ci.md": "bdbe18e1d3f67da316e2b9df23f58abfaf810ad27ebffe98fe3c6bfd05b74702",
-      "skills/references/organization-rules-preflight.md": "367f4451e134d78442c74b36206a560442cee3d9118b5a7f861cee85b25131c1",
+      "skills/references/organization-rules-ci.md": "d61e22c5988fb75134d8ecc31bcafb6ffb6b73ba085e2933d0cb7e216ebdd083",
+      "skills/references/organization-rules-preflight.md": "06799af9a2d535c4242b534dcc36a541d9a51aa14840da236a4e4b3198a6470a",
       "skills/references/report-flow-contract.md": "c4cfe401871e9d106dcf49240b9115978f11400df5aeacc9a9f2208b6fbd3301",
       "skills/references/scripts/observe_report.py": "25fafcbb6fc3b37ab450d6a74af3752087920229152e959835b8023fd9128690",
       "skills/references/scripts/observe_report_core.py": "3d713442991894e1816b397b2bfef052a9dcd776540656780725116551ae80aa",
@@ -208,6 +209,13 @@
         "definition_path": "evals/sanity/skill-smoke/eval/sanity/instrument.json",
         "fixture_dir": "evals/sanity/skill-smoke",
         "prompt_id": "direct",
+        "eval_kind": "sanity",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/sanity/skill-smoke/eval/sanity/instrument.json",
+        "fixture_dir": "evals/sanity/skill-smoke",
+        "prompt_id": "runtime-preserving",
         "eval_kind": "sanity",
         "eval_inputs": []
       }
