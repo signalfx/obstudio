@@ -116,10 +116,9 @@ func RunCISkill(ctx context.Context, workspace, agent string, command []string, 
 			return result, errors.New("skillCommand requires an absolute installed executable")
 		}
 		request.ReadToolsURL = tools.endpoint
-		// Preserve these empty fields in the v2 command request.
+		// Preserve the empty testInputs field in the v2 command request.
 		data, err := json.MarshalIndent(struct {
 			CISkillRequest
-			SkillPath  string `json:"skillPath"`
 			TestInputs string `json:"testInputs"`
 		}{CISkillRequest: request}, "", "  ")
 		if err != nil {
