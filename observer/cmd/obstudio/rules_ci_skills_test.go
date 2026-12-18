@@ -158,7 +158,7 @@ for field in project rules configuration; do
   path=$(printf '%s' "$request" | jq -r .$field)
   test -e "$path" || exit 91
 done
-printf '%s' "$request" | jq -e '.testInputs == "" and .skillPath == ""' >/dev/null || exit 92
+printf '%s' "$request" | jq -e '.testInputs == "" and (has("skillPath") | not)' >/dev/null || exit 92
 printf '%s' "$request" | jq -c '{report:"Read inputs from the skill directory",inventory:{complete:false,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}'
 `
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
