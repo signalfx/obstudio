@@ -4668,12 +4668,6 @@ suite('VS Code Host', () => {
 			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
 			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
 
-			await vscode.commands.executeCommand(bundleVersion, 'codex', '99.0.0');
-			await vscode.commands.executeCommand(bundleVersion, 'claude-code', 'previous-bundle');
-			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Claude Code'], 'a newer bundle should stay installed while another agent refreshes');
-			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), '99.0.0');
-			await vscode.commands.executeCommand(bundleVersion, 'codex', extension.packageJSON.version);
-
 			const codexSkills = path.join(tempHome, '.codex', 'skills');
 			const configurePath = path.dirname(configureSkill);
 			const backup = path.join(codexSkills, '.obstudio-skill-backups', 'splunk-configure');
@@ -4727,6 +4721,12 @@ suite('VS Code Host', () => {
 			);
 			const kiroConfig = JSON.parse(fs.readFileSync(path.join(tempHome, '.kiro', 'settings', 'mcp.json'), 'utf8'));
 			assert.deepEqual(kiroConfig.mcpServers.obstudio.headers, { 'X-Observer-Test': 'preserved' });
+
+			await vscode.commands.executeCommand(bundleVersion, 'codex', '99.0.0');
+			fs.unlinkSync(path.join(tempHome, '.cursor', 'skills', 'otel-audit', 'SKILL.md'));
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Cursor'], 'a newer bundle should stay installed while another agent refreshes');
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), '99.0.0');
+			await vscode.commands.executeCommand(bundleVersion, 'codex', extension.packageJSON.version);
 		} finally {
 			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
 			await sharedObserver.dispose();
