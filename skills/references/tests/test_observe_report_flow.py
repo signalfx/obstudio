@@ -397,6 +397,141 @@ else:os.close(fd)
                 self.assertEqual(check.returncode, 0, check.stderr)
                 self.assertEqual(json.loads(check.stdout)["ready"], ready)
 
+    def test_cli_selection_preserves_bound_values_and_only_replaces_supplied_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "audit.json", root / "selection.json"
+            raw = sample_organization_report()
+            raw["organization_rules"]["auditFindings"][0]["required_inputs"].append(
+                {"key": "api.region", "label": "Region", "description": "Deployment region"}
+            )
+            audit.write_text(json.dumps(raw))
+            report = MODULE.normalize_audit_report(raw)
+            original = MODULE.normalize_selection({
+                **MODULE.empty_selection(report), "schema_version": 4,
+                "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"],
+                "organization_values": {"api.application-id": "checkout", "api.region": "west"},
+            }, report)
+            MODULE.write_json(output, original)
+
+            for selected, extra, expected in [
+                ("OTEL-001", [], original["organization_values"]),
+                ("ORG-api", ["--org-value", "api.region=east"], {"api.application-id": "checkout", "api.region": "east"}),
+                ("ORG-api", ["--org-value", "api.application-id=repaired"], {"api.application-id": "repaired", "api.region": "east"}),
+            ]:
+                if expected.get("api.application-id") == "repaired":
+                    invalid = json.loads(output.read_text())
+                    invalid["organization_values"]["api.application-id"] = ""
+                    MODULE.write_json(output, invalid)
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPT), "select", str(audit), "--ids", selected, "-o", str(output), *extra],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                saved = json.loads(output.read_text())
+                self.assertEqual(saved["requested_ids"], [selected])
+                self.assertEqual(saved["organization_values"], expected)
+
+            raw["summary"].append("A fresh audit of the same application")
+            audit.write_text(json.dumps(raw))
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "select", str(audit), "--ids", "ORG-api", "-o", str(output)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("organization_values", json.loads(output.read_text()))
+
+    def test_shared_input_definition_identifies_both_findings_on_conflict(self) -> None:
+        definition = {"key": "app-id", "label": "Application ID", "description": "Identifier from deployment"}
+        report = {"findings": [
+            {"id": "org-entry", "required_inputs": [definition]},
+            {"id": "org-exit", "required_inputs": [dict(definition)]},
+        ]}
+        groups = MODULE.required_input_groups(report)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["finding_ids"], ["org-entry", "org-exit"])
+        report["findings"][1]["required_inputs"][0]["label"] = "Different ID"
+        with self.assertRaisesRegex(MODULE.ReportError, "app-id.*org-entry and org-exit"):
+            MODULE.organization_input_definitions(report)
+
+    def test_cli_select_preserves_values_with_a_relative_portable_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            audit, output = root / "audit.json", root / "selection.json"
+            audit.write_text(json.dumps(sample_organization_report()))
+            argv = ["select", str(audit), "--ids", "ORG-api", "-o", os.path.relpath(output)]
+            with mock.patch.object(MODULE, "descriptor_atomic_writes_supported", return_value=False), mock.patch("builtins.print"):
+                initial = MODULE.build_parser().parse_args([*argv, "--org-value", "api.application-id=checkout"])
+                self.assertEqual(MODULE.cmd_select(initial), 0)
+                self.assertEqual(MODULE.cmd_select(MODULE.build_parser().parse_args(argv)), 0)
+            self.assertEqual(json.loads(output.read_text())["organization_values"], {"api.application-id": "checkout"})
+
+    def test_cli_select_rejects_an_audit_replaced_while_waiting_to_save(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "audit.json", root / "selection.json"
+            raw = sample_organization_report()
+            audit.write_text(json.dumps(raw))
+            lock = MODULE.selection_write_lock
+            newer = {}
+
+            @contextmanager
+            def concurrent_save(path):
+                with lock(path) as boundary:
+                    raw["summary"].append("New audit evidence")
+                    audit.write_text(json.dumps(raw))
+                    report = MODULE.normalize_audit_report(raw)
+                    newer.update(MODULE.normalize_selection({
+                        **MODULE.empty_selection(report), "schema_version": 4,
+                        "requested_ids": ["ORG-api"],
+                        "approved_ids": ["ORG-api"],
+                        "organization_values": {"api.application-id": "newer-value"},
+                    }, report))
+                    MODULE.write_json(output, newer)
+                    yield boundary
+
+            args = MODULE.build_parser().parse_args(["select", str(audit), "--ids", "OTEL-001", "-o", str(output)])
+            with mock.patch.object(MODULE, "selection_write_lock", concurrent_save):
+                with self.assertRaisesRegex(MODULE.ReportError, "Audit changed"):
+                    MODULE.cmd_select(args)
+            self.assertEqual(json.loads(output.read_text()), newer)
+
+    def test_adoption_uses_the_current_audit_after_waiting_for_save(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit, output = root / "otel-audit.json", root / "otel-selection.json"
+            old_candidate = root / "old-selection.json"
+            raw = sample_organization_report()
+            audit.write_text(json.dumps(raw))
+
+            def selection(value):
+                report = MODULE.normalize_audit_report(raw)
+                return MODULE.normalize_selection({
+                    **MODULE.empty_selection(report), "schema_version": 4,
+                    "requested_ids": ["ORG-api"], "approved_ids": ["ORG-api"],
+                    "organization_values": {"api.application-id": value},
+                }, report)
+
+            MODULE.write_json(old_candidate, selection("old-value"))
+            lock = MODULE.selection_write_lock
+            newer = {}
+
+            @contextmanager
+            def concurrent_save(path):
+                with lock(path):
+                    raw["summary"].append("New audit evidence")
+                    audit.write_text(json.dumps(raw))
+                    newer.update(selection("newer-value"))
+                    MODULE.write_json(output, newer)
+                    yield
+
+            args = MODULE.build_parser().parse_args([
+                "adopt-selection", str(audit), "-o", str(output), "--candidate", str(old_candidate),
+            ])
+            with mock.patch.object(MODULE, "selection_write_lock", concurrent_save), mock.patch("builtins.print"):
+                self.assertEqual(MODULE.cmd_adopt_selection(args), 0)
+            self.assertEqual(json.loads(output.read_text()), newer)
+
     def test_organization_coverage_counts_rules_instead_of_route_instances(self) -> None:
         raw = sample_organization_report()
         section = raw["organization_rules"]
@@ -408,6 +543,15 @@ else:os.close(fd)
         self.assertEqual((coverage["covered"], coverage["not_covered"], coverage["not_applicable"], coverage["percent"]), (1, 2, 1, 33))
         self.assertEqual(len(coverage["rules"]), 4)
         self.assertEqual(coverage["rules"][0]["status"], "missing")
+
+    def test_organization_coverage_reserves_full_percentage_for_all_rules(self) -> None:
+        report = {"organization_rules": {"coverage": [
+            {"ruleId": f"R{index}", "status": "covered"} for index in range(200)
+        ]}}
+        self.assertEqual(MODULE.organization_rule_coverage(report)["percent"], 100)
+        report["organization_rules"]["coverage"][-1]["status"] = "missing"
+        coverage = MODULE.organization_rule_coverage(report)
+        self.assertEqual((coverage["covered"], coverage["applicable"], coverage["percent"]), (199, 200, 99))
 
     def test_instrumentation_layout_preserves_long_narrative_and_coverage_controls(self) -> None:
         audit = MODULE.normalize_audit_report(sample_report())

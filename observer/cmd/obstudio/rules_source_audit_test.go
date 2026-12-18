@@ -673,8 +673,18 @@ func TestSourceAuditCarriesRequiredConfigurationWithoutInventedValues(t *testing
 		t.Fatal("audit supplied an invented configuration value")
 	}
 	previous.SourceReview.Items[1].RequiredInputs = []organizationConfigurationInput{{Key: input.Key, Label: "Different application", Description: input.Description}}
-	if _, err := compileOrganizationSourceAudit(project, file, plan, nil, previous); err == nil {
-		t.Fatal("conflicting input definitions were silently merged")
+	conflict, err := compileOrganizationSourceAudit(project, file, plan, nil, previous)
+	if err == nil || !strings.Contains(err.Error(), input.Key) {
+		t.Fatalf("expected the input key and both finding IDs in the conflict error, got %v", err)
+	}
+	reportedRules := map[string]bool{}
+	for _, finding := range conflict.Findings {
+		if strings.Contains(err.Error(), finding.ID) {
+			reportedRules[finding.RuleID] = true
+		}
+	}
+	if !reflect.DeepEqual(reportedRules, map[string]bool{"R1": true, "R2": true}) {
+		t.Fatalf("expected the findings for R1 and R2 in the conflict error, got %v", err)
 	}
 }
 

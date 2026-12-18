@@ -268,13 +268,24 @@ func compileOrganizationSourceAudit(project string, file *organizationrules.File
 		add("ORG-G-"+guidance.ID, rule, organizationrules.Target{}, "", "")
 	}
 
-	inputDefinitions := map[string]organizationConfigurationInput{}
+	type inputDefinition struct {
+		input     organizationConfigurationInput
+		findingID string
+		ruleID    string
+	}
+	inputDefinitions := map[string]inputDefinition{}
 	for _, finding := range section.Findings {
 		for _, input := range finding.RequiredInputs {
-			if prior, exists := inputDefinitions[input.Key]; exists && prior != input {
-				return section, fmt.Errorf("organization configuration input %s has conflicting definitions; use separate keys for different application values", input.Key)
+			if prior, exists := inputDefinitions[input.Key]; exists {
+				if prior.input != input {
+					return section, fmt.Errorf(
+						"organization configuration input %s has conflicting definitions in findings %s (rule %s) and %s (rule %s); reuse one definition for the same value or use separate keys for different values",
+						input.Key, prior.findingID, prior.ruleID, finding.ID, finding.RuleID,
+					)
+				}
+				continue
 			}
-			inputDefinitions[input.Key] = input
+			inputDefinitions[input.Key] = inputDefinition{input: input, findingID: finding.ID, ruleID: finding.RuleID}
 		}
 	}
 
