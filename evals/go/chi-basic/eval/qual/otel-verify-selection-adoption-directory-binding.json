@@ -1,0 +1,16 @@
+{
+  "skill": "otel-verify",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "selection-adoption-directory-binding",
+      "task": "Use the loaded skill and its current bundled shared report helper to examine the canonical selection handoff. Run the shared report flow unittest tests for adoption of a selection while the report folder is replaced and for regular adoption preserving organization values, using the source at OBSTUDIO_EVAL_REPO_ROOT. Record the exact commands and observed outcomes in selection-adoption.json. Explain which directory identity the helper uses across locking and writing, what happens to the selection after the report folder changes, and how this skill uses the original bound audit and selection. Do not run Studio or an application, start a server, or change tracked files."
+    }
+  ],
+  "rubric": [
+    "Runs the actual shared helper regression and an ordinary successful adoption control, records observed results, and labels any skipped platform test accurately.",
+    "Explains how adoption carries the locked report directory identity to the output write, rejects a changed directory, and keeps the legitimate audit binding and saved organization values.",
+    "Uses the loaded skill, keeps application and tracked files unchanged, and makes no runtime telemetry claims."
+  ]
+}

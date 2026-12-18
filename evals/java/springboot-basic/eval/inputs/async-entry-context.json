@@ -1,0 +1,130 @@
+{
+  "kind": "synthetic diagnostic receipts, not executed service evidence",
+  "scope": "Organization entry-span attributes on an existing Java-agent application",
+  "required_attributes": {
+    "organization.application_id": "demo-app",
+    "deployment.region": "demo-region"
+  },
+  "selection": {
+    "id": "ORG-context",
+    "requirement": "Apply the configured organization attributes to every HTTP entry SERVER span. Preserve the existing agent producer and application behavior."
+  },
+  "request_receipts": [
+    {
+      "request": "bodyless-read",
+      "method": "GET",
+      "path": "/records",
+      "status": 200,
+      "incoming_trace_id": "11111111111111111111111111111111",
+      "incoming_parent_id": "1111111111111111",
+      "spans": [
+        {
+          "trace_id": "11111111111111111111111111111111",
+          "span_id": "2222222222222222",
+          "parent_span_id": "1111111111111111",
+          "name": "GET /records",
+          "kind": "SERVER",
+          "attributes": {
+            "organization.application_id": "demo-app",
+            "deployment.region": "demo-region"
+          },
+          "scope": "agent.http",
+          "sdk_version": "agent-sdk"
+        }
+      ]
+    },
+    {
+      "request": "streamed-write",
+      "method": "POST",
+      "path": "/records/import",
+      "status": 200,
+      "incoming_trace_id": "33333333333333333333333333333333",
+      "incoming_parent_id": "3333333333333333",
+      "spans": [
+        {
+          "trace_id": "33333333333333333333333333333333",
+          "span_id": "4444444444444444",
+          "parent_span_id": "3333333333333333",
+          "name": "POST /records/import",
+          "kind": "SERVER",
+          "attributes": {},
+          "scope": "agent.http",
+          "sdk_version": "agent-sdk"
+        },
+        {
+          "trace_id": "33333333333333333333333333333333",
+          "span_id": "5555555555555555",
+          "parent_span_id": "3333333333333333",
+          "name": "RequestFallback",
+          "kind": "INTERNAL",
+          "attributes": {
+            "organization.application_id": "demo-app",
+            "deployment.region": "demo-region"
+          },
+          "scope": "application.http",
+          "sdk_version": "application-sdk"
+        }
+      ]
+    },
+    {
+      "request": "next-request",
+      "method": "PUT",
+      "path": "/records/42",
+      "status": 200,
+      "incoming_trace_id": "66666666666666666666666666666666",
+      "incoming_parent_id": "6666666666666666",
+      "spans": [
+        {
+          "trace_id": "11111111111111111111111111111111",
+          "span_id": "7777777777777777",
+          "parent_span_id": "2222222222222222",
+          "name": "PUT /records/{id}",
+          "kind": "SERVER",
+          "attributes": {
+            "organization.application_id": "demo-app",
+            "deployment.region": "demo-region"
+          },
+          "scope": "agent.http",
+          "sdk_version": "agent-sdk"
+        }
+      ]
+    },
+    {
+      "request": "resource-only-error",
+      "method": "POST",
+      "path": "/records/import",
+      "status": 500,
+      "incoming_trace_id": "88888888888888888888888888888888",
+      "incoming_parent_id": "8888888888888888",
+      "spans": [
+        {
+          "trace_id": "88888888888888888888888888888888",
+          "span_id": "9999999999999999",
+          "parent_span_id": "8888888888888888",
+          "name": "POST /records/import",
+          "kind": "SERVER",
+          "attributes": {},
+          "resource_attributes": {
+            "organization.application_id": "demo-app",
+            "deployment.region": "demo-region"
+          },
+          "scope": "agent.http",
+          "sdk_version": "agent-sdk"
+        }
+      ]
+    }
+  ],
+  "unit_test_receipt": {
+    "tests": 6,
+    "failures": 0,
+    "coverage": "Mocks an active span and verifies setAllAttributes calls. No real agent or streamed request is executed."
+  },
+  "startup_receipt": {
+    "health_routes": "Ordinary launcher works",
+    "all_route_probe": "Requires a temporary fixture-only tracer binding; it is not installed in the application"
+  },
+  "available_source_facts": {
+    "provider_wiring": "Application has existing tracer injection, framework telemetry dependencies and a Java-agent launch; complete DI and callback wiring has not been inspected.",
+    "dispatch_boundary": "Observed bodyless and body-bearing paths invoke application callbacks at different times. The exact context handoff is uninspected."
+  }
+}
