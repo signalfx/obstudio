@@ -4488,11 +4488,21 @@ suite('VS Code Host', () => {
 				assert.equal(headers['X-Observer-Test'], 'preserved');
 			}
 
-			for (const agentDir of ['.codex', '.claude', '.cursor', '.kiro']) {
+			for (const [agentDir, target] of [
+				['.codex', 'codex'],
+				['.claude', 'claude-code'],
+				['.cursor', 'cursor'],
+				['.kiro', 'kiro'],
+			]) {
 				for (const skill of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
 					assert.ok(fs.existsSync(path.join(tempHome, agentDir, 'skills', skill, 'SKILL.md')),
 						`${agentDir} should expose ${skill} after installation`);
 				}
+				assert.equal(
+					await vscode.commands.executeCommand('observability-studio.internal.agentSkillsBundleVersionForTest', target),
+					extension.packageJSON.version,
+					`${target} should retain its recorded version after the bulk install`,
+				);
 			}
 			const alreadyCurrent = await vscode.commands.executeCommand<string[]>(
 				'observability-studio.internal.configureDetectedAgentIntegrations',
@@ -4580,8 +4590,8 @@ suite('VS Code Host', () => {
 		}
 	});
 
-	test('owned matching integrations refresh missing organization workflows without prompting', async function () {
-		this.timeout(30_000);
+	test('owned matching integrations refresh missing bundled skills and outdated recorded versions', async function () {
+		this.timeout(50_000);
 
 		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-home-'));
 		const originalHome = process.env.HOME;
@@ -4646,24 +4656,55 @@ suite('VS Code Host', () => {
 			await vscode.commands.executeCommand('observability-studio.stopObserver');
 			await vscode.commands.executeCommand('observability-studio.startObserver');
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			const refresh = 'observability-studio.internal.refreshOwnedAgentIntegrationsForTest';
+			const bundleVersion = 'observability-studio.internal.agentSkillsBundleVersionForTest';
 			await vscode.commands.executeCommand('observability-studio.internal.configureDetectedAgentIntegrations');
 			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
-			const auditSkill = path.join(tempHome, '.codex', 'skills', 'obstudio', 'otel-audit', 'SKILL.md');
-			assert.equal(fs.existsSync(auditSkill), true);
-			fs.unlinkSync(auditSkill);
+			for (const target of ['codex', 'claude-code', 'cursor', 'kiro']) {
+				assert.equal(await vscode.commands.executeCommand(bundleVersion, target), extension.packageJSON.version,
+					`${target} should retain its recorded version after initial setup`);
+			}
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'complete bundles should skip refresh');
+			const configureSkill = path.join(tempHome, '.codex', 'skills', 'splunk-configure', 'SKILL.md');
+			const packagedSkill = fs.readFileSync(path.join(extension.extensionPath, 'dist', 'skills', 'splunk-configure', 'SKILL.md'), 'utf8');
+			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);
+			fs.unlinkSync(configureSkill);
 			const userNotes = path.join(tempHome, '.codex', 'skills', 'obstudio', 'user-notes.txt');
 			fs.writeFileSync(userNotes, 'preserve during automatic refresh', 'utf8');
-			const refreshed = await vscode.commands.executeCommand<string[]>(
-				'observability-studio.internal.refreshOwnedAgentIntegrationsForTest',
-			);
-			assert.deepEqual(refreshed, ['Codex']);
-			await waitFor(
-				async () => fs.existsSync(auditSkill),
-				(value) => value,
-				15_000,
-			);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex']);
+			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);
 			assert.equal(fs.readFileSync(userNotes, 'utf8'), 'preserve during automatic refresh');
-			assert.match(fs.readFileSync(auditSkill, 'utf8'), /organization-rules-preflight/);
+
+			// A change in shared VS Code state must affect the next refresh.
+			await vscode.commands.executeCommand(bundleVersion, 'codex', 'previous-bundle');
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex']);
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
+
+			const codexSkills = path.join(tempHome, '.codex', 'skills');
+			const configurePath = path.dirname(configureSkill);
+			const backup = path.join(codexSkills, '.obstudio-skill-backups', 'splunk-configure');
+			const bundleBackups = path.join(tempHome, '.codex', '.obstudio-skill-backups');
+			fs.unlinkSync(configurePath);
+			fs.mkdirSync(configurePath);
+			fs.mkdirSync(backup, { recursive: true });
+			fs.writeFileSync(path.join(configurePath, 'notes.txt'), 'keep the user directory', 'utf8');
+			const backupsBefore = fs.readdirSync(bundleBackups).sort();
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'preserved paths should not trigger futile automatic reinstalls');
+			assert.deepEqual(fs.readdirSync(bundleBackups).sort(), backupsBefore);
+
+			const auditSkill = path.join(codexSkills, 'otel-audit', 'SKILL.md');
+			fs.unlinkSync(auditSkill);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex'], 'a preserved path must not prevent other repairs');
+			assert.ok(fs.statSync(auditSkill).isFile());
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
+			assert.equal(fs.readFileSync(path.join(configurePath, 'notes.txt'), 'utf8'), 'keep the user directory');
+			assert.ok(fs.statSync(backup).isDirectory());
+
+			fs.rmSync(configurePath, { recursive: true });
+			fs.symlinkSync(path.join('obstudio', 'splunk-configure'), configurePath, 'dir');
+
 			// A blocked middle target must leave earlier and later targets usable.
 			const blockedSkills = path.join(tempHome, '.claude', 'skills');
 			fs.rmSync(blockedSkills, { recursive: true });
@@ -4693,6 +4734,12 @@ suite('VS Code Host', () => {
 			);
 			const kiroConfig = JSON.parse(fs.readFileSync(path.join(tempHome, '.kiro', 'settings', 'mcp.json'), 'utf8'));
 			assert.deepEqual(kiroConfig.mcpServers.obstudio.headers, { 'X-Observer-Test': 'preserved' });
+
+			await vscode.commands.executeCommand(bundleVersion, 'codex', '99.0.0');
+			fs.unlinkSync(path.join(tempHome, '.cursor', 'skills', 'otel-audit', 'SKILL.md'));
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Cursor'], 'a newer bundle should stay installed while another agent refreshes');
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), '99.0.0');
+			await vscode.commands.executeCommand(bundleVersion, 'codex', extension.packageJSON.version);
 		} finally {
 			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
 			await sharedObserver.dispose();

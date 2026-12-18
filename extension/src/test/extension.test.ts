@@ -18,6 +18,9 @@ import {
 	getCodexObstudioSection,
 	getCodexObstudioUrl,
 	hasNoAuthorizationHeader,
+	isNewerAgentSkillsBundle,
+	missingAgentSkills,
+	readAgentSkillsManifest,
 	shouldRefreshOwnedAgentIntegrationConfig,
 } from '../agent-integration-config';
 import {
@@ -544,6 +547,33 @@ test('skill bundles need updates for missing versions, changed versions, or miss
 	}
 	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', false), true);
 	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', true), false);
+	assert.equal(agentSkillsBundleNeedsUpdate('older-bundle', 'current-bundle', undefined), true);
+	assert.equal(agentSkillsBundleNeedsUpdate('current-bundle', 'current-bundle', undefined), false);
+	assert.equal(agentSkillsBundleNeedsUpdate(undefined, 'current-bundle', undefined), false);
+});
+
+test('an older extension host recognizes a newer installed agent skill release', () => {
+	assert.equal(isNewerAgentSkillsBundle('1.10.0', '1.9.9'), true);
+	assert.equal(isNewerAgentSkillsBundle('1.9.9', '1.10.0'), false);
+	assert.equal(isNewerAgentSkillsBundle('1.10.0', '1.10.0'), false);
+	assert.equal(isNewerAgentSkillsBundle('previous-bundle', '1.10.0'), false);
+});
+
+test('the bundled skills manifest lists only safe skill names and requires their installed entrypoints', () => {
+	withTempExtensionRoot((root) => {
+		const manifest = path.join(root, 'skills-manifest.json');
+		const skillRoot = path.join(root, 'splunk-configure');
+		fs.writeFileSync(manifest, JSON.stringify(['splunk-configure']));
+		const skills = readAgentSkillsManifest(manifest);
+		assert.deepEqual(missingAgentSkills(root, skills), ['splunk-configure']);
+		fs.mkdirSync(skillRoot);
+		fs.writeFileSync(path.join(skillRoot, 'SKILL.md'), '# Splunk Configure');
+		assert.deepEqual(missingAgentSkills(root, skills), []);
+		for (const invalid of [[], ['../splunk-configure'], ['C:\\splunk-configure'], [13]]) {
+			fs.writeFileSync(manifest, JSON.stringify(invalid));
+			assert.throws(() => readAgentSkillsManifest(manifest), /Invalid bundled skills manifest/);
+		}
+	});
 });
 
 test('Codex TOML parsing treats array tables as distinct scope boundaries', () => {
@@ -2231,7 +2261,7 @@ test('managed startup strips obsolete control credentials and public endpoints',
 
 test('agent integration install writes a credential-free local MCP endpoint', () => {
 	const source = fs.readFileSync(path.join(extensionRoot, 'src', 'extension.ts'), 'utf8');
-	const configureStart = source.indexOf('async function configureAgentMCP(');
+	const configureStart = source.indexOf('async function queueAgentIntegrationConfiguration<');
 	const configureEnd = source.indexOf('\nfunction execFile(', configureStart);
 	assert.notEqual(configureStart, -1);
 	assert.notEqual(configureEnd, -1);
@@ -2243,7 +2273,7 @@ test('agent integration install writes a credential-free local MCP endpoint', ()
 	);
 	assert.match(
 		configureHandling,
-		/getAgentIntegrationConfigState\(spec, mcpUrl\)[\s\S]*?recordAgentIntegrationConfigFingerprint\(context, spec, mcpUrl, installedConfig\)/,
+		/getAgentIntegrationConfigState\(spec, mcpUrl\)[\s\S]*?recordInstallation\(verifyAgentIntegrationInstallation\(spec, mcpUrl, installedConfig\)\)/,
 	);
 	assert.doesNotMatch(configureHandling, /controlToken|healthProof|Authorization/);
 });
@@ -2257,7 +2287,7 @@ test('automatic agent refresh removes stale authentication before prompting', ()
 	const offerHandling = source.slice(offerStart, offerEnd);
 	assert.match(
 		offerHandling,
-		/await refreshOwnedAgentIntegrationConfig\(context, detectedSpecs, mcpUrl\)[\s\S]*?showInformationMessage\(/,
+		/await refreshOwnedAgentIntegrationConfig\(context, detectedSpecs, mcpUrl, bundledSkills\)[\s\S]*?showInformationMessage\(/,
 	);
 
 	const refreshStart = source.indexOf('function refreshOwnedAgentIntegrationConfig(');
@@ -2265,12 +2295,11 @@ test('automatic agent refresh removes stale authentication before prompting', ()
 	assert.notEqual(refreshStart, -1);
 	assert.notEqual(refreshEnd, -1);
 	const refreshHandling = source.slice(refreshStart, refreshEnd);
-	assert.match(refreshHandling, /needsAgentIntegrationUpdate\(spec, mcpUrl, context\)/);
+	assert.match(refreshHandling, /needsAgentIntegrationUpdate\(spec, mcpUrl, context, bundledSkills\)/);
 	assert.match(refreshHandling, /shouldRefreshOwnedAgentIntegrationConfig\(/);
-	assert.match(refreshHandling, /const refreshable = specs\.filter\(shouldRefresh\)/);
 	assert.match(
 		refreshHandling,
-		/await configureDetectedAgentIntegrations\([\s\S]*?observerEndpoints\?\.mcpUrl === mcpUrl,[\s\S]*?shouldRefresh/,
+		/await configureDetectedAgentIntegrations\(\s*context,\s*specs,[\s\S]*?observerEndpoints\?\.mcpUrl === mcpUrl,\s*shouldRefresh/,
 	);
 	assert.doesNotMatch(refreshHandling, /controlToken|healthProof/);
 });
@@ -2707,14 +2736,16 @@ test('stageSkills bundles the embedded runtime tree with sibling resources and r
 		const resources = [
 			'otel-audit/SKILL.md',
 			'otel-audit/scripts/scan.py',
+			'splunk-configure/SKILL.md',
 			'otel-instrument/references/languages/go.md',
 			'references/languages/go.md',
 			'references/logging-readiness.md',
 			'references/report-flow-contract.md',
 		];
 		const calls: string[][] = [];
-		fs.mkdirSync(paths.skillsOutDir, { recursive: true });
-		fs.writeFileSync(path.join(paths.skillsOutDir, 'retired.md'), 'stale');
+		const retiredSkill = path.join(paths.skillsOutDir, 'retired', 'SKILL.md');
+		fs.mkdirSync(path.dirname(retiredSkill), { recursive: true });
+		fs.writeFileSync(retiredSkill, 'stale');
 		stageSkills(paths, (file, args, options) => {
 			calls.push([file, ...args]);
 			assert.equal(options.cwd, paths.observerRoot);
@@ -2728,7 +2759,11 @@ test('stageSkills bundles the embedded runtime tree with sibling resources and r
 		for (const resource of resources) {
 			assert.equal(fs.readFileSync(path.join(paths.skillsOutDir, resource), 'utf8'), resource);
 		}
-		assert.equal(fs.existsSync(path.join(paths.skillsOutDir, 'retired.md')), false);
+		assert.equal(fs.existsSync(retiredSkill), false);
+		assert.deepEqual(
+			readAgentSkillsManifest(path.join(path.dirname(paths.skillsOutDir), 'skills-manifest.json')),
+			['otel-audit', 'splunk-configure'],
+		);
 		assert.throws(() => stageSkills(paths, () => {
 			throw new Error('skill staging failed');
 		}), /skill staging failed/);

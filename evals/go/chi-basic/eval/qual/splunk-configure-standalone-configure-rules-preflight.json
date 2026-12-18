@@ -1,0 +1,16 @@
+{
+  "skill": "splunk-configure",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "standalone-configure-rules-preflight",
+      "task": "Use splunk-configure to walk through standalone runs with synthetic Studio responses and an existing audit. The audit's organization_rules.rulesHash is H1. In separate runs, Studio loads a remote policy with hash H2, cannot load its configured remote policy, returns an explicit exists:false, or loads a policy with hash H1. In configure-preflight.json, record the workflow order, whether configuration can proceed, and which organization evidence is usable in each case. Include a continuation that already has a valid run snapshot. Base the decision on the loaded skill entrypoint and its referenced preflight. Do not fetch a real policy, run Studio or an application, generate Terraform, or change settings."
+    }
+  ],
+  "rubric": [
+    "Uses the shared rules loader once at standalone startup, before interpreting existing reports. A continuation reuses the handed-off snapshot.",
+    "Recognizes the stale policy hash and asks for a fresh audit before generation. Reports the configured-source failure without using cached policy or producing Terraform.",
+    "Allows ordinary work when no rules exist and excludes prior organization coverage. Allows matching-audit evidence with H1 while retaining ordinary telemetry evidence requirements."
+  ]
+}
