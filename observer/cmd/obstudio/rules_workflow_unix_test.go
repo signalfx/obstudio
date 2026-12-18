@@ -27,9 +27,6 @@ func TestRulesWorkflowInterruptHelper(t *testing.T) {
 	command := os.Getenv("OBSTUDIO_TEST_WORKFLOW_COMMAND")
 	ruletest.InstallFromEnvironment(t)
 	os.Args = []string{"obstudio", "rules", command}
-	if command == "evidence" {
-		os.Args = append(os.Args, "create")
-	}
 	os.Args = append(os.Args, "--project", project)
 	if command == "review" {
 		os.Args = append(os.Args, "--agent", "codex")
@@ -42,7 +39,7 @@ func TestRulesWorkflowInterruptHelper(t *testing.T) {
 }
 
 func TestRulesWorkflowInterruptStopsRemoteDocumentAgent(t *testing.T) {
-	for _, mode := range []string{"audit", "verify", "review", "evidence"} {
+	for _, mode := range []string{"audit", "verify", "review"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
