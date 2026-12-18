@@ -31,10 +31,21 @@ const rulesOAuthLifetime = 15 * time.Minute
 var errRulesOAuthClientRejected = errors.New("OAuth client registration was rejected")
 
 type RulesOAuthSignIns struct {
-	mu      sync.Mutex
-	pending map[string]*rulesOAuthPending
-	Client  *http.Client
-	Listen  func() (net.Listener, error)
+	mu       sync.Mutex
+	pending  map[string]*rulesOAuthPending
+	starting map[rulesOAuthStartKey]*rulesOAuthStart
+	Client   *http.Client
+	Listen   func() (net.Listener, error)
+}
+
+type rulesOAuthStartKey struct {
+	input     RulesOAuthInput
+	workspace string
+}
+
+type rulesOAuthStart struct {
+	done chan struct{}
+	err  error
 }
 
 type rulesOAuthPending struct {
@@ -48,6 +59,7 @@ type rulesOAuthPending struct {
 	failed                    bool
 	exchanging                bool
 	completing                bool
+	result                    *RulesOAuthStatus
 	timer                     *time.Timer
 	cancel                    context.CancelFunc
 	ctx                       context.Context
@@ -72,17 +84,59 @@ func (s *RulesOAuthSignIns) Discover(ctx context.Context, input RulesOAuthInput)
 }
 
 func (s *RulesOAuthSignIns) Start(ctx context.Context, input RulesOAuthInput, w *Workspace) (RulesOAuthStatus, error) {
-	s.mu.Lock()
-	for id, pending := range s.pending {
-		if pending.input == input && pending.workspace == w.Root && !pending.failed && !pending.completing && time.Since(pending.created) < rulesOAuthLifetime {
-			status := rulesOAuthAuthorization(id, pending)
-			s.mu.Unlock()
-			return status, nil
-		}
-	}
-	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	key := rulesOAuthStartKey{input: input, workspace: w.Root}
+	for {
+		s.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return RulesOAuthStatus{}, err
+		}
+		for _, pending := range s.pending {
+			if pending.input == input && pending.workspace == w.Root && !pending.failed && pending.result == nil && time.Since(pending.created) < rulesOAuthLifetime {
+				id, err := documentID()
+				if err != nil {
+					s.mu.Unlock()
+					return RulesOAuthStatus{}, err
+				}
+				s.pending[id] = pending
+				s.mu.Unlock()
+				return rulesOAuthAuthorization(id, pending), nil
+			}
+		}
+		if starting := s.starting[key]; starting != nil {
+			s.mu.Unlock()
+			select {
+			case <-starting.done:
+				if starting.err != nil && !errors.Is(starting.err, context.Canceled) && !errors.Is(starting.err, context.DeadlineExceeded) {
+					return RulesOAuthStatus{}, starting.err
+				}
+				continue
+			case <-ctx.Done():
+				return RulesOAuthStatus{}, ctx.Err()
+			}
+		}
+		if s.starting == nil {
+			s.starting = make(map[rulesOAuthStartKey]*rulesOAuthStart)
+		}
+		starting := &rulesOAuthStart{done: make(chan struct{})}
+		s.starting[key] = starting
+		s.mu.Unlock()
+		status, err := s.start(ctx, input, w)
+		if err != nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		s.mu.Lock()
+		starting.err = err
+		delete(s.starting, key)
+		close(starting.done)
+		s.mu.Unlock()
+		return status, err
+	}
+}
+
+func (s *RulesOAuthSignIns) start(ctx context.Context, input RulesOAuthInput, w *Workspace) (RulesOAuthStatus, error) {
 	if err := validateOAuthReconnect(w, input, ""); err != nil {
 		return RulesOAuthStatus{}, err
 	}
@@ -133,15 +187,19 @@ func (s *RulesOAuthSignIns) Start(ctx context.Context, input RulesOAuthInput, w 
 		stop()
 		return RulesOAuthStatus{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		stop()
+		return RulesOAuthStatus{}, err
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /callback", func(rw http.ResponseWriter, r *http.Request) { s.callback(id, p, rw, r) })
+	mux.HandleFunc("GET /callback", func(rw http.ResponseWriter, r *http.Request) { s.callback(p, rw, r) })
 	p.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, MaxHeaderBytes: 16 << 10}
 	s.mu.Lock()
 	if s.pending == nil {
 		s.pending = map[string]*rulesOAuthPending{}
 	}
 	s.pending[id] = p
-	p.timer = time.AfterFunc(rulesOAuthLifetime, func() { s.Cancel(id) })
+	p.timer = time.AfterFunc(rulesOAuthLifetime, func() { s.expire(p) })
 	s.mu.Unlock()
 	go func() { _ = p.server.Serve(socket) }()
 	ok = true
@@ -242,7 +300,7 @@ func rulesOAuthCachePath(root string, d rulesOAuthDiscovery, redirect string) st
 	return filepath.Join(root, "oauth-clients", key+".json")
 }
 
-func (s *RulesOAuthSignIns) callback(id string, p *rulesOAuthPending, w http.ResponseWriter, r *http.Request) {
+func (s *RulesOAuthSignIns) callback(p *rulesOAuthPending, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -253,7 +311,7 @@ func (s *RulesOAuthSignIns) callback(id string, p *rulesOAuthPending, w http.Res
 		return
 	}
 	s.mu.Lock()
-	if s.pending[id] != p || p.exchanging || p.token.AccessToken != "" || p.failed {
+	if p.ctx.Err() != nil || p.exchanging || p.token.AccessToken != "" || p.failed || p.result != nil {
 		s.mu.Unlock()
 		http.Error(w, "Sign-in is no longer available.", 400)
 		return
@@ -288,7 +346,7 @@ func (s *RulesOAuthSignIns) callback(id string, p *rulesOAuthPending, w http.Res
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.exchanging = false
-	if s.pending[id] != p {
+	if !s.hasPending(p) {
 		http.Error(w, "Sign-in was cancelled.", 400)
 		return
 	}
@@ -412,6 +470,33 @@ func (s *RulesOAuthSignIns) Cancel(id string) {
 		return
 	}
 	delete(s.pending, id)
+	if !s.hasPending(p) {
+		p.close()
+	}
+}
+
+// Call under s.mu. Several callers can await the same OAuth callback.
+func (s *RulesOAuthSignIns) hasPending(p *rulesOAuthPending) bool {
+	for _, pending := range s.pending {
+		if pending == p {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *RulesOAuthSignIns) expire(p *rulesOAuthPending) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, pending := range s.pending {
+		if pending == p {
+			delete(s.pending, id)
+		}
+	}
+	p.close()
+}
+
+func (p *rulesOAuthPending) close() {
 	p.cancel()
 	p.timer.Stop()
 	_ = p.server.Close()

@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/signalfx/obstudio/observer/internal/api"
-	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +10,10 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+
+	"github.com/signalfx/obstudio/observer/internal/api"
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func sourceCommandGit(t *testing.T, dir string, args ...string) string {
@@ -215,7 +217,7 @@ func TestRulesSourceCommandsLocalAndRemote(t *testing.T) {
 func TestRulesSourceURLCommand(t *testing.T) {
 	raw, _ := os.ReadFile(commandRulesFixture(t))
 	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); _, _ = w.Write(raw) }))
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); _, _ = w.Write(raw) }))
 	defer server.Close()
 	project := t.TempDir()
 	if _, err := runRulesCommand(t, "rules", "source", "--project", project, "--mode", "remote", "--url", server.URL+"/rules.yaml"); err != nil {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 type oauthTestProvider struct {
@@ -52,7 +55,8 @@ func TestOAuthInterruptedExchangeStopsWaiting(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			pending := &rulesOAuthPending{ctx: ctx, cancel: cancel, created: time.Now(), state: "state", redirect: "http://127.0.0.1:33419/callback", client: RulesOAuthClient{ClientID: "client", TokenEndpoint: "https://provider.example.test/token"}, server: &http.Server{}, timer: time.NewTimer(time.Hour)}
+			workspace := NewWorkspace(t.TempDir())
+			pending := &rulesOAuthPending{workspace: workspace.Root, ctx: ctx, cancel: cancel, created: time.Now(), state: "state", redirect: "http://127.0.0.1:33419/callback", client: RulesOAuthClient{ClientID: "client", TokenEndpoint: "https://provider.example.test/token"}, server: &http.Server{}, timer: time.NewTimer(time.Hour)}
 			started := make(chan struct{})
 			sessions := &RulesOAuthSignIns{pending: map[string]*rulesOAuthPending{"id": pending}, Client: &http.Client{Transport: oauthWaitingTransport{started: started}}}
 			t.Cleanup(func() { sessions.Cancel("id") })
@@ -61,7 +65,7 @@ func TestOAuthInterruptedExchangeStopsWaiting(t *testing.T) {
 			go func() {
 				defer close(done)
 				request := httptest.NewRequest(http.MethodGet, pending.redirect+"?state=state&code=code", nil)
-				sessions.callback("id", pending, response, request)
+				sessions.callback(pending, response, request)
 			}()
 			<-started
 			if name == "session_canceled" {
@@ -76,7 +80,7 @@ func TestOAuthInterruptedExchangeStopsWaiting(t *testing.T) {
 			if pending.token.AccessToken != "" || response.Code != http.StatusBadRequest {
 				t.Fatal("interrupted exchange completed sign-in", response.Code)
 			}
-			if status, err := sessions.Poll(context.Background(), "id", NewWorkspace(t.TempDir())); err == nil || status.Status == "pending" {
+			if status, err := sessions.Poll(context.Background(), "id", workspace); err == nil || status.Status == "pending" {
 				t.Fatal("poll kept waiting after an interrupted exchange", status, err)
 			}
 			if len(sessions.pending) != 0 {
@@ -233,12 +237,113 @@ func TestOAuthResumesPendingSignIn(t *testing.T) {
 	}
 	defer sessions.Cancel(first.ID)
 	resumed, err := sessions.Start(context.Background(), p.input(), w)
-	if err != nil || resumed.ID != first.ID || resumed.AuthorizationURL != first.AuthorizationURL || p.registrations.Load() != 1 {
+	if err != nil || resumed.ID == "" || resumed.ID == first.ID || resumed.AuthorizationURL != first.AuthorizationURL || p.registrations.Load() != 1 {
 		t.Fatal("pending sign-in was not resumed", resumed, err)
 	}
 	sessions.Cancel(resumed.ID)
-	if _, err := sessions.Poll(context.Background(), first.ID, w); err == nil {
+	if _, err := sessions.Poll(context.Background(), resumed.ID, w); err == nil {
 		t.Fatal("resumed sign-in could not be cancelled")
+	}
+	if status, err := sessions.Poll(context.Background(), first.ID, w); err != nil || status.Status != "pending" {
+		t.Fatal("cancelling the second caller interrupted the original sign-in", status, err)
+	}
+}
+
+func TestOAuthConcurrentStartsReserveOneListener(t *testing.T) {
+	p, w := newOAuthTestProvider(t), oauthTestWorkspace(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	var listens atomic.Int32
+	sessions := &RulesOAuthSignIns{Listen: func() (net.Listener, error) {
+		if listens.Add(1) != 1 {
+			return nil, errors.New("callback port is already reserved")
+		}
+		close(entered)
+		<-release
+		return testOAuthListener()
+	}}
+	type startResult struct {
+		status RulesOAuthStatus
+		err    error
+	}
+	start := func(ctx context.Context) <-chan startResult {
+		done := make(chan startResult, 1)
+		go func() {
+			status, err := sessions.Start(ctx, p.input(), w)
+			done <- startResult{status, err}
+		}()
+		return done
+	}
+	first := start(context.Background())
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first start did not reach listener setup")
+	}
+	waiter, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if result := <-start(waiter); !errors.Is(result.err, context.DeadlineExceeded) {
+		t.Fatalf("an overlapping request should wait and leave the first start alone: %v", result.err)
+	}
+	second := start(context.Background())
+	unblock()
+	owner, resumed := <-first, <-second
+	t.Cleanup(func() {
+		sessions.Cancel(owner.status.ID)
+		sessions.Cancel(resumed.status.ID)
+	})
+	if owner.err != nil || resumed.err != nil || owner.status.ID == "" || resumed.status.ID == "" || resumed.status.ID == owner.status.ID ||
+		resumed.status.AuthorizationURL != owner.status.AuthorizationURL || listens.Load() != 1 || p.registrations.Load() != 1 {
+		t.Fatalf("overlapping starts did not share one session: %+v, %+v, listeners=%d", owner, resumed, listens.Load())
+	}
+	extra, err := sessions.Start(context.Background(), p.input(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.Cancel(owner.status.ID)
+	auth, err := url.Parse(resumed.status.AuthorizationURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := auth.Query().Get("redirect_uri") + "?state=" + url.QueryEscape(auth.Query().Get("state")) + "&code=one"
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Get(callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatal("the remaining callers could not finish sign-in", response.StatusCode)
+	}
+	primary, err := sessions.Poll(context.Background(), resumed.status.ID, w)
+	if err != nil || primary.Status != "complete" {
+		t.Fatal(primary, err)
+	}
+	follower, err := sessions.Poll(context.Background(), extra.ID, w)
+	if err != nil || follower.Status != "complete" || follower.Connection != primary.Connection || p.reads.Load() != 1 {
+		t.Fatal("callers did not receive the same saved connection", follower, err)
+	}
+}
+
+func TestOAuthFailedStartReleasesReservation(t *testing.T) {
+	p, w := newOAuthTestProvider(t), oauthTestWorkspace(t)
+	listens := 0
+	sessions := &RulesOAuthSignIns{Listen: func() (net.Listener, error) {
+		listens++
+		if listens == 1 {
+			return nil, errors.New("callback port temporarily unavailable")
+		}
+		return testOAuthListener()
+	}}
+	if _, err := sessions.Start(context.Background(), p.input(), w); err == nil {
+		t.Fatal("initial listener failure did not reach the caller")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	next, err := sessions.Start(ctx, p.input(), w)
+	t.Cleanup(func() { sessions.Cancel(next.ID) })
+	if err != nil || next.ID == "" || listens != 2 {
+		t.Fatalf("retry did not reserve a listener: %+v, %v", next, err)
 	}
 }
 
@@ -481,7 +586,7 @@ func TestOAuthRefreshIsSerializedAcrossProcesses(t *testing.T) {
 func newOAuthTestProvider(t *testing.T) *oauthTestProvider {
 	t.Helper()
 	p := &oauthTestProvider{dcr: true}
-	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.server = ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/.well-known/oauth-authorization-server":

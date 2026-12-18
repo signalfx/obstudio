@@ -64,9 +64,9 @@ func (w *Workspace) convertRemoteDocument(ctx context.Context, cfg SourceConfig,
 	}{source.Name, source.Format, source.Content, source.Issues})
 	hash := Digest(input)
 	origin.DocumentHash, origin.ConversionVersion = hash, confluenceConversionVersion
-	if raw, ok := documentRulesYAML(source); ok {
+	if rules, ok := documentRulesYAML(source); ok {
 		origin.ConversionVersion = 0
-		return w.activateSource(ctx, cfg, raw, origin)
+		return w.activateInspectedSource(ctx, cfg, rules, origin)
 	}
 	// ReadStatus only reads a validated cached file. It never contacts Confluence.
 	cached, cacheErr := w.ReadStatus()
@@ -126,18 +126,18 @@ func (w *Workspace) convertRemoteDocument(ctx context.Context, cfg SourceConfig,
 
 // A page containing other text must go through conversion so examples cannot
 // replace requirements or exceptions written outside the rules block.
-func documentRulesYAML(source SourceDocument) ([]byte, bool) {
+func documentRulesYAML(source SourceDocument) (Document, bool) {
 	issues, err := documentContentIssues(source)
 	if err != nil || len(issues) > 0 {
-		return nil, false
+		return Document{}, false
 	}
 	text, err := sourceText(source)
 	if err != nil {
-		return nil, false
+		return Document{}, false
 	}
 	text = strings.TrimSpace(text)
 	lines := strings.Split(text, "\n")
-	literal := false
+	literal, rulesLanguage := false, false
 	if len(lines) >= 3 && len(lines[0]) >= 3 && (lines[0][0] == '`' || lines[0][0] == '~') {
 		char := lines[0][:1]
 		count := len(lines[0]) - len(strings.TrimLeft(lines[0], char))
@@ -148,21 +148,25 @@ func documentRulesYAML(source SourceDocument) ([]byte, bool) {
 			return len(line)-len(markers) <= 3 && len(markers) >= count && strings.Trim(markers, char) == ""
 		}
 		if count < 3 || (language != "" && language != "yaml" && language != "yml" && language != "json") || !closesFence(lines[len(lines)-1]) {
-			return nil, false
+			return Document{}, false
 		}
 		for _, line := range lines[1 : len(lines)-1] {
 			if closesFence(line) {
-				return nil, false
+				return Document{}, false
 			}
 		}
 		text = strings.Join(lines[1:len(lines)-1], "\n")
-		literal = true
+		literal, rulesLanguage = true, language != ""
 	}
-	if !literal && (strings.EqualFold(source.Format, "html") || strings.EqualFold(source.Format, "adf")) {
-		return nil, false
+	if !literal {
+		return Document{}, false
 	}
 	raw := []byte(text)
-	return raw, len(Inspect(raw).Diagnostics) == 0 || hasRulesAPIVersion(raw) || literal && looksLikeRulesFile(raw)
+	parsed, parseErr := decodeRulesDocument(raw)
+	if !rulesNodeHasAPIVersion(&parsed) && !(literal && rulesLanguage && parseErr != nil) {
+		return Document{}, false
+	}
+	return inspectDecodedRules(raw, &parsed, parseErr), true
 }
 
 func confluenceIncompleteConversion(converted Conversion) error {

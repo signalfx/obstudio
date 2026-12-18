@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 const sourceRulesA = "apiVersion: obstudio.rules/v1alpha4\nscope: organization\nrules: []\nguidance:\n  - id: R1\n    text: Never log Authorization values.\n"
@@ -27,7 +28,7 @@ func TestRulesRunAndCacheStayWithinWorkspace(t *testing.T) {
 				t.Skip("directory symlinks unavailable:", err)
 			}
 			if child == "rules-cache" {
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(sourceRulesA)) }))
+				server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(sourceRulesA)) }))
 				defer server.Close()
 				if err := w.SetSource(SourceConfig{Mode: "remote", Provider: "url", URL: server.URL + "/rules.yaml"}); err != nil {
 					t.Fatal(err)

@@ -139,8 +139,11 @@ func ValidateSourceConfig(c SourceConfig) error {
 		if c.Repository != "" || c.Branch != "" || c.Path != "" {
 			return errors.New("choose a rules file URL or repository settings")
 		}
-		_, err := rulesDownloadURL(c.URL)
-		return err
+		location, err := rulesDownloadURL(c.URL)
+		if err != nil {
+			return err
+		}
+		return validateRulesDownloadURL(location)
 	}
 	if c.Connection != "" {
 		return errors.New("repository connections require a rules file URL")
@@ -268,7 +271,7 @@ func (w *Workspace) SelectSource(ctx context.Context, cfg SourceConfig, baseURL 
 		if err := ctx.Err(); err != nil {
 			loadErr = err
 		} else {
-			doc, loadErr = w.Snapshot([]byte(doc.YAML), doc.RulesSource)
+			doc, loadErr = w.snapshotDocument(doc, doc.RulesSource)
 		}
 	}
 	if loadErr == nil {
@@ -291,7 +294,7 @@ func (w *Workspace) SelectSource(ctx context.Context, cfg SourceConfig, baseURL 
 				return Document{}, err
 			}
 			if cfg.Mode == "remote" && doc.Exists {
-				_, loadErr = w.activateSourceLocked(cfg, []byte(doc.YAML), *doc.RulesSource)
+				_, loadErr = w.activateSourceLocked(cfg, doc, *doc.RulesSource)
 				if loadErr != nil {
 					if err := w.restoreSourceSettings(previous); err != nil {
 						return Document{}, err
@@ -412,13 +415,16 @@ func (w *Workspace) Resolve(ctx context.Context) (Document, error) {
 	if len(d.Diagnostics) > 0 {
 		return d, setupFailure("invalid_rules", "organization rules are invalid; correct the reported fields")
 	}
-	snap, err := w.Snapshot([]byte(d.YAML), d.RulesSource)
+	snap, err := w.snapshotDocument(d, d.RulesSource)
 	snap.SourceConfig = &cfg
 	return snap, err
 }
 
 func (w *Workspace) Snapshot(raw []byte, source *RulesSource) (Document, error) {
-	d := Inspect(raw)
+	return w.snapshotDocument(Inspect(raw), source)
+}
+
+func (w *Workspace) snapshotDocument(d Document, source *RulesSource) (Document, error) {
 	if len(d.Diagnostics) > 0 {
 		return d, setupFailure("invalid_rules", "organization rules are invalid")
 	}
@@ -551,6 +557,10 @@ func (w *Workspace) resolveRemote(parent context.Context, cfg SourceConfig) (Doc
 }
 
 func (w *Workspace) activateSource(ctx context.Context, cfg SourceConfig, raw []byte, source RulesSource) (Document, error) {
+	return w.activateInspectedSource(ctx, cfg, Inspect(raw), source)
+}
+
+func (w *Workspace) activateInspectedSource(ctx context.Context, cfg SourceConfig, d Document, source RulesSource) (Document, error) {
 	if !w.staging {
 		unlock, err := w.lockSourceState(ctx)
 		if err != nil {
@@ -558,13 +568,12 @@ func (w *Workspace) activateSource(ctx context.Context, cfg SourceConfig, raw []
 		}
 		defer unlock()
 	}
-	return w.activateSourceLocked(cfg, raw, source)
+	return w.activateSourceLocked(cfg, d, source)
 }
 
-func (w *Workspace) activateSourceLocked(cfg SourceConfig, raw []byte, source RulesSource) (Document, error) {
-	d := Inspect(raw)
+func (w *Workspace) activateSourceLocked(cfg SourceConfig, d Document, source RulesSource) (Document, error) {
 	if len(d.Diagnostics) > 0 {
-		return d, setupFailure("invalid_rules", "remote rules are invalid or unsupported; provide a valid rules file")
+		return d, setupFailure("invalid_rules", "Remote rules could not be loaded. "+d.Diagnostics[0].Message)
 	}
 	if w.staging {
 		d.RulesSource = &source
@@ -574,7 +583,7 @@ func (w *Workspace) activateSourceLocked(cfg SourceConfig, raw []byte, source Ru
 	if err != nil || current != cfg {
 		return Document{}, setupFailure("source_changed", "rules source changed during retrieval; start again")
 	}
-	if err = w.sourceWrite(".obstudio/rules-cache/blobs/"+d.Hash+".yaml", raw); err != nil {
+	if err = w.sourceWrite(".obstudio/rules-cache/blobs/"+d.Hash+".yaml", []byte(d.YAML)); err != nil {
 		return d, err
 	}
 	manifest, _ := json.Marshal(sourceManifest{Hash: d.Hash, Config: cfg, Source: source})
