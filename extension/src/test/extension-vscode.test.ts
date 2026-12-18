@@ -4488,11 +4488,21 @@ suite('VS Code Host', () => {
 				assert.equal(headers['X-Observer-Test'], 'preserved');
 			}
 
-			for (const agentDir of ['.codex', '.claude', '.cursor', '.kiro']) {
+			for (const [agentDir, target] of [
+				['.codex', 'codex'],
+				['.claude', 'claude-code'],
+				['.cursor', 'cursor'],
+				['.kiro', 'kiro'],
+			]) {
 				for (const skill of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
 					assert.ok(fs.existsSync(path.join(tempHome, agentDir, 'skills', skill, 'SKILL.md')),
 						`${agentDir} should expose ${skill} after installation`);
 				}
+				assert.equal(
+					await vscode.commands.executeCommand('observability-studio.internal.agentSkillsBundleVersionForTest', target),
+					extension.packageJSON.version,
+					`${target} should retain its recorded version after the bulk install`,
+				);
 			}
 			const alreadyCurrent = await vscode.commands.executeCommand<string[]>(
 				'observability-studio.internal.configureDetectedAgentIntegrations',

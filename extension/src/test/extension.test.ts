@@ -2273,7 +2273,7 @@ test('agent integration install writes a credential-free local MCP endpoint', ()
 	);
 	assert.match(
 		configureHandling,
-		/getAgentIntegrationConfigState\(spec, mcpUrl\)[\s\S]*?recordAgentIntegrationConfigFingerprint\(context, spec, mcpUrl, installedConfig\)/,
+		/getAgentIntegrationConfigState\(spec, mcpUrl\)[\s\S]*?recordAgentIntegrationInstallation\(context, spec, mcpUrl, installedConfig\)/,
 	);
 	assert.doesNotMatch(configureHandling, /controlToken|healthProof|Authorization/);
 });

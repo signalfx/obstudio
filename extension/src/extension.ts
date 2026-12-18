@@ -731,11 +731,11 @@ export async function activate(context: vscode.ExtensionContext) {
 			agentIntegrationPromptMcpUrl = undefined;
 			recentAgentIntegrationPrompts = [];
 			agentIntegrationConfigFingerprints.clear();
-			for (const spec of agentIntegrationSpecs) {
-				await context.globalState.update(integrationPromptDismissalKey(spec.target), undefined);
-				await context.globalState.update(`${agentSkillsBundleVersionPrefix}${spec.target}`, undefined);
-				await context.globalState.update(agentIntegrationConfigFingerprintKey(spec.target), undefined);
-			}
+			await Promise.all(agentIntegrationSpecs.flatMap(({ target }) => [
+				context.globalState.update(integrationPromptDismissalKey(target), undefined),
+				context.globalState.update(`${agentSkillsBundleVersionPrefix}${target}`, undefined),
+				context.globalState.update(agentIntegrationConfigFingerprintKey(target), undefined),
+			]));
 		},
 	);
 	const internalWaitForAgentIntegrationRefreshDisposable = vscode.commands.registerCommand(
@@ -3902,7 +3902,7 @@ function needsAgentIntegrationUpdate(
 	return agentSkillsBundleNeedsUpdate(installedVersion, bundleVersion, noRepairableSkillsMissing);
 }
 
-async function recordAgentIntegrationConfigFingerprint(
+async function recordAgentIntegrationInstallation(
 	context: vscode.ExtensionContext,
 	spec: AgentIntegrationSpec,
 	mcpUrl: string,
@@ -3920,10 +3920,12 @@ async function recordAgentIntegrationConfigFingerprint(
 		throw new Error(`${spec.label} MCP configuration changed before installation could be recorded.`);
 	}
 	const fingerprint = createAgentIntegrationConfigFingerprint(managedConfig);
-	await context.globalState.update(
-		agentIntegrationConfigFingerprintKey(spec.target),
-		fingerprint,
-	);
+	// VS Code replaces the whole Memento on storage changes. Queue related writes together.
+	await Promise.all([
+		context.globalState.update(agentIntegrationConfigFingerprintKey(spec.target), fingerprint),
+		context.globalState.update(integrationPromptDismissalKey(spec.target), undefined),
+		recordSkillsBundleVersion(context, spec.target),
+	]);
 	agentIntegrationConfigFingerprints.set(spec.target, fingerprint);
 }
 
@@ -4075,6 +4077,7 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 	const promptGeneration = agentIntegrationPromptGeneration + 1;
 	agentIntegrationPromptGeneration = promptGeneration;
 	const promptPromise = (async () => {
+		const versionWrites: Promise<void>[] = [];
 		for (const spec of detectedSpecs) {
 			if (bundledSkills !== undefined
 				&& getStoredSkillsBundleVersion(context, spec.target) === undefined
@@ -4084,9 +4087,10 @@ async function maybeOfferDetectedAgentIntegrations(context: vscode.ExtensionCont
 					getStoredAgentIntegrationConfigFingerprint(context, spec.target),
 					readAgentIntegrationManagedConfig(spec),
 				)) {
-				await recordSkillsBundleVersion(context, spec.target);
+				versionWrites.push(recordSkillsBundleVersion(context, spec.target));
 			}
 		}
+		await Promise.all(versionWrites);
 		if (promptGeneration !== agentIntegrationPromptGeneration || observerEndpoints?.mcpUrl !== mcpUrl) {
 			return;
 		}
@@ -4265,10 +4269,8 @@ async function configureAgentMCPNow(
 		if (installedConfig === undefined) {
 			throw new Error(`${spec.label} MCP configuration could not be fingerprinted after installation.`);
 		}
-		await recordAgentIntegrationConfigFingerprint(context, spec, mcpUrl, installedConfig);
-		await context.globalState.update(integrationPromptDismissalKey(target), undefined);
 		// The installed bundle can be current even if a user-owned discovery path hides a skill.
-		await recordSkillsBundleVersion(context, target);
+		await recordAgentIntegrationInstallation(context, spec, mcpUrl, installedConfig);
 		outputChannel.appendLine(`${label} integration enabled for ${mcpUrl}`);
 		const bundledSkills = getBundledAgentSkills(context);
 		const missingSkills = bundledSkills === undefined ? [] : missingAgentSkills(spec.skillsRoot(os.homedir()), bundledSkills);
