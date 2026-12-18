@@ -107,7 +107,7 @@ func (tools *ciSkillTools) handle(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{}
 	case "tools/list":
 		result = map[string]any{"tools": []any{
-			map[string]any{"name": "read", "description": "Read approved CI input text with line numbers, or list a directory. Paths: project/<relative path>, skills/<relative path>, rules, audit, testInputs, configuration, runtime. Directory results are paged; use offset. File lines default to 1..200.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}, "limit": map[string]string{"type": "integer"}}, "required": []string{"path"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
+			map[string]any{"name": "read", "description": "Read approved CI input text with line numbers, or list a directory. Paths: project/<relative path>, skills/<relative path>, rules, audit, testInputs, configuration, runtime. Use offset for more results. File lines default to 1..200. Long lines can be truncated.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}, "limit": map[string]string{"type": "integer"}}, "required": []string{"path"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
 			map[string]any{"name": "search", "description": "Find a literal string in approved text files. Supply a narrow project/ or skills/ path and an offset to page results. Returns exact lines; reports truncated scope explicitly.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}, "query": map[string]string{"type": "string"}, "offset": map[string]string{"type": "integer"}}, "required": []string{"path", "query"}, "additionalProperties": false}, "annotations": map[string]bool{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}},
 		}}
 	case "tools/call":
@@ -238,10 +238,15 @@ func (tools *ciSkillTools) read(name string, offset, limit int) (any, error) {
 	end := min(start+limit, len(lines))
 	rows := []string{}
 	for index := start; index < end; index++ {
-		if len(lines[index]) > 64<<10 {
-			return nil, errors.New("selected line is too large; use a narrower search")
+		line := lines[index]
+		if len(line) > 64<<10 {
+			end := 4000
+			for !utf8.RuneStart(line[end]) {
+				end--
+			}
+			line = line[:end] + "… [line truncated]"
 		}
-		rows = append(rows, fmt.Sprintf("%d: %s", index+1, lines[index]))
+		rows = append(rows, fmt.Sprintf("%d: %s", index+1, line))
 	}
 	return map[string]any{"lines": rows, "nextOffset": end, "complete": end == len(lines)}, nil
 }

@@ -64,11 +64,16 @@ type containerRuntimeNetwork struct {
 	command         *exec.Cmd
 	stop            func()
 	done            chan struct{}
+	exitErr         error
 }
 
 func newContainerRuntimeNetwork(ctx context.Context, app *containerApplication) (*containerRuntimeNetwork, error) {
 	if app == nil || app.relay == "" {
 		return nil, errors.New("isolated runtime relay was not built")
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return nil, errors.New("isolated runtime relay needs a verification deadline")
 	}
 	dir, err := os.MkdirTemp("", "obstudio-net-")
 	if err != nil {
@@ -93,7 +98,7 @@ func newContainerRuntimeNetwork(ctx context.Context, app *containerApplication) 
 		"--mount", "type=bind,source="+dir+",target="+containerSocketDirectory,
 		"--mount", "type=bind,source="+app.relay+",target=/obstudio/relay,readonly",
 		"--entrypoint", "/obstudio/relay", app.image,
-		containerSocketDirectory, containerApplicationAddress, containerOTLPAddress)
+		containerSocketDirectory, containerApplicationAddress, containerOTLPAddress, strconv.FormatInt(deadline.UnixNano(), 10))
 	return &containerRuntimeNetwork{
 		name: name, sockets: dir, socketDirectory: socketDirectory, socketAddress: socketAddress,
 		command: command, stop: stop,
@@ -115,7 +120,7 @@ func (network *containerRuntimeNetwork) start(ctx context.Context) error {
 		line, err := reader.ReadString('\n')
 		ready <- err == nil && line == "ready\n"
 		_, _ = io.Copy(io.Discard, output)
-		_ = network.command.Wait()
+		network.exitErr = network.command.Wait()
 		close(network.done)
 	}()
 	select {
@@ -142,19 +147,39 @@ func (network *containerRuntimeNetwork) waitForApplication(ctx context.Context, 
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		select {
+		case <-ctx.Done():
+			return relayReadinessDeadline(ctx.Err())
+		case <-process.done:
+			return fmt.Errorf("application exited before ready: %v", process.exitErr)
+		case <-network.done:
+			var exit *exec.ExitError
+			if errors.As(network.exitErr, &exit) && exit.ExitCode() == 124 {
+				return relayReadinessDeadline(context.DeadlineExceeded)
+			}
+			return errors.New("runtime relay exited before the application was ready")
+		default:
+		}
 		connection, err := network.dial(ctx, "tcp", process.address)
 		if err == nil {
 			connection.Close()
 			return nil
 		}
 		select {
-		case <-process.done:
-			return fmt.Errorf("application exited before ready: %v", process.exitErr)
 		case <-ctx.Done():
-			return errors.New("application readiness timed out or was interrupted")
+			return relayReadinessDeadline(ctx.Err())
+		case <-process.done:
+		case <-network.done:
 		case <-ticker.C:
 		}
 	}
+}
+
+func relayReadinessDeadline(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("application did not start listening before the verification deadline")
+	}
+	return fmt.Errorf("application readiness was interrupted: %w", err)
 }
 
 func (network *containerRuntimeNetwork) checkCapture() error {
