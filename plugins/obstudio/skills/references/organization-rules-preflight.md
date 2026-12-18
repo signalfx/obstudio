@@ -125,9 +125,8 @@ setup metadata need an update for this handoff.
 CI and noninteractive jobs use the protected rules file or selected remote
 source with runner credentials. They report setup failures without opening a
 UI, prompting, changing source settings, or using a developer's keychain.
-See [Organization standards in CI](organization-rules-ci.md) for the source
-gate and separate runtime results. Explicit CI rules inputs keep precedence
-over interactive defaults.
+Both CI modes gate on required instrumentation and report runtime results
+separately. Explicit CI rules inputs keep precedence over interactive defaults.
 
 
 Use the approved current Studio binary for native commands. When the host supplies
