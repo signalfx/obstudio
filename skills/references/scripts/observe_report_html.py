@@ -1981,7 +1981,18 @@ def rule_yaml(value: Any) -> str:
         if isinstance(item, str):
             if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_./-]*", item) and item.lower() not in reserved:
                 return item
-            return json.dumps(item, ensure_ascii=not item.isprintable())
+            quoted = json.dumps(item, ensure_ascii=False)
+            if item.isprintable():
+                return quoted
+            escaped = []
+            for char in quoted:
+                if char.isprintable():
+                    escaped.append(char)
+                elif ord(char) <= 0xFFFF:
+                    escaped.append(f"\\u{ord(char):04x}")
+                else:
+                    escaped.append(f"\\U{ord(char):08x}")
+            return "".join(escaped)
         result = json.dumps(item, allow_nan=False)
         if isinstance(item, float) and "e" in result and "." not in result.split("e")[0]:
             result = result.replace("e", ".0e", 1)

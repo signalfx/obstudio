@@ -232,6 +232,7 @@ result = {empty,selectedEnabled,clearedDisabled,reselectedEnabled:!nodes['save-o
         definitions = [
             {"id": "R1", "description": "Require deployment metadata", "cases": ["success", "error"], "check": {"type": "span.required", "attributes": {"organization.id": {"present": True}, "retry.count": {"equals": 0}}}},
             {"id": "R2", "text": "Apply to application logs.\nExcept approved health checks.\nNever include request secrets."},
+            {"text": "Page on alert 🚨\r\nKeep \\u1234 literal and preserve Unicode line separators\u2028and\u0085"},
             {"null": None, "on": "on", "typed": [False, 0, 1.5, 1e-7, "001", "false", "2026-12-04", "", {}, [], {"key": "日本語"}], "literal": "</code><script>alert(1)</script>", "control": "line\r\nvalue\x00"},
             *[{"text": value} for value in ["  keep leading spaces\nnext", "\ncondition\n", "condition\n\n", "\n\n", "tab\tvalue\nnext"]],
         ]
