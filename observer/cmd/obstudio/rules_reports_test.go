@@ -585,6 +585,23 @@ func TestReviewPreservesInstrumentationDetailsAndRuntimeBlockers(t *testing.T) {
 			if after["status"] != want || after["guidanceStatus"] != "agent_reviewed" || blocked && after["checksReason"] != v.ChecksReason {
 				t.Fatal("review cleared unfinished verification", after)
 			}
+			if blocked {
+				review.Guidance[0].Status = "concern"
+				if err := updateOrganizationReviewSummary(path, review); err != nil {
+					t.Fatal(err)
+				}
+				after = read()
+				if after["status"] != "FAIL" || after["checksStatus"] != "BLOCKED" || after["checksReason"] != v.ChecksReason {
+					t.Fatal("written concern hid the runtime blocker or was lost", after)
+				}
+				review.Guidance[0].Status = "agent_reviewed"
+				if err := updateOrganizationReviewSummary(path, review); err != nil {
+					t.Fatal(err)
+				}
+				if after = read(); after["status"] != "BLOCKED" || after["checksReason"] != v.ChecksReason {
+					t.Fatal("resolved written concern cleared the runtime blocker", after)
+				}
+			}
 		})
 	}
 }

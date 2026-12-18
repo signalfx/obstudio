@@ -134,6 +134,11 @@ func updateOrganizationReviewSummary(path string, review organizationrules.Guida
 		v.Finish(b)
 	} else {
 		v.GuidanceStatus = organizationrules.SummarizeGuidance(v.Guidance)
+		v.Status, v.Reason = v.ChecksStatus, v.ChecksReason
+		if v.GuidanceStatus == "concern" {
+			v.Status = "FAIL"
+			v.Reason = "Written-rule review found unresolved concerns"
+		}
 	}
 	var section map[string]json.RawMessage
 	if err = json.Unmarshal(saved.Section, &section); err != nil {
