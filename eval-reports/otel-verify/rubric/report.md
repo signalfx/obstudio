@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-verify |
-| Run ID | 20261218T091445770485Z |
+| Run ID | 20261218T183101363787Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,23 +18,25 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-verify-organization-selection-preservation | go/chi-basic | 1 | 100% (5/5), avg score 100 | 1.0M | 3.4m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-verify-selection-adoption-directory-binding | go/chi-basic | 1 | 67% (2/3), avg score 90 | 1.1M | 3.9m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-verify-organization-selection-preservation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 995424 | 929536 | 0 | 7598 | 1094 | unknown | 1003022 |
+| with_skill | go/chi-basic/qual/otel-verify-selection-adoption-directory-binding | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1138450 | 952064 | 0 | 8794 | 2435 | unknown | 1147244 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-verify-organization-selection-preservation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 242341 | 205056 | 0 | 2511 | 162 | unknown | 244852 |
+| with_skill | go/chi-basic/qual/otel-verify-selection-adoption-directory-binding | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 242970 | 195712 | 0 | 2186 | 403 | unknown | 245156 |
 
 ## Rubric Failures
 
-No rubric failures.
+| Mode | Service | Side | Prompt | Result | Evidence |
+|---|---|---|---|---|---|
+| with_skill | go/chi-basic | with_skill | selection-adoption-directory-binding | rubric:rubric-1 FAIL | trace.jsonl entries 51–52 show the directory-replacement regression and organization-preserving adoption control each exiting 0 with OK. selection-adoption.json records their commands, working directory, outputs, and source limitation. |
 
 ## Result JSON
 
