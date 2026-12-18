@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-instrument |
-| Run ID | 20261218T071835961428Z |
+| Run ID | 20261218T090618932495Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | 1 | 100% (5/5), avg score 100 | 1.2M | 5.1m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-instrument-organization-selection-preservation | go/chi-basic | 1 | 100% (4/4), avg score 100 | 1.0M | 3.3m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 1190695 | 1124480 | 0 | 9240 | 1783 | unknown | 1199935 |
+| with_skill | go/chi-basic/qual/otel-instrument-organization-selection-preservation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 992957 | 910464 | 0 | 8188 | 1302 | unknown | 1001145 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-instrument-audit-snapshot | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 299429 | 245760 | 0 | 2833 | 247 | unknown | 302262 |
+| with_skill | go/chi-basic/qual/otel-instrument-organization-selection-preservation | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 192461 | 141696 | 0 | 1806 | 100 | unknown | 194267 |
 
 ## Rubric Failures
 
