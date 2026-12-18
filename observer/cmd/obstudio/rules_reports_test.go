@@ -56,6 +56,15 @@ func TestFinalVerificationReadFailurePreservesOnlyCurrentFailedResults(t *testin
 			t.Fatal("guidance-only cancellation recorded runtime work", report.ChecksStatus)
 		}
 	})
+	t.Run("interrupted source scan still reports changed test inputs", func(t *testing.T) {
+		bindings := organizationrules.Bindings{Rules: "rules", Code: "code", Commit: "commit", TestInputs: "old"}
+		report := organizationrules.Verification{Status: "FAIL", Bindings: bindings}
+		current := organizationrules.Bindings{Rules: "rules", TestInputs: "new"}
+		recordFinalVerificationReadFailure(&report, current, context.Canceled)
+		if report.Status != "BLOCKED" || report.CurrentBindings == nil || report.CurrentBindings.TestInputs != "new" {
+			t.Fatal("interrupted source scan hid a known input change", report)
+		}
+	})
 }
 
 func (s *interruptedVerificationSource) Revision(ctx context.Context, project string) (string, error) {
