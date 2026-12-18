@@ -522,6 +522,10 @@ Classify these rows before creating findings:
   finding per attribute or omit an applicable attribute solely because its
   value is sensitive. Do not require a second content-capture approval after
   the finding is selected. Do not propose fields the application cannot observe.
+  In the report summary, disclose that selecting a GenAI finding writes
+  redacted, truncated content to the application's telemetry, per the shared
+  contract's disclosure paragraph. The disclosure is a notice, not an approval
+  step.
   Before `finalize-audit`, reconcile every app-owned model, retrieval, and tool
   boundary with all eight attributes in that contract: `gen_ai.input.messages`,
   `gen_ai.output.messages`, `gen_ai.system_instructions`,

@@ -703,6 +703,10 @@ report background:
   content attributes in `expected_telemetry` or `required_signals`, implement
   those exact attributes without a second content-capture approval or runtime
   enablement flag. Do not add content attributes absent from selected findings.
+  In the final summary, disclose the content attributes written, their
+  redaction and truncation limits, and the retention/access owner, per the
+  shared contract's disclosure paragraph. The disclosure is a notice, not a
+  gate.
   Before editing a selected model, retrieval, or tool finding, reconcile its
   listed content attributes with the current source boundaries and all eight
   attributes in the shared Content Capture Governance Contract. If a stale
