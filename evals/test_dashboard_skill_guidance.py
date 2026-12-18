@@ -720,7 +720,7 @@ def test_m2_put_dashboard_documented_for_chart_gap():
     )
 
 
-def test_configure_tool_permissions_keep_writes_and_terraform_scoped():
+def test_configure_tool_permissions_keep_rules_loading_and_writes_scoped():
     skill = SKILLS_DIR / "splunk-configure" / "SKILL.md"
     frontmatter = _read(skill).split("---", 2)[1]
     tool_line = next(line for line in frontmatter.splitlines() if line.startswith("allowed-tools:"))
@@ -731,4 +731,11 @@ def test_configure_tool_permissions_keep_writes_and_terraform_scoped():
     assert bash == {
         f"Bash(terraform {command} *)"
         for command in ("version", "fmt", "init", "validate", "plan")
+    } | {
+        f"Bash(obstudio rules {command}:*)"
+        for command in ("status", "resolve", "validate")
+    }
+    assert {item for item in tools if item.startswith("mcp__")} == {
+        "mcp__obstudio__observer_organization_rules",
+        "mcp__obstudio__observer_status",
     }
