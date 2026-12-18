@@ -77,7 +77,7 @@ func TestRulesChildEnvironmentIsolatesOAuthFailuresAndBlocksUnreadableMetadata(t
 		t.Fatal("Go command was not stopped by credential discovery", err)
 	}
 	workspace := t.TempDir()
-	request := CISkillRequest{Skill: "otel-audit", Report: filepath.Join(workspace, "audit.json")}
+	request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", SourceRulesHash: "approved-rules", Report: filepath.Join(workspace, "audit.json")}
 	if _, err := RunCISkill(context.Background(), workspace, "codex", []string{filepath.Join(root, "must-not-run")}, request); err == nil || !strings.Contains(err.Error(), "credentials") {
 		t.Fatal("agent was not stopped by credential discovery", err)
 	}
