@@ -103,20 +103,39 @@ func Validate(data []byte) (*File, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("rules must be UTF-8")
 	}
-	input, err := rulesYAMLInput(data)
+	document, err := decodeRulesDocument(data)
 	if err != nil {
 		return nil, err
 	}
-	decoder := yaml.NewDecoder(bytes.NewReader(input))
+	return validateRulesDocument(data, &document)
+}
+
+func decodeRulesDocument(data []byte) (yaml.Node, error) {
 	var document yaml.Node
+	input, err := rulesYAMLInput(data)
+	if err != nil {
+		return document, err
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(input))
 	if err := decoder.Decode(&document); err != nil {
-		return nil, fmt.Errorf("parse rules: %w", err)
+		return document, fmt.Errorf("parse rules: %w", err)
 	}
 	var extra yaml.Node
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return nil, errors.New("rules must contain exactly one YAML document")
+	switch err := decoder.Decode(&extra); err {
+	case nil:
+		return document, errors.New("rules must contain exactly one YAML document")
+	case io.EOF:
+		return document, nil
+	default:
+		return document, fmt.Errorf("parse rules: %w", err)
 	}
-	value, err := nodeValue(&document, 0)
+}
+
+func validateRulesDocument(data []byte, document *yaml.Node) (*File, error) {
+	if len(data) > MaxBytes {
+		return nil, fmt.Errorf("rules exceed %d bytes", MaxBytes)
+	}
+	value, err := nodeValue(document, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -37,10 +39,122 @@ func (e *rulesHTTPError) Error() string {
 	}
 }
 
+var rulesMetadataAddresses = map[netip.Addr]struct{}{
+	netip.MustParseAddr("100.100.100.200"): {},
+	netip.MustParseAddr("fd00:ec2::254"):   {},
+	netip.MustParseAddr("fd20:ce::254"):    {},
+}
+
+func validateRulesDownloadURL(location *url.URL) error {
+	if location.Scheme != "https" || location.Hostname() == "" || location.User != nil {
+		return setupFailure("invalid_source", "Use an HTTPS rules link and keep credentials outside the URL.")
+	}
+	host := strings.TrimSuffix(strings.ToLower(location.Hostname()), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "metadata.google.internal" {
+		return blockedRulesDownloadAddress()
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return validateRulesDownloadAddress(addr)
+	}
+	return nil
+}
+
+func blockedRulesDownloadAddress() error {
+	return setupFailure("invalid_source", "Rules downloads cannot use loopback, link-local, or cloud metadata addresses.")
+}
+
+func validateRulesDownloadAddress(addr netip.Addr) error {
+	addr = addr.Unmap()
+	if _, metadata := rulesMetadataAddresses[addr]; metadata || !addr.IsGlobalUnicast() || addr.Zone() != "" {
+		return blockedRulesDownloadAddress()
+	}
+	return nil
+}
+
+func rulesDownloadAddresses(ctx context.Context, host string) ([]netip.Addr, error) {
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	for _, addr := range addresses {
+		if err := validateRulesDownloadAddress(addr); err != nil {
+			return nil, err
+		}
+	}
+	return addresses, nil
+}
+
+type rulesDownloadTransport struct {
+	direct, configured *http.Transport
+}
+
+func newRulesDownloadTransport(configured *http.Transport) *rulesDownloadTransport {
+	direct := configured.Clone()
+	direct.Proxy = nil
+	dial := direct.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	direct.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+		defer cancel()
+		addresses, err := rulesDownloadAddresses(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		// Use the checked address for the socket, while retaining the URL host for TLS.
+		deadline, _ := ctx.Deadline()
+		for i, addr := range addresses {
+			// Leave time to try a reachable address if an earlier one stalls.
+			attempt, stop := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(addresses)-i))
+			conn, dialErr := dial(attempt, network, net.JoinHostPort(addr.Unmap().String(), port))
+			stop()
+			if dialErr == nil {
+				return conn, nil
+			}
+			err = dialErr
+		}
+		if err == nil {
+			err = errors.New("rules host has no addresses")
+		}
+		return nil, err
+	}
+	return &rulesDownloadTransport{direct: direct, configured: configured}
+}
+
+func (t *rulesDownloadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.configured.Proxy != nil {
+		proxy, err := t.configured.Proxy(req)
+		if err != nil {
+			return nil, err
+		}
+		if proxy != nil {
+			// A configured proxy may resolve private names itself. If local DNS
+			// answers, apply the same address restrictions before handing off.
+			_, err := rulesDownloadAddresses(req.Context(), req.URL.Hostname())
+			if err != nil {
+				var dnsErr *net.DNSError
+				if !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
+					return nil, err
+				}
+			}
+			return t.configured.RoundTrip(req)
+		}
+	}
+	return t.direct.RoundTrip(req)
+}
+
 func rulesHTTPGet(ctx context.Context, location, accept, header, token string) ([]byte, *http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
 		return nil, nil, errors.New("invalid rules download address")
+	}
+	if err := validateRulesDownloadURL(request.URL); err != nil {
+		return nil, nil, err
 	}
 	request.Header.Set("Accept", accept)
 	request.Header.Set("Cache-Control", "no-cache")
@@ -50,22 +164,30 @@ func rulesHTTPGet(ctx context.Context, location, accept, header, token string) (
 		}
 		request.Header.Set(header, token)
 	}
-	client := &http.Client{Timeout: sourceTimeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || (next.URL.Scheme != "http" && next.URL.Scheme != "https") || next.URL.User != nil {
-			return errors.New("unsupported rules download redirect")
+	configured, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, nil, errors.New("rules downloads require an HTTP transport")
+	}
+	transport := newRulesDownloadTransport(configured)
+	defer transport.direct.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: sourceTimeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return setupFailure("invalid_source", "Too many redirects while downloading rules.")
 		}
-		if via[0].URL.Scheme == "https" && next.URL.Scheme != "https" {
-			return errors.New("rules download redirected to an unencrypted connection")
+		if err := validateRulesDownloadURL(next.URL); err != nil {
+			return err
 		}
 		if !sameRulesOrigin(next.URL, via[0].URL) {
-			for _, name := range []string{"Authorization", "PRIVATE-TOKEN", "JOB-TOKEN"} {
-				next.Header.Del(name)
-			}
+			next.Header.Del(header)
 		}
 		return nil
 	}}
 	response, err := client.Do(request)
 	if err != nil {
+		var failure *setupError
+		if errors.As(err, &failure) {
+			return nil, nil, failure
+		}
 		return nil, nil, errors.New("cannot download remote rules; check the server and network connection")
 	}
 	defer response.Body.Close()

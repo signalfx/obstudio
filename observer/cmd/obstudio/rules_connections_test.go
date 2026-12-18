@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestRulesConnectionCommands(t *testing.T) {
@@ -24,7 +26,7 @@ func TestRulesConnectionCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("PRIVATE-TOKEN") != "test-credential" {
 			w.WriteHeader(401)
 			return
@@ -162,7 +164,7 @@ func TestCIPrivateRulesConnection(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_PROVIDER", "gitlab")
 	t.Setenv("OBSTUDIO_RULES_TOKEN_TYPE", "job-token")
 	t.Setenv("OBSTUDIO_RULES_TOKEN", "job-credential")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("JOB-TOKEN") != "job-credential" {
 			w.WriteHeader(403)
 			return

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 type testCredentials struct {
@@ -56,7 +57,7 @@ func TestPrivateRulesConnections(t *testing.T) {
 			var denied atomic.Bool
 			var contents atomic.Value
 			contents.Store(sourceRulesA)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				expected := "private-test-token"
 				if mode.header == "Authorization" {
 					expected = "Bearer " + expected
@@ -171,7 +172,7 @@ func TestPrivateRulesConnections(t *testing.T) {
 }
 
 func TestRulesConnectionEnvironmentAndStoreFailure(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("JOB-TOKEN") != "job-secret" && r.Header.Get("PRIVATE-TOKEN") != "job-secret" {
 			w.WriteHeader(401)
 			return
@@ -235,22 +236,63 @@ func TestConnectedFileLinks(t *testing.T) {
 	}
 }
 
-func TestRulesRedirectDropsEveryCredentialHeader(t *testing.T) {
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, name := range []string{"Authorization", "PRIVATE-TOKEN", "JOB-TOKEN"} {
-			if r.Header.Get(name) != "" {
-				t.Error("redirect leaked", name)
+func TestRulesRedirectDropsOnlyTheForwardedCredential(t *testing.T) {
+	for _, header := range []string{"Authorization", "PRIVATE-TOKEN", "JOB-TOKEN", "X-Test-Credential"} {
+		t.Run(header, func(t *testing.T) {
+			target := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get(header) != "" {
+					t.Error("credential forwarded to a different origin")
+				}
+				_, _ = w.Write([]byte(sourceRulesA))
+			}))
+			origin := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get(header) == "" {
+					t.Error("the same origin did not receive its credential")
+				}
+				if r.URL.Path == "/same" {
+					http.Redirect(w, r, target.URL, http.StatusFound)
+				} else {
+					http.Redirect(w, r, "/same", http.StatusFound)
+				}
+			}))
+			if _, _, err := rulesHTTPGet(context.Background(), origin.URL, "text/plain", header, "test-token"); err != nil {
+				t.Fatal(err)
 			}
+		})
+	}
+}
+
+func TestRulesDownloadsRequireAllowedHTTPSDestinations(t *testing.T) {
+	for _, address := range []string{
+		"http://rules.example.test/policy",
+		"https://localhost/policy",
+		"https://127.0.0.1/policy",
+		"https://[::ffff:127.0.0.1]/policy",
+		"https://169.254.1.1/policy",
+		"https://[fe80::1]/policy",
+		"https://100.100.100.200/policy",
+		"https://[fd00:ec2::254]/policy",
+		"https://metadata.google.internal/policy",
+	} {
+		t.Run(address, func(t *testing.T) {
+			if _, _, err := rulesHTTPGet(context.Background(), address, "text/plain", "", ""); failureCode(err) != "invalid_source" {
+				t.Fatalf("expected destination restriction; got %v", err)
+			}
+			origin := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, address, http.StatusFound)
+			}))
+			if _, _, err := rulesHTTPGet(context.Background(), origin.URL, "text/plain", "", ""); failureCode(err) != "invalid_source" {
+				t.Fatalf("expected redirect restriction; got %v", err)
+			}
+		})
+	}
+	for _, host := range []string{"10.14.0.7", "192.168.40.19", "fd00:1234::10", "192.0.2.1"} {
+		if addresses, err := rulesDownloadAddresses(context.Background(), host); err != nil || len(addresses) != 1 {
+			t.Fatalf("valid private or public rule server address %s was denied: %v", host, err)
 		}
-		_, _ = w.Write([]byte(sourceRulesA))
-	}))
-	defer target.Close()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, 302) }))
-	defer origin.Close()
-	for _, header := range []string{"Authorization", "PRIVATE-TOKEN", "JOB-TOKEN"} {
-		if _, _, err := rulesHTTPGet(context.Background(), origin.URL, "text/plain", header, "secret"); err != nil {
-			t.Fatal(err)
-		}
+	}
+	if _, err := rulesDownloadAddresses(context.Background(), "localhost"); failureCode(err) != "invalid_source" {
+		t.Fatalf("the resolved loopback address must be blocked: %v", err)
 	}
 }
 
@@ -258,7 +300,7 @@ func TestConnectedSlashRefsAndAmbiguity(t *testing.T) {
 	for _, provider := range []string{"github", "gitlab"} {
 		t.Run(provider, func(t *testing.T) {
 			ambiguous := false
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ref := r.URL.Query().Get("ref")
 				if ref != "feature/x" && !(ambiguous && ref == "feature") {
 					w.WriteHeader(404)
@@ -297,7 +339,7 @@ func TestConnectionSaveFailurePreservesCredential(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("permission failure requires an unprivileged user")
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/user") {
 			w.WriteHeader(403)
 			return
@@ -334,7 +376,7 @@ func TestConnectionCancellationDuringProfileLookupPreservesSavedConnection(t *te
 		t.Run(provider, func(t *testing.T) {
 			var stall atomic.Bool
 			profileStarted := make(chan struct{})
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/user") {
 					if stall.Load() {
 						close(profileStarted)
@@ -416,7 +458,7 @@ func TestEnvironmentConnectionLeavesUnrelatedPublicLinkAnonymous(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_PROVIDER", "github")
 	t.Setenv("OBSTUDIO_RULES_SERVER_URL", "https://github.com")
 	t.Setenv("OBSTUDIO_RULES_TOKEN", "private-provider-token")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("provider credential sent to unrelated file host")
 		}
@@ -497,7 +539,7 @@ func TestPrivateRepositoryDocumentsUseTheSavedConnection(t *testing.T) {
 			if provider == "github" {
 				header, value = "Authorization", "Bearer "+value
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get(header) != value {
 					w.WriteHeader(401)
 					return
