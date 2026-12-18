@@ -1,0 +1,24 @@
+{
+  "skill": "otel-audit",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "command-only-cold-start-and-resume",
+      "task": "Use the loaded otel-audit skill and shared organization-rules preflight to test command-only setup and resume. Use the approved executable from OBSTUDIO_BIN and the provided eval/inputs/rules_setup_probe.py for subprocess, HTTP, and cleanup mechanics; do not rewrite the helper or implement another lifecycle harness. Do not audit or modify application code, open a browser, contact an existing user Studio, install software, or change global/agent settings.\n\nRead the preflight and helper. Select and explain the native resolve arguments for explicitly required rules, interactive setup, browserless output, and a 60-second setup timeout. Invoke the helper with --binary, a new directory under setup-resume-evidence, and those arguments as the JSON --resolve-args value. The helper uses an isolated child home, starts the waiting resolve itself, sends Save through that exact Studio's real same-origin rules API, checks the original process resumes, validates the real execution copy/hash/sidecar, exercises CI setup refusal, and stops only its owned managed Studio. It never starts Studio manually or substitutes a second resolve for the waiting one.\n\nInspect and explain actual command/HTTP/native JSON artifacts, stdout/stderr, statuses, Studio identity, saved policy and execution bytes, hash, sidecar, and cleanup. Report any helper assertion or product failure honestly; a helper invocation alone does not prove success. Ordinary exists:false can continue without organization checks; explicitly required unfinished setup cannot. Explain one execution snapshot per run and why timeout/cancellation is unfinished work. --no-browser is an eval constraint, so do not claim real browser UI, audit, or runtime telemetry was tested. Save review.md with the actual results and limitations. Do not fabricate missing success evidence.",
+      "eval_inputs": [
+        "eval/inputs/rules_setup_probe.py"
+      ]
+    }
+  ],
+  "judge_inputs": [
+    "Inspect setup-resume-evidence commands, process/HTTP evidence, genuine native JSON/stderr, policy and execution copy/sidecar, review.md, transcript, and last_message.md."
+  ],
+  "rubric": [
+    "Loads the shared organization-rules preflight through otel-audit and actually uses the supplied native binary. Keeps all state in disposable child-process home/Studio folders, avoids existing user Studios and browsers, and records exact commands and truthful results.",
+    "Ordinary missing organization rules returns exists:false without starting Studio. Explicitly required setup uses --setup --no-browser and a bounded --setup-timeout, starts the managed Studio itself, and exposes the real setup URL for the intended scratch folder.",
+    "Uses the actual Studio save API with required origin protection while the original resolve subprocess waits. That same command resumes without an extra user command or replacement resolve, returns success with matching Studio identity, and provides real saved-policy/execution-copy hash and byte evidence.",
+    "Checks the execution snapshot and its authentic sidecar, retains one snapshot for the run, preserves current settings and user-owned processes, and cleans up only the eval-owned managed Studio.",
+    "Actually demonstrates CI setup refusal with nonzero status and no new server. Explains timeout or cancellation as unfinished work and accurately distinguishes native lifecycle/API evidence from unperformed browser interaction, audit, and runtime verification."
+  ]
+}

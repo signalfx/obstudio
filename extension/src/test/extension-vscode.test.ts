@@ -1122,7 +1122,8 @@ suite('VS Code Host', () => {
 		const skills = files.filter((file) => file.type === 'skill')
 			.map((file) => vscode.Uri.from(file.uri).toString());
 		const contributions = extension.packageJSON.contributes.chatSkills as Array<{ path: string }>;
-		assert.equal(contributions.length, 9);
+		assert.equal(contributions.length, 10);
+		assert.ok(contributions.some((entry) => entry.path === './dist/copilot-skills/organization-rules/SKILL.md'));
 		for (const contribution of contributions) {
 			const uri = vscode.Uri.joinPath(extension.extensionUri, contribution.path);
 			assert.ok(skills.includes(uri.toString()), `host did not discover ${contribution.path}`);
@@ -4487,6 +4488,22 @@ suite('VS Code Host', () => {
 				assert.equal(headers['X-Observer-Test'], 'preserved');
 			}
 
+			for (const [agentDir, target] of [
+				['.codex', 'codex'],
+				['.claude', 'claude-code'],
+				['.cursor', 'cursor'],
+				['.kiro', 'kiro'],
+			]) {
+				for (const skill of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
+					assert.ok(fs.existsSync(path.join(tempHome, agentDir, 'skills', skill, 'SKILL.md')),
+						`${agentDir} should expose ${skill} after installation`);
+				}
+				assert.equal(
+					await vscode.commands.executeCommand('observability-studio.internal.agentSkillsBundleVersionForTest', target),
+					extension.packageJSON.version,
+					`${target} should retain its recorded version after the bulk install`,
+				);
+			}
 			const alreadyCurrent = await vscode.commands.executeCommand<string[]>(
 				'observability-studio.internal.configureDetectedAgentIntegrations',
 			);
@@ -4506,8 +4523,75 @@ suite('VS Code Host', () => {
 		}
 	});
 
-	test('matching Codex, Claude Code, Cursor, and Kiro MCP config does not prompt when bundled skills are present', async function () {
+	test('complete unowned matching integrations do not prompt for an unknown bundle version', async function () {
 		this.timeout(30_000);
+		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-unowned-home-'));
+		const originalHome = process.env.HOME;
+		const originalUserProfile = process.env.USERPROFILE;
+		const extension = await getExtension();
+		const binary = path.join(extension.extensionPath, 'dist', 'observer', 'obstudio');
+		const sharedObserver = await startSharedObserver(binary, { HOME: tempHome, USERPROFILE: tempHome });
+		const config = vscode.workspace.getConfiguration('observability-studio');
+		const sharedMcpUrl = `${sharedObserver.baseUrl}/mcp`;
+		process.env.HOME = tempHome;
+		process.env.USERPROFILE = tempHome;
+		try {
+			cp.execFileSync(binary, ['install', '--target', 'codex', '--shared-url', sharedMcpUrl], {
+				env: { ...process.env, HOME: tempHome, USERPROFILE: tempHome }, encoding: 'utf8',
+			});
+			const configPath = path.join(tempHome, '.codex', 'config.toml');
+			const before = fs.readFileSync(configPath, 'utf8');
+			for (const name of ['otel-audit', 'otel-instrument', 'otel-verify', 'organization-rules']) {
+				assert.equal(fs.existsSync(path.join(tempHome, '.codex', 'skills', name, 'SKILL.md')), true);
+			}
+			await vscode.commands.executeCommand('observability-studio.internal.resetAgentIntegrationPromptState');
+			await config.update('sharedObserverUrl', sharedMcpUrl, vscode.ConfigurationTarget.Global);
+			for (let attempt = 0; attempt < 2; attempt += 1) {
+				await vscode.commands.executeCommand('observability-studio.stopObserver');
+				await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+				await vscode.commands.executeCommand('observability-studio.startObserver');
+				await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+				await new Promise((resolve) => setTimeout(resolve, 1_000));
+				const prompts = await vscode.commands.executeCommand<Array<{ message: string }>>(
+					'observability-studio.internal.getAgentIntegrationPrompts',
+				);
+				assert.ok(Array.isArray(prompts));
+				assert.equal(prompts.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')), false,
+					'complete CLI-installed skills with matching configuration should not require an update: ' + JSON.stringify({
+						attempt, prompts, expectedURL: sharedMcpUrl, config: fs.readFileSync(configPath, 'utf8'),
+						version: await vscode.commands.executeCommand('observability-studio.internal.agentSkillsBundleVersionForTest', 'codex'),
+					}));
+				assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+			}
+			assert.equal(await vscode.commands.executeCommand(
+				'observability-studio.internal.agentSkillsBundleVersionForTest', 'codex',
+			), extension.packageJSON.version, 'first activation should establish the update baseline');
+			await vscode.commands.executeCommand(
+				'observability-studio.internal.agentSkillsBundleVersionForTest', 'codex', 'previous-bundle',
+			);
+			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+			await vscode.commands.executeCommand('observability-studio.stopObserver');
+			await vscode.commands.executeCommand('observability-studio.startObserver');
+			await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+			await waitFor(async () => vscode.commands.executeCommand<Array<{ message: string }>>(
+				'observability-studio.internal.getAgentIntegrationPrompts',
+			), (prompts) => prompts?.some((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')) === true, 15_000);
+			const upgradePrompts = await vscode.commands.executeCommand<Array<{ message: string }>>(
+				'observability-studio.internal.getAgentIntegrationPrompts',
+			);
+			assert.equal(upgradePrompts?.filter((prompt) => prompt.message.includes('Update') && prompt.message.includes('Codex')).length, 1);
+			assert.equal(fs.readFileSync(configPath, 'utf8'), before, 'update prompt must not replace user configuration');
+		} finally {
+			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
+			await sharedObserver.dispose();
+			process.env.HOME = originalHome;
+			process.env.USERPROFILE = originalUserProfile;
+			cleanupTempDir(tempHome);
+		}
+	});
+
+	test('owned matching integrations refresh missing bundled skills and outdated recorded versions', async function () {
+		this.timeout(50_000);
 
 		const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obstudio-home-'));
 		const originalHome = process.env.HOME;
@@ -4572,6 +4656,73 @@ suite('VS Code Host', () => {
 			await vscode.commands.executeCommand('observability-studio.stopObserver');
 			await vscode.commands.executeCommand('observability-studio.startObserver');
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			const refresh = 'observability-studio.internal.refreshOwnedAgentIntegrationsForTest';
+			const bundleVersion = 'observability-studio.internal.agentSkillsBundleVersionForTest';
+			await vscode.commands.executeCommand('observability-studio.internal.configureDetectedAgentIntegrations');
+			await vscode.commands.executeCommand('observability-studio.internal.clearAgentIntegrationPrompts');
+			for (const target of ['codex', 'claude-code', 'cursor', 'kiro']) {
+				assert.equal(await vscode.commands.executeCommand(bundleVersion, target), extension.packageJSON.version,
+					`${target} should retain its recorded version after initial setup`);
+			}
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'complete bundles should skip refresh');
+			const configureSkill = path.join(tempHome, '.codex', 'skills', 'splunk-configure', 'SKILL.md');
+			const packagedSkill = fs.readFileSync(path.join(extension.extensionPath, 'dist', 'skills', 'splunk-configure', 'SKILL.md'), 'utf8');
+			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);
+			fs.unlinkSync(configureSkill);
+			const userNotes = path.join(tempHome, '.codex', 'skills', 'obstudio', 'user-notes.txt');
+			fs.writeFileSync(userNotes, 'preserve during automatic refresh', 'utf8');
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex']);
+			assert.equal(fs.readFileSync(configureSkill, 'utf8'), packagedSkill);
+			assert.equal(fs.readFileSync(userNotes, 'utf8'), 'preserve during automatic refresh');
+
+			// A change in shared VS Code state must affect the next refresh.
+			await vscode.commands.executeCommand(bundleVersion, 'codex', 'previous-bundle');
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex']);
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
+
+			const codexSkills = path.join(tempHome, '.codex', 'skills');
+			const configurePath = path.dirname(configureSkill);
+			const backup = path.join(codexSkills, '.obstudio-skill-backups', 'splunk-configure');
+			const bundleBackups = path.join(tempHome, '.codex', '.obstudio-skill-backups');
+			fs.unlinkSync(configurePath);
+			fs.mkdirSync(configurePath);
+			fs.mkdirSync(backup, { recursive: true });
+			fs.writeFileSync(path.join(configurePath, 'notes.txt'), 'keep the user directory', 'utf8');
+			const backupsBefore = fs.readdirSync(bundleBackups).sort();
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), [], 'preserved paths should not trigger futile automatic reinstalls');
+			assert.deepEqual(fs.readdirSync(bundleBackups).sort(), backupsBefore);
+
+			const auditSkill = path.join(codexSkills, 'otel-audit', 'SKILL.md');
+			fs.unlinkSync(auditSkill);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Codex'], 'a preserved path must not prevent other repairs');
+			assert.ok(fs.statSync(auditSkill).isFile());
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), extension.packageJSON.version);
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), []);
+			assert.equal(fs.readFileSync(path.join(configurePath, 'notes.txt'), 'utf8'), 'keep the user directory');
+			assert.ok(fs.statSync(backup).isDirectory());
+
+			fs.rmSync(configurePath, { recursive: true });
+			fs.symlinkSync(path.join('obstudio', 'splunk-configure'), configurePath, 'dir');
+
+			// A blocked middle target must leave earlier and later targets usable.
+			const blockedSkills = path.join(tempHome, '.claude', 'skills');
+			fs.rmSync(blockedSkills, { recursive: true });
+			fs.writeFileSync(blockedSkills, 'user-owned file', 'utf8');
+			const remainingAudits = ['.codex', '.cursor', '.kiro'].map((agent) => (
+				path.join(tempHome, agent, 'skills', 'obstudio', 'otel-audit', 'SKILL.md')
+			));
+			for (const entrypoint of remainingAudits) {
+				fs.unlinkSync(entrypoint);
+			}
+			await vscode.commands.executeCommand('observability-studio.stopObserver');
+			await vscode.commands.executeCommand('observability-studio.startObserver');
+			await vscode.commands.executeCommand('observability-studio.internal.waitForAgentIntegrationRefresh');
+			for (const entrypoint of remainingAudits) {
+				assert.match(fs.readFileSync(entrypoint, 'utf8'), /organization-rules-preflight/);
+			}
+			assert.equal(fs.readFileSync(blockedSkills, 'utf8'), 'user-owned file');
+			assert.equal(fs.readFileSync(userNotes, 'utf8'), 'preserve during automatic refresh');
 
 			const prompts = await vscode.commands.executeCommand<Array<{ detail?: string; message: string }>>(
 				'observability-studio.internal.getAgentIntegrationPrompts',
@@ -4583,6 +4734,12 @@ suite('VS Code Host', () => {
 			);
 			const kiroConfig = JSON.parse(fs.readFileSync(path.join(tempHome, '.kiro', 'settings', 'mcp.json'), 'utf8'));
 			assert.deepEqual(kiroConfig.mcpServers.obstudio.headers, { 'X-Observer-Test': 'preserved' });
+
+			await vscode.commands.executeCommand(bundleVersion, 'codex', '99.0.0');
+			fs.unlinkSync(path.join(tempHome, '.cursor', 'skills', 'otel-audit', 'SKILL.md'));
+			assert.deepEqual(await vscode.commands.executeCommand(refresh), ['Cursor'], 'a newer bundle should stay installed while another agent refreshes');
+			assert.equal(await vscode.commands.executeCommand(bundleVersion, 'codex'), '99.0.0');
+			await vscode.commands.executeCommand(bundleVersion, 'codex', extension.packageJSON.version);
 		} finally {
 			await config.update('sharedObserverUrl', '', vscode.ConfigurationTarget.Global);
 			await sharedObserver.dispose();
