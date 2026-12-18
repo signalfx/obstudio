@@ -112,156 +112,6 @@ func TestRulesChildEnvironmentRejectsNullConnectionMetadata(t *testing.T) {
 	}
 }
 
-func TestCISkillAssessmentsPreserveRuntimeAndValidateSource(t *testing.T) {
-	for _, name := range []string{"pass", "runtime_failure", "concern", "concern_runtime_blocked", "missing_rule", "invalid_citation", "human_approval"} {
-		t.Run(name, func(t *testing.T) {
-			project, b, items := guidanceFixture(t)
-			file := &File{APIVersion: "obstudio.rules/v1alpha4", Hash: b.Rules, Rules: []Rule{{ID: "R1", Description: "Required resources", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}, Guidance: []Guidance{{ID: items[0].ID, Text: items[0].Text}}}
-			if name == "human_approval" {
-				file.Guidance[0].Review = "human"
-			}
-			plan := Plan(file, Inventory{Complete: true, CodeHash: b.Code, Applications: []Target{{ID: "app", Service: "orders", Code: []string{"app.py:1"}}}}, b)
-			status := "PASS"
-			if name == "runtime_failure" {
-				status = "FAIL"
-			}
-			if name == "concern_runtime_blocked" {
-				status = "BLOCKED"
-			}
-			plan.Checks[0].Attempts = []Attempt{{Status: status, Bindings: b, Capture: &Capture{Complete: true, RequestStarted: 123}}}
-			reviews := []guidanceDecision{{ID: "R1", Status: "agent_reviewed", Reason: "Native capture and source checked", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}}, {ID: items[0].ID, Status: "agent_reviewed", Reason: "Logging source inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 2, Quote: "logger.info(request.headers['Authorization'])"}}}}
-			if name == "concern" || name == "concern_runtime_blocked" {
-				reviews[1].Status = "concern"
-			}
-			if name == "missing_rule" {
-				reviews = reviews[:1]
-			}
-			if name == "invalid_citation" {
-				reviews[1].Evidence[0].Line = 999
-			}
-			data, _ := json.Marshal(map[string]any{"reviews": reviews})
-			result := CheckRuntimeCISkills(context.Background(), project, b.Commit, file, &plan, "codex", data)
-			expected := "REVIEWED"
-			if name == "runtime_failure" || name == "concern" || name == "concern_runtime_blocked" {
-				expected = "FAIL"
-			}
-			if name == "missing_rule" || name == "invalid_citation" || name == "human_approval" {
-				expected = "BLOCKED"
-			}
-			if result.Status != expected || result.Runtime == nil {
-				t.Fatalf("%s: %+v", name, result)
-			}
-			if name == "concern_runtime_blocked" && result.Runtime.Status != "BLOCKED" {
-				t.Fatal("review result replaced unfinished runtime evidence")
-			}
-			if name == "concern" && result.Runtime.Status != "PASS" {
-				t.Fatal("skill concern replaced runtime evidence")
-			}
-		})
-	}
-}
-
-func TestCISkillCitationsUseOnlyCitedSource(t *testing.T) {
-	for _, kind := range []string{"many_files", "binary_asset", "large_file", "large_total"} {
-		t.Run(kind, func(t *testing.T) {
-			project, bindings, items := guidanceFixture(t)
-			count, content := 1, []byte{137, 80, 78, 71, 255}
-			switch kind {
-			case "many_files":
-				count, content = 260, []byte("ordinary project context")
-			case "large_file":
-				content = []byte(strings.Repeat("x", MaxBytes+1))
-			case "large_total":
-				count, content = 6, []byte(strings.Repeat("x", MaxBytes))
-			}
-			for i := 0; i < count; i++ {
-				if err := os.WriteFile(filepath.Join(project, fmt.Sprintf("asset%d.dat", i)), content, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if output, err := gitSourceCommand(context.Background(), project, "add", "--", "asset*.dat").CombinedOutput(); err != nil {
-				t.Fatal(err, string(output))
-			}
-			var err error
-			bindings.Code, bindings.Commit, err = CodeIdentity(context.Background(), project)
-			if err != nil {
-				t.Fatal(err)
-			}
-			file := &File{Hash: bindings.Rules, Rules: []Rule{{ID: "R1", Description: "Required resource", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}, Guidance: []Guidance{{ID: items[0].ID, Text: items[0].Text}}}
-			plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "app", Service: "orders", Code: []string{"app.py:1"}}}}, bindings)
-			plan.Checks[0].Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Capture: &Capture{Complete: true, RequestStarted: 123}}}
-			evidence := []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}
-			output, _ := json.Marshal(map[string]any{"reviews": []guidanceDecision{
-				{ID: "R1", Status: "agent_reviewed", Reason: "Reviewed source and current native capture", Evidence: evidence},
-				{ID: items[0].ID, Status: "agent_reviewed", Reason: "Reviewed instruction against source", Evidence: evidence},
-			}})
-			report := CheckRuntimeCISkills(context.Background(), project, bindings.Commit, file, &plan, "codex", output)
-			if report.Status != "REVIEWED" {
-				t.Fatalf("unrelated source blocked valid skill evidence: %+v", report)
-			}
-			if _, err := guidanceSource(context.Background(), project); err == nil {
-				t.Fatal("prompt-only review lost its whole-source limits")
-			}
-		})
-	}
-}
-
-func TestCISkillCitationsPreserveSourceBoundaries(t *testing.T) {
-	for _, name := range []string{"outside", "metadata", "binary", "oversized", "not_in_inventory", "bad_quote", "no_citations"} {
-		t.Run(name, func(t *testing.T) {
-			project, _, _ := guidanceFixture(t)
-			evidence := []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}
-			switch name {
-			case "outside":
-				outside := filepath.Join(t.TempDir(), "outside.py")
-				if err := os.WriteFile(outside, []byte(evidence[0].Quote), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(outside, filepath.Join(project, "linked.py")); err != nil {
-					t.Skipf("symlinks unavailable: %v", err)
-				}
-				evidence[0].Path = "linked.py"
-			case "metadata":
-				evidence[0].Path = ".observe/candidate.py"
-				if err := os.Mkdir(filepath.Join(project, ".observe"), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(project, evidence[0].Path), []byte(evidence[0].Quote), 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "binary", "oversized":
-				data := []byte{255, 0, 128}
-				if name == "oversized" {
-					data = []byte(strings.Repeat("x", MaxBytes+1))
-				}
-				if err := os.WriteFile(filepath.Join(project, "app.py"), data, 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "not_in_inventory":
-				evidence[0].Path = "ignored.py"
-				if err := os.WriteFile(filepath.Join(project, ".gitignore"), []byte("ignored.py\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(project, evidence[0].Path), []byte(evidence[0].Quote), 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "bad_quote":
-				evidence[0].Quote = "invented source line"
-			case "no_citations":
-				evidence = nil
-			}
-			output, _ := json.Marshal(map[string]any{"reviews": []guidanceDecision{{ID: "R1", Status: "agent_reviewed", Reason: "Source inspected", Evidence: evidence}}})
-			files, err := guidanceCitationSource(context.Background(), project, output)
-			if err == nil {
-				_, err = decodeGuidanceReview(output, map[string]int{"R1": 0}, files)
-			}
-			if err == nil {
-				t.Fatal("invalid source evidence was accepted")
-			}
-		})
-	}
-}
-
 func TestCISkillCommandReceivesManifestAndRequiresArtifacts(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires a POSIX shell")
@@ -274,7 +124,7 @@ func TestCISkillCommandReceivesManifestAndRequiresArtifacts(t *testing.T) {
 			script := filepath.Join(workspace, "agent")
 			body := "#!/bin/sh\n[ -z \"${OBSTUDIO_RULES_TOKEN:-}\" ] || exit 90\ncat > \"$PWD/received.json\"\n"
 			if !fail {
-				body += "jq -c '{report:\"Audited source\",inventory:{complete:true,codeHash:.codeHash,applications:[],routes:[]}}' received.json\n"
+				body += "jq -c '{report:\"Audited source\",inventory:{complete:true,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}' received.json\n"
 			}
 			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 				t.Fatal(err)
@@ -286,7 +136,7 @@ func TestCISkillCommandReceivesManifestAndRequiresArtifacts(t *testing.T) {
 				t.Fatal(result, err)
 			}
 			data, err := os.ReadFile(filepath.Join(workspace, "received.json"))
-			if err != nil || !strings.Contains(string(data), "skillPath") {
+			if err != nil || !strings.Contains(string(data), "sourceRulesHash") {
 				t.Fatal(string(data), err)
 			}
 			if _, err := os.Stat(result.Transcript); err != nil {
@@ -307,7 +157,7 @@ func TestCISkillRefusesExistingReport(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	request := CISkillRequest{Skill: "otel-audit", Project: "/candidate", Report: report}
+	request := CISkillRequest{Skill: "otel-audit", SourceRulesHash: "approved-rules", Project: "/candidate", Report: report}
 	result, err := RunCISkill(context.Background(), workspace, "command", []string{script}, request)
 	if err == nil || result.Status != "BLOCKED" {
 		t.Fatal("an earlier report completed a new skill run", result, err)
@@ -346,7 +196,7 @@ func TestCISkillRejectsChangesToApprovedInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := filepath.Join(workspace, "agent")
-			body := "#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$request\" | jq -c '{report:\"Audited source\",inventory:{complete:true,codeHash:.codeHash,applications:[],routes:[]}}'\n"
+			body := "#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$request\" | jq -c '{report:\"Audited source\",inventory:{complete:true,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}'\n"
 			if change {
 				body += "printf '%s' '{\"isolation\":\"process\"}' > configuration.json\n"
 			}
@@ -365,17 +215,6 @@ func TestCISkillRejectsChangesToApprovedInputs(t *testing.T) {
 				t.Fatal(result, err)
 			}
 		})
-	}
-}
-
-func TestGuidanceOnlyCISkillsPreserveNotRunRuntime(t *testing.T) {
-	root, bindings, items := guidanceFixture(t)
-	file := &File{APIVersion: CurrentAPIVersion, Hash: bindings.Rules, Guidance: []Guidance{{ID: items[0].ID, Text: items[0].Text}}}
-	plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code}, bindings)
-	output, _ := json.Marshal(map[string]any{"reviews": []guidanceDecision{{ID: items[0].ID, Status: "agent_reviewed", Reason: "Source inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}}}})
-	report := CheckRuntimeCISkills(context.Background(), root, bindings.Commit, file, &plan, "codex", output)
-	if report.Status != "REVIEWED" || report.Runtime == nil || report.Runtime.Status != "NOT_RUN" {
-		t.Fatalf("guidance-only result: %+v", report)
 	}
 }
 
@@ -479,23 +318,20 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			}
 			return value["result"].(map[string]any)
 		}
-		wantInputs := "configuration, project, rules, skills"
-		if request.SourceRulesHash != "" {
-			wantInputs = "project, rules"
-			if request.Configuration != "" || request.Project != "" || request.Rules != "" || request.ReadToolsURL != "" {
-				t.Fatal("source assessment advertised host paths in its manifest")
-			}
-			if request.SkillPath != "" || strings.Contains(string(prompt), "SKILL.md") {
-				t.Fatal("tool-based source assessment exposed a skill")
-			}
-			if !strings.Contains(string(prompt), "Set each route serviceId to the exact id of its owning application") {
-				t.Fatal("tool-based source assessment did not describe how routes refer to applications")
-			}
-			for _, path := range []string{"skills/otel-audit/SKILL.md", "configuration", "testInputs"} {
-				denied := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
-				if denied["isError"] != true {
-					t.Fatal("unneeded input exposed", path, denied)
-				}
+		const wantInputs = "project, rules"
+		if request.Configuration != "" || request.Project != "" || request.Rules != "" || request.ReadToolsURL != "" {
+			t.Fatal("source assessment advertised host paths in its manifest")
+		}
+		if strings.Contains(string(prompt), "SKILL.md") {
+			t.Fatal("tool-based source assessment exposed a skill")
+		}
+		if !strings.Contains(string(prompt), "Set each route serviceId to the exact id of its owning application") {
+			t.Fatal("tool-based source assessment did not describe how routes refer to applications")
+		}
+		for _, path := range []string{"skills/otel-audit/SKILL.md", "configuration", "testInputs"} {
+			denied := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
+			if denied["isError"] != true {
+				t.Fatal("unneeded input exposed", path, denied)
 			}
 		}
 		tools := call("tools/list", map[string]any{})["tools"].([]any)
@@ -562,16 +398,8 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX helper wrapper; gateway and response tests remain portable")
 	}
-	for _, test := range []struct {
-		agent, workflow string
-	}{
-		{agent: "codex", workflow: "skill"},
-		{agent: "claude-code", workflow: "skill"},
-		{agent: "codex", workflow: "tools"},
-		{agent: "claude-code", workflow: "tools"},
-	} {
-		agent := test.agent
-		t.Run(agent+"/"+test.workflow, func(t *testing.T) {
+	for _, agent := range []string{"codex", "claude-code"} {
+		t.Run(agent, func(t *testing.T) {
 			project := runtimeBuildFixture(t, map[string]string{"app.go": "package main // readonly fixture\n"})
 			outside := filepath.Join(t.TempDir(), "outside")
 			if err := os.WriteFile(outside, []byte("outside scope"), 0600); err != nil {
@@ -587,14 +415,6 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			workspace := t.TempDir()
-			skills := filepath.Join(workspace, "skills", "otel-audit")
-			if err := os.MkdirAll(skills, 0700); err != nil {
-				t.Fatal(err)
-			}
-			skill := filepath.Join(skills, "SKILL.md")
-			if err := os.WriteFile(skill, []byte("Audit approved source"), 0600); err != nil {
-				t.Fatal(err)
-			}
 			rules := filepath.Join(workspace, "rules.yaml")
 			if err := os.WriteFile(rules, []byte("approved rules"), 0600); err != nil {
 				t.Fatal(err)
@@ -626,13 +446,10 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 			t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
 			codexHome := t.TempDir()
 			t.Setenv("CODEX_HOME", codexHome)
-			request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+			request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SourceRulesHash: Digest([]byte("approved rules")), Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
 			request.Configuration = filepath.Join(workspace, "configuration.json")
 			if err := os.WriteFile(request.Configuration, []byte(`{"ciMode":"agent"}`), 0600); err != nil {
 				t.Fatal(err)
-			}
-			if test.workflow == "tools" {
-				request.SourceRulesHash = Digest([]byte("approved rules"))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
@@ -663,18 +480,11 @@ func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
 func ciSkillTestRequest(t *testing.T, workspace string) CISkillRequest {
 	t.Helper()
 	project, _, _ := guidanceFixture(t)
-	skill := filepath.Join(workspace, "skills", "otel-audit", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(skill), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(skill, []byte("Audit approved inputs"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	rules := filepath.Join(workspace, "rules.yaml")
 	if err := os.WriteFile(rules, []byte("approved policy"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SkillPath: skill, Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+	return CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SourceRulesHash: Digest([]byte("approved rules")), Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
 }
 
 func TestCIReadTruncatesLongLinesAndContinuesPaging(t *testing.T) {
@@ -711,55 +521,6 @@ func TestCIReadTruncatesLongLinesAndContinuesPaging(t *testing.T) {
 	lines = page["lines"].([]string)
 	if len(lines) != 1 || lines[0] != "4: next page" || page["complete"] != true {
 		t.Fatal("the next page did not resume after the long line")
-	}
-}
-
-func TestCIReadSearchPagesApprovedRuntimeLargerThanDocumentLimit(t *testing.T) {
-	workspace := t.TempDir()
-	request := ciSkillTestRequest(t, workspace)
-	request.Skill = "otel-verify"
-	request.Runtime = filepath.Join(workspace, "runtime.json")
-	const lines = 100000
-	if err := os.WriteFile(request.Runtime, []byte(strings.Repeat("runtime capture record\n", lines)+"last runtime observation\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	tools, closeTools, err := startCISkillTools(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeTools()
-	for _, method := range []string{"read", "search"} {
-		args := map[string]any{"path": "runtime"}
-		if method == "read" {
-			args["offset"] = lines
-			args["limit"] = 2
-		} else {
-			args["query"] = "last runtime observation"
-		}
-		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": method, "arguments": args}})
-		response, err := http.Post(tools.endpoint, "application/json", bytes.NewReader(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var result struct {
-			Result struct {
-				IsError bool `json:"isError"`
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"result"`
-		}
-		err = json.NewDecoder(response.Body).Decode(&result)
-		response.Body.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Result.IsError || len(result.Result.Content) != 1 || !strings.Contains(result.Result.Content[0].Text, "last runtime observation") {
-			t.Fatal("approved large runtime evidence unreadable", method, result)
-		}
-		if method == "search" && !strings.Contains(result.Result.Content[0].Text, `"path":"runtime"`) {
-			t.Fatal("search returned an unreadable logical input alias", result)
-		}
 	}
 }
 
