@@ -71,6 +71,8 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 		})
 		if err != nil && runtimeEvidence != "" {
 			report.Runtime = &organizationrules.CIRuntimeSummary{Status: "BLOCKED", Reason: "Runtime evidence needs a current source audit"}
+		} else if len(file.Rules) == 0 {
+			report.Runtime.Reason = "The approved rules have no runtime checks"
 		} else if err == nil && hasSkippedRules && !hasRuntimeChecks {
 			report.Runtime = &organizationrules.CIRuntimeSummary{Status: "NOT_APPLICABLE", Reason: organizationrules.NoMatchingRouteReason}
 		} else if runtimeEvidence != "" {
@@ -215,11 +217,14 @@ func submittedCIRuntime(candidate string, file *organizationrules.File, code str
 		return result
 	}
 	pending := make(map[string]organizationrules.Target)
+	incompleteAudit := false
 	// The current source audit proves absence. Submitted runtime results
 	// cannot skip a route that the approved rule applies to.
 	document.Runtime.NotApplicableRules = nil
 	for _, check := range expected {
-		if check.Status == "NOT_APPLICABLE" {
+		if check.RuleID == "" && check.Status == "BLOCKED" {
+			incompleteAudit = true
+		} else if check.Status == "NOT_APPLICABLE" {
 			document.Runtime.NotApplicableRules = append(document.Runtime.NotApplicableRules, check.RuleID)
 		} else if check.Case != "" {
 			pending[sourceAssessmentKey(check.RuleID, check.Target.ID, check.Case)] = check.Target
@@ -242,12 +247,19 @@ func submittedCIRuntime(candidate string, file *organizationrules.File, code str
 		document.Runtime.Checks = append(document.Runtime.Checks, check)
 	}
 	result = organizationrules.SummarizeSubmittedRuntime(file, &document.Runtime)
-	result.Reason = "Submitted runtime results match current source and rules"
-	if incomplete || len(pending) > 0 {
-		if result.Status != "FAIL" {
-			result.Status = "BLOCKED"
-		}
+	switch {
+	case incompleteAudit:
+		result.Reason = "The source audit could not establish complete runtime coverage"
+	case incomplete || len(pending) > 0:
 		result.Reason = "Submitted runtime evidence does not match all required rule, target, and case combinations"
+	default:
+		if result.Reason == "" {
+			result.Reason = "Submitted runtime results match current source and rules"
+		}
+		return result
+	}
+	if result.Status != "FAIL" {
+		result.Status = "BLOCKED"
 	}
 	return result
 }

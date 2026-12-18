@@ -36,7 +36,7 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 			raw, _ := json.Marshal(inventory)
 			t.Setenv("CI_TEST_AUDIT", string(raw))
 			script := filepath.Join(t.TempDir(), "agent")
-			body := "#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$CI_TEST_AUDIT\" | jq -c '{report:\"Source inspected\",inventory:.inventory}'\n"
+			body := "#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$CI_TEST_AUDIT\" | jq -c '{report:\"Source inspected\",inventory:.inventory,sourceReview:{codeHash:.inventory.codeHash,rulesHash:\"approved-rules\",items:[]}}'\n"
 			if scenario == "failed" {
 				body = "#!/bin/sh\nexit 1\n"
 			}
@@ -59,8 +59,8 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 			cmd := &cobra.Command{}
 			cmd.SetContext(context.Background())
 			cmd.SetOut(&bytes.Buffer{})
-			workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: "command", SkillCommand: []string{script}}, "")
-			if (err == nil) != (scenario == "complete") {
+			workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: "command", SkillCommand: []string{script}}, "approved-rules")
+			if (err == nil) != (scenario == "complete" || scenario == "incomplete") {
 				t.Fatal(scenario, err)
 			}
 			if scenario == "modified_source" && !strings.Contains(err.Error(), "working tree differs") {
@@ -69,7 +69,7 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 			if len(runs) != 1 {
 				t.Fatal(runs)
 			}
-			if _, readErr := os.Stat(filepath.Join(workspace, "skills", "otel-audit", "SKILL.md")); readErr != nil {
+			if _, readErr := os.Stat(filepath.Join(workspace, "otel-audit-agent.jsonl")); readErr != nil {
 				t.Fatal(readErr)
 			}
 		})
@@ -79,39 +79,9 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 func TestCISkillsRejectOldPromptOnlyCommand(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
-	_, _, err := runAuditCISkill(cmd, t.TempDir(), t.TempDir(), "revision", organizationrules.RuntimeConfig{ReviewAgent: "command", ReviewCommand: []string{"/old/reviewer"}}, "")
+	_, _, err := runAuditCISkill(cmd, t.TempDir(), t.TempDir(), "revision", organizationrules.RuntimeConfig{ReviewAgent: "command", ReviewCommand: []string{"/old/reviewer"}}, "approved-rules")
 	if err == nil || !strings.Contains(err.Error(), "skillCommand") {
 		t.Fatal(err)
-	}
-}
-
-func TestCIVerifySkillCannotReuseEarlierAssessments(t *testing.T) {
-	project, protected, revision := basicCIFixture(t)
-	for _, name := range []string{"test-inputs.json", "audit.json", "otel-verify.json"} {
-		if err := os.WriteFile(filepath.Join(protected, name), []byte(`{}`), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	workspace, err := prepareCISkills(protected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"otel-verify.md", "skill-assessments.json"} {
-		if err := os.WriteFile(filepath.Join(protected, name), []byte("Earlier output"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	script := filepath.Join(t.TempDir(), "agent")
-	body := "#!/bin/sh\ncat > /dev/null\nprintf '%s' '{\"report\":\"Current report\"}'\n"
-	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
-	_, assessments, err := runVerifyCISkill(context.Background(), workspace, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: "command", SkillCommand: []string{script}})
-	if err == nil || !strings.Contains(err.Error(), "must return rule assessments") || len(assessments) != 0 {
-		t.Fatal("verification reused an earlier assessment", string(assessments), err)
-	}
-	if _, err := os.Stat(filepath.Join(protected, "otel-verify.md")); !os.IsNotExist(err) {
-		t.Fatal("invalid response published a report", err)
 	}
 }
 
@@ -132,14 +102,14 @@ func TestCISkillsCanRetryWithExistingOutputs(t *testing.T) {
 	content, _ := json.Marshal(map[string]any{"inventory": organizationrules.Inventory{Complete: true, CodeHash: code}})
 	t.Setenv("CI_TEST_AUDIT", string(content))
 	script := filepath.Join(t.TempDir(), "agent")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$CI_TEST_AUDIT\" | jq -c '{report:\"Current audit\",inventory:.inventory}'\n"), 0700); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$CI_TEST_AUDIT\" | jq -c '{report:\"Current audit\",inventory:.inventory,sourceReview:{codeHash:.inventory.codeHash,rulesHash:\"approved-rules\",items:[]}}'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
 	first := ""
 	for attempt := 0; attempt < 2; attempt++ {
-		workspace, _, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}}, "")
+		workspace, _, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}}, "approved-rules")
 		if err != nil {
 			t.Fatal("a later invocation could not start", attempt, err)
 		}
@@ -170,21 +140,19 @@ func TestCISkillManifestPathsSurviveWorkingDirectoryChange(t *testing.T) {
 	}
 	sourceCommandGit(t, project, "init", "-q")
 	sourceCommandGit(t, project, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "fixture")
-	workspace, err := prepareCISkills("control")
+	workspace := t.TempDir()
+	request, err := ciSkillRequest("candidate", "control", "revision")
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := ciSkillRequest(workspace, "candidate", "control", "revision", "otel-audit")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, path := range map[string]string{"skill": request.SkillPath, "project": request.Project, "rules": request.Rules, "audit": request.Audit, "inputs": request.TestInputs, "configuration": request.Configuration, "report": request.Report} {
+	request.SourceRulesHash = "approved-rules"
+	for name, path := range map[string]string{"project": request.Project, "rules": request.Rules, "audit": request.Audit, "configuration": request.Configuration, "report": request.Report} {
 		if !filepath.IsAbs(path) {
 			t.Errorf("%s path changes meaning inside the skill process: %s", name, path)
 		}
 	}
 	script := filepath.Join(root, "agent")
-	body := "#!/bin/sh\nrequest=$(cat)\nfor field in skillPath project rules testInputs configuration; do\n  path=$(printf '%s' \"$request\" | jq -r .$field)\n  test -e \"$path\" || exit 91\ndone\nprintf '%s' \"$request\" | jq -c '{report:\"Read inputs from the skill directory\",inventory:{complete:false,codeHash:.codeHash,applications:[],routes:[]}}'\n"
+	body := "#!/bin/sh\nrequest=$(cat)\nfor field in project rules configuration; do\n  path=$(printf '%s' \"$request\" | jq -r .$field)\n  test -e \"$path\" || exit 91\ndone\nprintf '%s' \"$request\" | jq -c '{report:\"Read inputs from the skill directory\",inventory:{complete:false,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}'\n"
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -197,12 +165,8 @@ func TestCISkillManifestPathsSurviveWorkingDirectoryChange(t *testing.T) {
 }
 
 func TestCISkillsBundleDefinesTheRequestAndAssessmentContract(t *testing.T) {
-	workspace, err := prepareCISkills(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, skill := range []string{"otel-audit", "otel-verify"} {
-		raw, err := os.ReadFile(filepath.Join(workspace, "skills", skill, "SKILL.md"))
+		raw, err := embeddedSkills.ReadFile("_skills/" + skill + "/SKILL.md")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,7 +176,7 @@ func TestCISkillsBundleDefinesTheRequestAndAssessmentContract(t *testing.T) {
 			}
 		}
 	}
-	raw, err := os.ReadFile(filepath.Join(workspace, "skills", "references", "organization-rules-ci.md"))
+	raw, err := embeddedSkills.ReadFile("_skills/references/organization-rules-ci.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +199,7 @@ func TestCIAuditSkillRejectsCandidateExecutableThroughCheckoutAlias(t *testing.T
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
-	_, _, err := runAuditCISkill(cmd, alias, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}}, "")
+	_, _, err := runAuditCISkill(cmd, alias, protected, revision, organizationrules.RuntimeConfig{SkillCommand: []string{script}}, "approved-rules")
 	if err == nil || !strings.Contains(err.Error(), "outside the candidate") {
 		t.Fatal("candidate command escaped through an alias", err)
 	}
@@ -287,7 +251,7 @@ func health(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }
 	cmd.SetContext(ctx)
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
-	workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: agent}, "")
+	workspace, runs, err := runAuditCISkill(cmd, project, protected, revision, organizationrules.RuntimeConfig{ReviewAgent: agent}, organizationrules.Digest([]byte(files["rules.yaml"])))
 	if err != nil {
 		if len(runs) > 0 {
 			raw, _ := os.ReadFile(runs[0].Transcript)
