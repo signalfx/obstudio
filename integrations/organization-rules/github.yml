@@ -43,6 +43,7 @@ jobs:
           test -n "$CONTROL_REPOSITORY"
           [[ "$CONTROL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        id: control
         with:
           repository: ${{ vars.ORG_RULES_CONTROL_REPOSITORY }}
           ref: ${{ vars.ORG_RULES_CONTROL_COMMIT }}
@@ -122,7 +123,7 @@ jobs:
             ${{ steps.verify.outputs.report-dir }}/organization-rules-ci.md
           if-no-files-found: warn
       - name: Create PR summary token
-        if: ${{ !cancelled() && vars.ORG_RULES_PUBLISH_SUMMARY == 'true' && steps.check.outputs.id && steps.verify.outputs.report-dir }}
+        if: ${{ !cancelled() && vars.ORG_RULES_PUBLISH_SUMMARY == 'true' && steps.check.outputs.id && steps.control.outcome == 'success' }}
         uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
         id: summary-app
         continue-on-error: true
@@ -138,6 +139,10 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [[ -z "$REPORT_DIR" ]]; then
+            REPORT_DIR=$(mktemp -d "$RUNNER_TEMP/obstudio-no-report.XXXXXXXX")
+            trap 'rmdir "$REPORT_DIR"' EXIT
+          fi
           python3 "$GITHUB_WORKSPACE/protected/ci_summary.py" github \
             --api "$GITHUB_API_URL" --project "$GITHUB_REPOSITORY" --number "$PR_NUMBER" \
             --revision "$CANDIDATE_SHA" --report "$REPORT_DIR/organization-rules-ci.json" \

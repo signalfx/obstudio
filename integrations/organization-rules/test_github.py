@@ -132,6 +132,40 @@ class GitHubReportTests(unittest.TestCase):
             self.assertEqual(args[args.index("--report") + 1], str(root / "reports/organization-rules-ci.json"))
             self.assertIn("Organization standards section could not be updated", result.stderr)
 
+    def test_description_uses_blocked_fallback_when_verification_never_publishes_a_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / "protected/policy"
+            policy.mkdir(parents=True)
+            (policy / "organization-rules-ci.json").write_text('{"status":"PASS"}')
+            shutil.copyfile(WORKFLOW.with_name("ci_summary.py"), root / "protected/ci_summary.py")
+            (root / "protected/publish_fallback.py").write_text(textwrap.dedent("""
+                from pathlib import Path
+                from types import SimpleNamespace
+                import sys
+                import ci_summary
+                args = SimpleNamespace(provider="github", project="org/app", number=8,
+                    revision="b"*40, report_url="https://github.com/org/app/actions/runs/31",
+                    report=Path(sys.argv[sys.argv.index("--report") + 1]))
+                assert not args.report.exists()
+                def call(method, path, data=None):
+                    if method == "GET":
+                        return {"state":"open","head":{"sha":"b"*40},"body":"Previous result"}
+                    print(data["body"])
+                ci_summary.publish(args, call)
+            """))
+            script = step_script("Update organization standards section").replace("ci_summary.py", "publish_fallback.py")
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", script],
+                env={**os.environ, "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(root), "REPORT_DIR": "",
+                     "GITHUB_API_URL": "https://api.github.com", "GITHUB_REPOSITORY": "org/app",
+                     "GITHUB_SERVER_URL": "https://github.com", "GITHUB_RUN_ID": "31",
+                     "PR_NUMBER": "8", "CANDIDATE_SHA": "b"*40},
+                check=True, text=True, capture_output=True, timeout=10)
+            self.assertIn("Studio could not finish verification", result.stdout)
+            self.assertIn("Blocked", result.stdout)
+            self.assertIn("Previous result", result.stdout)
+            self.assertEqual((policy / "organization-rules-ci.json").read_text(), '{"status":"PASS"}')
+
     def test_missing_report_has_failure_guidance(self):
         script = step_script("Complete independently owned check")
         self.assertIn("See the verifier job and its artifacts", script)
@@ -149,6 +183,7 @@ class GitHubReportTests(unittest.TestCase):
         self.assertIn("permission-checks: write", check)
         self.assertNotIn("permission-pull-requests", check)
         self.assertIn("vars.ORG_RULES_PUBLISH_SUMMARY == 'true'", summary)
+        self.assertIn("steps.control.outcome == 'success'", summary)
         self.assertIn("permission-pull-requests: write", summary)
         self.assertNotIn("permission-checks", summary)
         self.assertIn("continue-on-error: true", summary)
