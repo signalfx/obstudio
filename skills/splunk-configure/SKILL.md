@@ -40,9 +40,12 @@ evidence and leave any old organization coverage out of the result.
 When a policy is loaded, compare its starting hash with
 `organization_rules.rulesHash` in the audit. A missing or different hash
 requires a fresh audit before generation. Ask the user to refresh it and keep
-the existing Terraform. Use organization results from downstream reports only
-when their rules binding also matches. Follow the existing evidence requirements
-for detector inputs and leave application code and source settings unchanged.
+the existing Terraform. For organization results, read the optional
+`.observe/otel-instrumentation.json` and `.observe/otel-verify.json` files.
+Require `organization_rules.bindings.rules` to match the loaded hash. If the
+section has `currentBindings`, its `rules` must match too. Missing or stale
+bindings leave that organization evidence unavailable. Keep using Markdown
+for ordinary telemetry evidence and leave application code and settings unchanged.
 
 Before writing outputs, read `../references/report-flow-contract.md` and follow
 the Splunk Configure Contract plus Splunk Configure Verification.
