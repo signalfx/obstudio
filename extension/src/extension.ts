@@ -3975,7 +3975,7 @@ async function configureDetectedAgentIntegrations(
 		const labelList = formatAgentLabelList(configured);
 		const noun = configured.length === 1 ? 'integration' : 'integrations';
 		void vscode.window.showInformationMessage(
-			`${labelList} ${noun} enabled. Restart ${labelList} to load the bundled skills.`,
+			`${labelList} ${noun} enabled. Restart ${labelList} to apply the changes.`,
 		);
 	}
 	return configured;
