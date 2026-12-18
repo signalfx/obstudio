@@ -24,6 +24,25 @@ type interruptedVerificationSource struct {
 	cancel    context.CancelFunc
 }
 
+func TestFinalVerificationReadFailurePreservesOnlyCurrentFailedResults(t *testing.T) {
+	for _, tt := range []struct {
+		name, status, want string
+		err                error
+	}{
+		{"cancel after fail", "FAIL", "FAIL", context.Canceled},
+		{"cancel after pass", "PASS", "BLOCKED", context.Canceled},
+		{"changed input after fail", "FAIL", "BLOCKED", errors.New("audit inputs are stale")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report := organizationrules.Verification{Status: tt.status}
+			recordFinalVerificationReadFailure(&report, tt.err)
+			if report.Status != tt.want || report.ChecksStatus != tt.want || report.ChecksReason == "" {
+				t.Fatalf("summary = %q, checks = %q (%q), want %q", report.Status, report.ChecksStatus, report.ChecksReason, tt.want)
+			}
+		})
+	}
+}
+
 func (s *interruptedVerificationSource) Revision(ctx context.Context, project string) (string, error) {
 	s.revisions++
 	if s.revisions == 2 {
