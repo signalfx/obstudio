@@ -591,10 +591,13 @@ func persistInterruptedChecks(report *Verification, start int, sourceChanged boo
 
 func runtimeSourceReason(ctx context.Context, directory string, bindings Bindings, digests sourceDigests) ([]EvidenceFile, string, bool) {
 	files, code, revision, err := sourceIdentity(ctx, directory, digests)
+	if revision != "" && revision != bindings.Commit {
+		return nil, runtimeSourceChangedReason, true
+	}
 	if err != nil {
 		return nil, "audited source identity is unavailable: " + err.Error(), false
 	}
-	if code != bindings.Code || revision != bindings.Commit {
+	if code != bindings.Code {
 		return nil, runtimeSourceChangedReason, true
 	}
 	return files, "", false
