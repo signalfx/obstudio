@@ -63,7 +63,15 @@ func TestModelCatalogHelper(t *testing.T) {
 			if !ok || json.Unmarshal([]byte(manifest), &request) != nil {
 				os.Exit(22)
 			}
-			result, _ := json.Marshal(map[string]any{"report": "Audited application source", "inventory": Inventory{Complete: true, CodeHash: request.CodeHash, Applications: []Target{}, Routes: []Target{}}})
+			result, _ := json.Marshal(map[string]any{
+				"report":    "Audited application source",
+				"inventory": Inventory{Complete: true, CodeHash: request.CodeHash, Applications: []Target{}, Routes: []Target{}},
+				"sourceReview": map[string]any{
+					"codeHash":  request.CodeHash,
+					"rulesHash": request.SourceRulesHash,
+					"items":     []any{},
+				},
+			})
 			output = string(result)
 		} else {
 			_, _ = os.Stdin.Read(make([]byte, 1))
