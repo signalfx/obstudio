@@ -152,7 +152,15 @@ func TestCISkillManifestPathsSurviveWorkingDirectoryChange(t *testing.T) {
 		}
 	}
 	script := filepath.Join(root, "agent")
-	body := "#!/bin/sh\nrequest=$(cat)\nfor field in project rules configuration; do\n  path=$(printf '%s' \"$request\" | jq -r .$field)\n  test -e \"$path\" || exit 91\ndone\nprintf '%s' \"$request\" | jq -c '{report:\"Read inputs from the skill directory\",inventory:{complete:false,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}'\n"
+	body := `#!/bin/sh
+request=$(cat)
+for field in project rules configuration; do
+  path=$(printf '%s' "$request" | jq -r .$field)
+  test -e "$path" || exit 91
+done
+printf '%s' "$request" | jq -e '.testInputs == "" and .skillPath == ""' >/dev/null || exit 92
+printf '%s' "$request" | jq -c '{report:"Read inputs from the skill directory",inventory:{complete:false,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}'
+`
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}
