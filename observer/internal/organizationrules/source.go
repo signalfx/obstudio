@@ -70,6 +70,11 @@ func ValidateSourceRevision(ctx context.Context, revision string) error {
 	return sourceAdapter(ctx).ValidateRevision(revision)
 }
 
+// CurrentSourceRevision reads the checkout revision without hashing source files.
+func CurrentSourceRevision(ctx context.Context, directory string) (string, error) {
+	return sourceAdapter(ctx).Revision(ctx, directory)
+}
+
 func RequireCleanSource(ctx context.Context, directory string) error {
 	return sourceAdapter(ctx).RequireClean(ctx, directory)
 }

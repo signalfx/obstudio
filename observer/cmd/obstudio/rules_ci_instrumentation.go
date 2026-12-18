@@ -76,7 +76,7 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 		} else if runtimeEvidence != "" {
 			report.Runtime = externalCIRuntime(candidate, protected, runtimeEvidence, file, revision, report.CodeHash, checks)
 		} else if mode == "basic" {
-			report.Runtime = submittedCIRuntime(ctx, candidate, revision, file, report.CodeHash, report.Instrumentation.Checks)
+			report.Runtime = submittedCIRuntime(candidate, file, report.CodeHash, report.Instrumentation.Checks)
 		} else {
 			report.Runtime = optionalCIRuntime(ctx, candidate, protected, revision, audit, rules, file, config)
 		}
@@ -200,7 +200,7 @@ func ciSourceCitationsBound(evidence []organizationrules.GuidanceEvidence, bound
 	return true
 }
 
-func submittedCIRuntime(ctx context.Context, candidate, revision string, file *organizationrules.File, code string, expected []organizationrules.CIInstrumentationCheck) *organizationrules.CIRuntimeSummary {
+func submittedCIRuntime(candidate string, file *organizationrules.File, code string, expected []organizationrules.CIInstrumentationCheck) *organizationrules.CIRuntimeSummary {
 	path := filepath.Join(candidate, organizationrules.InstrumentationPath)
 	result := &organizationrules.CIRuntimeSummary{Status: "NOT_RUN", Reason: "This job does not start the application"}
 	raw, err := organizationrules.ReadReportBounded(path, candidate, 8<<20)
@@ -225,20 +225,24 @@ func submittedCIRuntime(ctx context.Context, candidate, revision string, file *o
 			pending[sourceAssessmentKey(check.RuleID, check.Target.ID, check.Case)] = check.Target
 		}
 	}
+	approved := make(map[string]organizationrules.Rule, len(file.Rules))
+	for _, rule := range file.Rules {
+		approved[rule.ID] = rule
+	}
 	checks := document.Runtime.Checks
 	document.Runtime.Checks = nil
 	incomplete := len(pending) == 0
 	for _, check := range checks {
 		key := sourceAssessmentKey(check.Rule.ID, check.Target.ID, check.Case)
-		if target, ok := pending[key]; !ok || !check.MatchesAuditedTarget(target) {
+		if target, ok := pending[key]; !ok || !check.MatchesAuditedTarget(target) || !check.MatchesApprovedRule(approved[check.Rule.ID]) {
 			incomplete = true
 			continue
 		}
 		delete(pending, key)
 		document.Runtime.Checks = append(document.Runtime.Checks, check)
 	}
-	result = organizationrules.CheckRuntimeCI(ctx, candidate, revision, file, &document.Runtime).Runtime
-	result.Reason = "Submitted runtime evidence for the current code and rules"
+	result = organizationrules.SummarizeSubmittedRuntime(file, &document.Runtime)
+	result.Reason = "Submitted runtime results match current source and rules"
 	if incomplete || len(pending) > 0 {
 		if result.Status != "FAIL" {
 			result.Status = "BLOCKED"

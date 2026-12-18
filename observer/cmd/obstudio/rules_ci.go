@@ -34,7 +34,7 @@ func newRulesCICmd() *cobra.Command {
 		if err := validateCIPaths(candidate, protected, []string{"configuration.json"}); err != nil {
 			return err
 		}
-		_, actual, err := organizationrules.CodeIdentity(cmd.Context(), candidate)
+		actual, err := organizationrules.CurrentSourceRevision(cmd.Context(), candidate)
 		if err != nil {
 			return err
 		}

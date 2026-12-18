@@ -316,9 +316,7 @@ func TestOrganizationInstrumentationRemovesEarlierWrittenRequirements(t *testing
 	if err := writeOrganizationInstrumentation(path, bindings, nil, report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := organizationrules.CreateEvidence(context.Background(), project, file); err != nil {
-		t.Fatal("removed written requirement still blocks current evidence", err)
-	}
+
 	for _, name := range []string{path, strings.TrimSuffix(path, ".json") + ".html"} {
 		data, err := os.ReadFile(name)
 		if err != nil || bytes.Contains(data, []byte("REMOVED")) || bytes.Contains(data, []byte("Earlier written requirement")) {

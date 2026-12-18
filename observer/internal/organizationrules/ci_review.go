@@ -47,62 +47,9 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 		current = *verification.CurrentBindings
 	}
 	report := CIGateReport{Mode: "runtime", Revision: revision, RulesHash: file.Hash, RulesVersion: file.APIVersion, CodeHash: bindings.Code, Bindings: &bindings, Status: "BLOCKED", Issues: []CIIssue{}}
+	summary, runtimeIssues := summarizeRuntimeChecks(file, verification, current)
 	inputsBlocked := verification.ChecksStatus == "BLOCKED" && verification.ChecksReason != ""
-	machine := *verification
-	machine.Guidance = nil
-	machine.Finish(current)
-	summary := &CIRuntimeSummary{Status: machine.Status, Checks: []CIRuntimeCheck{}}
-	if len(file.Rules) == 0 && len(machine.Checks) == 0 {
-		summary.Status = "NOT_RUN"
-	}
-	if inputsBlocked {
-		if summary.Status != "FAIL" {
-			summary.Status = "BLOCKED"
-		}
-		report.Issues = append(report.Issues, CIIssue{Code: "runtime_inputs_unavailable", Message: verification.ChecksReason})
-	}
-	seen := map[string]bool{}
-	for _, check := range machine.Checks {
-		status, reason := check.result(current)
-		row := CIRuntimeCheck{ID: check.ID, RuleID: check.Rule.ID, Target: check.Target, Case: check.Case, Status: status, Reason: reason}
-		if check.Blocked == "" && len(check.Attempts) > 0 {
-			last := check.Attempts[len(check.Attempts)-1]
-			if last.Bindings == bindings && last.Capture != nil {
-				row.CaptureComplete, row.RequestStarted = last.Capture.Complete, last.Capture.RequestStarted
-			}
-		}
-		if row.Status == "PASS" && (!row.CaptureComplete || row.RequestStarted == 0) {
-			row.Status, row.Reason = "BLOCKED", "Runtime check has no completed capture from this run"
-		}
-		if row.Status == "FAIL" {
-			summary.Status = "FAIL"
-		} else if row.Status == "BLOCKED" && summary.Status != "FAIL" {
-			summary.Status = "BLOCKED"
-		}
-		if row.Status != "PASS" {
-			report.Issues = append(report.Issues, CIIssue{Code: "runtime_" + strings.ToLower(row.Status), Message: row.RuleID + " " + row.Target.ID + " " + row.Case + ": " + row.Reason})
-		}
-		seen[check.Rule.ID] = true
-		summary.Checks = append(summary.Checks, row)
-	}
-	skipped := make(map[string]bool, len(machine.NotApplicableRules))
-	if current == bindings {
-		for _, id := range machine.NotApplicableRules {
-			skipped[id] = true
-		}
-	}
-	for _, rule := range file.Rules {
-		if !seen[rule.ID] && rule.RouteFilter != nil && rule.RouteFilter.WhenPresent && skipped[rule.ID] {
-			summary.Checks = append(summary.Checks, CIRuntimeCheck{
-				RuleID: rule.ID, Status: "NOT_APPLICABLE", Reason: NoMatchingRouteReason,
-			})
-		} else if !seen[rule.ID] {
-			if summary.Status != "FAIL" {
-				summary.Status = "BLOCKED"
-			}
-			report.Issues = append(report.Issues, CIIssue{Code: "runtime_rule_missing", Message: "Runtime results are missing rule " + rule.ID})
-		}
-	}
+	report.Issues = append(report.Issues, runtimeIssues...)
 	report.Runtime = summary
 	code, commit, err := CodeIdentity(ctx, directory)
 	if err != nil || code != bindings.Code || commit != revision || bindings.Commit != revision || bindings.Rules != file.Hash {
@@ -145,24 +92,78 @@ func CheckRuntimeCI(ctx context.Context, directory, revision string, file *File,
 	return report
 }
 
-func WriteEvidence(directory string, evidence SubmittedEvidence) error {
-	if _, err := readEvidenceFile(directory, InstrumentationPath); err != nil {
-		return err
+// SummarizeSubmittedRuntime reports a prior runtime result after the caller
+// validates its source and rules hashes and matches it to the current audit.
+// Its commit can precede a commit that only adds generated reports.
+func SummarizeSubmittedRuntime(file *File, verification *Verification) *CIRuntimeSummary {
+	current := verification.Bindings
+	if verification.CurrentBindings != nil {
+		current = *verification.CurrentBindings
 	}
-	path := filepath.Join(directory, filepath.FromSlash(EvidencePath))
-	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("evidence output must be a regular file")
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
+	summary, _ := summarizeRuntimeChecks(file, verification, current)
+	return summary
+}
+
+func summarizeRuntimeChecks(file *File, verification *Verification, current Bindings) (*CIRuntimeSummary, []CIIssue) {
+	bindings := verification.Bindings
+	var issues []CIIssue
+	inputsBlocked := verification.ChecksStatus == "BLOCKED" && verification.ChecksReason != ""
+	machine := *verification
+	machine.Guidance = nil
+	machine.Finish(current)
+	summary := &CIRuntimeSummary{Status: machine.Status, Checks: []CIRuntimeCheck{}}
+	if len(file.Rules) == 0 && len(machine.Checks) == 0 {
+		summary.Status = "NOT_RUN"
 	}
-	data, err := json.MarshalIndent(evidence, "", "  ")
-	if err != nil {
-		return err
+	if inputsBlocked {
+		if summary.Status != "FAIL" {
+			summary.Status = "BLOCKED"
+		}
+		issues = append(issues, CIIssue{Code: "runtime_inputs_unavailable", Message: verification.ChecksReason})
 	}
-	if len(data) > maxEvidenceBytes {
-		return fmt.Errorf("evidence file exceeds 8 MiB")
+	seen := map[string]bool{}
+	for _, check := range machine.Checks {
+		status, reason := check.result(current)
+		row := CIRuntimeCheck{ID: check.ID, RuleID: check.Rule.ID, Target: check.Target, Case: check.Case, Status: status, Reason: reason}
+		if check.Blocked == "" && len(check.Attempts) > 0 {
+			last := check.Attempts[len(check.Attempts)-1]
+			if last.Bindings == bindings && last.Capture != nil {
+				row.CaptureComplete, row.RequestStarted = last.Capture.Complete, last.Capture.RequestStarted
+			}
+		}
+		if row.Status == "PASS" && (!row.CaptureComplete || row.RequestStarted == 0) {
+			row.Status, row.Reason = "BLOCKED", "Runtime check has no completed capture from this run"
+		}
+		if row.Status == "FAIL" {
+			summary.Status = "FAIL"
+		} else if row.Status == "BLOCKED" && summary.Status != "FAIL" {
+			summary.Status = "BLOCKED"
+		}
+		if row.Status != "PASS" {
+			issues = append(issues, CIIssue{Code: "runtime_" + strings.ToLower(row.Status), Message: row.RuleID + " " + row.Target.ID + " " + row.Case + ": " + row.Reason})
+		}
+		seen[check.Rule.ID] = true
+		summary.Checks = append(summary.Checks, row)
 	}
-	return writeHTMLAtomically(path, string(data)+"\n")
+	skipped := make(map[string]bool, len(machine.NotApplicableRules))
+	if current == bindings {
+		for _, id := range machine.NotApplicableRules {
+			skipped[id] = true
+		}
+	}
+	for _, rule := range file.Rules {
+		if !seen[rule.ID] && rule.RouteFilter != nil && rule.RouteFilter.WhenPresent && skipped[rule.ID] {
+			summary.Checks = append(summary.Checks, CIRuntimeCheck{
+				RuleID: rule.ID, Status: "NOT_APPLICABLE", Reason: NoMatchingRouteReason,
+			})
+		} else if !seen[rule.ID] {
+			if summary.Status != "FAIL" {
+				summary.Status = "BLOCKED"
+			}
+			issues = append(issues, CIIssue{Code: "runtime_rule_missing", Message: "Runtime results are missing rule " + rule.ID})
+		}
+	}
+	return summary, issues
 }
 
 func WriteCIGateReport(path string, report CIGateReport) error {
@@ -219,12 +220,6 @@ func WriteCIGateReport(path string, report CIGateReport) error {
 		}
 		for _, check := range report.Runtime.Checks {
 			fmt.Fprintf(&text, "| %s | %s | %s | %s | %s |\n", escape(literal.Replace(check.RuleID)), escape(literal.Replace(check.Target.ID)), escape(literal.Replace(check.Case)), escape(literal.Replace(check.Status)), escape(literal.Replace(check.Reason)))
-		}
-	}
-	if len(report.Submitted) > 0 {
-		fmt.Fprintln(&text, "\n## Submitted checks\n\n| Rule | Target | Case | Result | Reason |\n|---|---|---|---|---|")
-		for _, check := range report.Submitted {
-			fmt.Fprintf(&text, "| %s | %s | %s | %s | %s |\n", escape(check.RuleID), escape(literal.Replace(check.Target.ID)), escape(check.Case), escape(check.Status), escape(literal.Replace(check.Reason)))
 		}
 	}
 	if report.Bindings != nil {

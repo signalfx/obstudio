@@ -42,7 +42,7 @@ func prepareCISkills(protected string) (string, error) {
 
 func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, config organizationrules.RuntimeConfig, sourceRulesHash string) (string, []organizationrules.CISkillExecution, error) {
 	if len(config.ReviewCommand) > 0 {
-		return "", nil, errors.New("agent CI now invokes Studio skills; replace prompt-only reviewCommand with a structured-result skillCommand, or select codex or claude-code")
+		return "", nil, errors.New("Agent CI assesses source. Configure a structured-result skillCommand, Codex, or Claude Code.")
 	}
 	if len(config.SkillCommand) > 0 {
 		resolved, err := filepath.EvalSymlinks(config.SkillCommand[0])
