@@ -337,15 +337,20 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 			}
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil && len(report.Checks) > 0 {
 		return persistInterruptedChecks(report, len(report.Checks), sourceChanged, err, persist)
 	}
-	return nil
+	return ctx.Err()
 }
 
+const runtimeSourceChangedReason = "audited source changed since planning; refresh audit and verification inputs"
+
 func persistInterruptedChecks(report *Verification, start int, sourceChanged bool, interrupted error, persist func(Verification) error) error {
+	reason := "verification interrupted before this check completed"
 	if sourceChanged {
 		report.Status = "BLOCKED"
+		start = 0
+		reason = runtimeSourceChangedReason
 	}
 	for index := start; index < len(report.Checks); index++ {
 		check := &report.Checks[index]
@@ -353,7 +358,7 @@ func persistInterruptedChecks(report *Verification, start int, sourceChanged boo
 			report.Status = "FAIL"
 			continue
 		}
-		check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: "verification interrupted before this check completed"})
+		check.Attempts = append(check.Attempts, Attempt{Bindings: report.Bindings, Rule: check.Rule, Target: check.Target, At: time.Now().UTC(), Status: "BLOCKED", Reason: reason})
 	}
 	report.ChecksStatus = report.Status
 	report.ChecksReason = "verification interrupted before finalizing results"
@@ -374,7 +379,7 @@ func runtimeSourceReason(ctx context.Context, directory string, bindings Binding
 		return nil, "audited source identity is unavailable: " + err.Error(), false
 	}
 	if code != bindings.Code || revision != bindings.Commit {
-		return nil, "audited source changed since planning; refresh audit and verification inputs", true
+		return nil, runtimeSourceChangedReason, true
 	}
 	return files, "", false
 }
