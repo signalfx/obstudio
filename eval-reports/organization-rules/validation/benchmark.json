@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "organization-rules",
-    "run_id": "20261217T202456180639Z",
+    "run_id": "20261218T071836025462Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -131,7 +131,7 @@
       "eval_dir": "evals/go/chi-basic",
       "skill_path": "skills/organization-rules",
       "sanity_check_count": 0,
-      "rubric_check_count": 13,
+      "rubric_check_count": 14,
       "runtime_check_count": 0
     }
   ],
@@ -140,12 +140,12 @@
     "case_count": 8,
     "prompt_count": 8,
     "sanity_check_count": 0,
-    "rubric_check_count": 62,
+    "rubric_check_count": 64,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "e9fbb2e9c1b7784aad694500adc0bca4230d1cffc5af413ee8e4696c2c08449f",
+    "digest": "f61a13cf540d88f8863bb1e9bf06c8fada81788d000668c9760da9817815351c",
     "eval_kinds": [
       "rubric"
     ],
@@ -173,8 +173,8 @@
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "7f7b542ec888a05d5f38d6aa41bb040c276e6f24eddba1b0097178446519ed69",
       "skills/references/logging-readiness.md": "d8d5c826843555eaa51598baada3c036b0fcd1de4cd49dc6fa8ce576b612c6a9",
-      "skills/references/organization-rules-ci.md": "bdbe18e1d3f67da316e2b9df23f58abfaf810ad27ebffe98fe3c6bfd05b74702",
-      "skills/references/organization-rules-preflight.md": "b6dff4d0fcec1a6a95916c0574219ac017de0eda148dafaa75f8d4822cbde7bf",
+      "skills/references/organization-rules-ci.md": "d61e22c5988fb75134d8ecc31bcafb6ffb6b73ba085e2933d0cb7e216ebdd083",
+      "skills/references/organization-rules-preflight.md": "f6449f018c0d4fb328a017c6ab2901eaa1ad9394825d86f4905a011b71b4d820",
       "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
       "skills/references/scripts/observe_report.py": "10f65368b61f741e8e426e68c335cff86eed4c5cfe0d955f1ce0c49198dcf027",
       "skills/references/scripts/observe_report_core.py": "3868f386959aeeb83e69e0385171815efacd0f1068d8ea6c8f1068ae94509c63",
@@ -195,7 +195,7 @@
       "evals/go/chi-basic/eval/qual/organization-rules-report-fields.json": "b547993f3be8a2ac4a70281beb3c3e613babee2f7d92a614e335aadacd2b48f3",
       "evals/go/chi-basic/eval/qual/organization-rules-source-assessment.json": "9bb61a9aa0b5df539c72d463bf151c5d2e254a567ab9b78f6d9c85e2c0e3275c",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
-      "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "e6eccec7b5a14523fdf512b078588bbbf86ee8ace651b11b539cb69b5fb8fbf7"
+      "evals/go/chi-basic/eval/qual/organization-rules-source-gaps.json": "966031cfa8938ae05eb509ec97065f4d75cdc3fc024f4ff084eaf537ab1b13dc"
     },
     "skill_path": "skills/organization-rules",
     "shared_reference_consumers": [

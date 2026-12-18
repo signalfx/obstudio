@@ -7,7 +7,7 @@
 | Mode | with_skill |
 | Eval kind | rubric |
 | Skill | otel-audit |
-| Run ID | 20261210T031013356288Z |
+| Run ID | 20261218T071835961143Z |
 | Agent model | gpt-6.1-sol |
 | Judge model | gpt-6.1-sol |
 | Rubric enabled | True |
@@ -18,19 +18,19 @@
 
 | Mode | Eval | Service | Prompts | With Skill | With Skill Tokens | With Skill Time | Baseline | Baseline Tokens | Baseline Time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-audit-remote-rules-unavailable | go/chi-basic | 1 | 100% (3/3), avg score 100 | 853.7K | 2.3m | - | - | - |
+| with_skill | go/chi-basic/qual/otel-audit-ci | go/chi-basic | 1 | 100% (4/4), avg score 100 | 683.3K | 5.1m | - | - | - |
 
 ## Agent Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-audit-remote-rules-unavailable | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 848577 | 779904 | 0 | 5096 | 932 | unknown | 853673 |
+| with_skill | go/chi-basic/qual/otel-audit-ci | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 677239 | 604288 | 0 | 6035 | 1971 | unknown | 683274 |
 
 ## Judge Token Usage
 
 | Mode | Eval | Service | Side | Provider | Source | Status | Coverage | Input | Cached Input | Cache Creation Input | Output | Reasoning Output | Provider Total | Derived Total |
 |---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| with_skill | go/chi-basic/qual/otel-audit-remote-rules-unavailable | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 207710 | 160768 | 0 | 1554 | 125 | unknown | 209264 |
+| with_skill | go/chi-basic/qual/otel-audit-ci | go/chi-basic | with_skill | codex | cumulative | measured | 1/1 recognized | 152385 | 108160 | 0 | 1081 | 24 | unknown | 153466 |
 
 ## Rubric Failures
 
