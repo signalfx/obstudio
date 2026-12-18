@@ -17,9 +17,9 @@ import (
 
 func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEvidence(t *testing.T) {
 	for _, test := range []struct {
-		name, sourceStatus, want, wantRuntime, mode                                 string
-		unresolvedRoute, currentSource, stale, ignored, runtimeIncomplete, filtered bool
-		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance      bool
+		name, sourceStatus, want, wantRuntime, mode                                     string
+		unresolvedRoute, currentSource, stale, ignored, runtimeIncomplete, filtered     bool
+		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance, oldRule bool
 	}{
 		{name: "basic skips optional route after complete audit", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
 		{name: "agent skips optional route after complete audit", mode: "agent", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
@@ -31,6 +31,7 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 		{name: "matching optional route still requires instrumentation", filtered: true, optional: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
 		{name: "agent mode uses submitted audit without an agent", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", mode: "agent"},
 		{name: "runtime report describes changed test inputs", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", staleRuntimeInputs: true},
+		{name: "runtime report has a different rule definition", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", oldRule: true},
 		{name: "runtime report target ID reused for another route", filtered: true, sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", oldTarget: true},
 		{name: "filtered rule with matching instrumentation", sourceStatus: "covered", want: "PASS", wantRuntime: "PASS", filtered: true},
 		{name: "filtered rule missing matching instrumentation", sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL", filtered: true},
@@ -168,6 +169,8 @@ rules:
 				plan.CurrentBindings = &changed
 			} else if test.oldTarget {
 				plan.Checks[0].Target.Route = "/earlier-order"
+			} else if test.oldRule {
+				plan.Checks[0].Rule.Description = "Earlier requirement"
 			} else if len(plan.Checks) > 0 && test.wantRuntime != "PASS" {
 				plan.Checks[0].Attempts = []organizationrules.Attempt{{Bindings: bindings, Status: test.wantRuntime, Reason: "Runtime did not prove emitted telemetry"}}
 			}

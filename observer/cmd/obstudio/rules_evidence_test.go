@@ -94,6 +94,9 @@ func TestCIBasicCommandNeedsNoAgentAuditAdapterOrApplicationRuntime(t *testing.T
 	if err := os.Remove(filepath.Join(project, ".observe", "otel-audit.json")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(project, ".observe", "organization-rules-evidence.json"), []byte(`{"apiVersion":"obstudio.evidence/v1"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	command := newRulesCICmd()
 	command.SetArgs([]string{"--candidate", project, "--protected-root", protected, "--revision", revision})
 	command.SetOut(&bytes.Buffer{})
