@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -591,6 +592,33 @@ func TestContainerRuntimeReportsRelayExitDuringStartup(t *testing.T) {
 	defer cancel()
 	if err := network.waitForApplication(ctx, process); err == nil || !strings.Contains(err.Error(), "application did not start listening") {
 		t.Fatal("application deadline was not reported", err)
+	}
+}
+
+func TestContainerRuntimeDoesNotUseRelaySocketAfterApplicationExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the runtime relay uses Unix sockets on Linux")
+	}
+	directory, err := os.MkdirTemp("", "obstudio-relay-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(directory)
+	listener, err := net.Listen("unix", filepath.Join(directory, "app.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	network := &containerRuntimeNetwork{socketAddress: directory, done: make(chan struct{})}
+	app := &runtimeProcess{done: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := network.waitForApplication(ctx, app); err != nil {
+		t.Fatalf("running application should be ready: %v", err)
+	}
+	close(app.done)
+	if err := network.waitForApplication(ctx, app); err == nil || !strings.Contains(err.Error(), "application exited before ready") {
+		t.Fatalf("relay socket hid the application exit: %v", err)
 	}
 }
 

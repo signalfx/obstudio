@@ -116,6 +116,7 @@ func summarizeRuntimeChecks(file *File, verification *Verification, current Bind
 		summary.Status = "NOT_RUN"
 	}
 	if inputsBlocked {
+		summary.Reason = verification.ChecksReason
 		if summary.Status != "FAIL" {
 			summary.Status = "BLOCKED"
 		}

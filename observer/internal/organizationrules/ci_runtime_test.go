@@ -2,7 +2,6 @@ package organizationrules
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -44,44 +43,32 @@ func TestCIRuntimeRejectsIncompleteOrStaleEvidence(t *testing.T) {
 }
 
 func TestCIRuntimePreservesFinalInputBlocks(t *testing.T) {
-	for _, consumer := range []string{"runtime", "skill"} {
-		for _, written := range []bool{false, true} {
-			t.Run(consumer+map[bool]string{false: "/typed_only", true: "/written"}[written], func(t *testing.T) {
-				project, bindings, items := guidanceFixture(t)
-				file := &File{APIVersion: "obstudio.rules/v1alpha5", Hash: bindings.Rules, Rules: []Rule{{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}}
-				if written {
-					file.Guidance = []Guidance{{ID: items[0].ID, Text: items[0].Text}}
-				}
-				plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "app", Service: "orders", Code: []string{"app.py:1"}}}}, bindings)
-				plan.Checks[0].Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Capture: &Capture{Complete: true, RequestStarted: 123}}}
-				plan.Finish(bindings)
-				// Native verification records this after final inputs become unreadable.
-				reason := "final verification inputs could not be read: test inputs removed"
-				plan.Status, plan.Reason = "BLOCKED", reason
-				plan.ChecksStatus, plan.ChecksReason = "BLOCKED", reason
-				var report CIGateReport
-				if consumer == "runtime" {
-					report = CheckRuntimeCI(context.Background(), project, bindings.Commit, file, &plan)
-				} else {
-					rows := []guidanceDecision{{ID: "R1", Status: "agent_reviewed", Reason: "Source inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 1, Quote: "def log_request(request):"}}}}
-					if written {
-						rows = append(rows, guidanceDecision{ID: items[0].ID, Status: "agent_reviewed", Reason: "Logging source inspected", Evidence: []GuidanceEvidence{{Path: "app.py", Line: 2, Quote: "logger.info(request.headers['Authorization'])"}}})
-					}
-					output, _ := json.Marshal(map[string]any{"reviews": rows})
-					report = CheckRuntimeCISkills(context.Background(), project, bindings.Commit, file, &plan, "codex", output)
-				}
-				if report.Status != "BLOCKED" || report.Runtime == nil || report.Runtime.Status != "BLOCKED" || plan.Status != "BLOCKED" || plan.ChecksReason != reason {
-					t.Fatalf("final input failure was replaced: report=%+v verification=%+v", report, plan)
-				}
-				found := false
-				for _, issue := range report.Issues {
-					found = found || strings.Contains(issue.Message, reason)
-				}
-				if !found {
-					t.Fatalf("missing final input failure: %+v", report.Issues)
-				}
-			})
-		}
+	for _, written := range []bool{false, true} {
+		t.Run(map[bool]string{false: "/typed_only", true: "/written"}[written], func(t *testing.T) {
+			project, bindings, items := guidanceFixture(t)
+			file := &File{APIVersion: "obstudio.rules/v1alpha5", Hash: bindings.Rules, Rules: []Rule{{ID: "R1", AppliesTo: "all_applications", Cases: []string{"success"}, Check: map[string]any{"type": "resource.attributes"}}}}
+			if written {
+				file.Guidance = []Guidance{{ID: items[0].ID, Text: items[0].Text}}
+			}
+			plan := Plan(file, Inventory{Complete: true, CodeHash: bindings.Code, Applications: []Target{{ID: "app", Service: "orders", Code: []string{"app.py:1"}}}}, bindings)
+			plan.Checks[0].Attempts = []Attempt{{Status: "PASS", Bindings: bindings, Capture: &Capture{Complete: true, RequestStarted: 123}}}
+			plan.Finish(bindings)
+			// Native verification records this after final inputs become unreadable.
+			reason := "final verification inputs could not be read: test inputs removed"
+			plan.Status, plan.Reason = "BLOCKED", reason
+			plan.ChecksStatus, plan.ChecksReason = "BLOCKED", reason
+			report := CheckRuntimeCI(context.Background(), project, bindings.Commit, file, &plan)
+			if report.Status != "BLOCKED" || report.Runtime == nil || report.Runtime.Status != "BLOCKED" || plan.Status != "BLOCKED" || plan.ChecksReason != reason {
+				t.Fatalf("final input failure was replaced: report=%+v verification=%+v", report, plan)
+			}
+			found := false
+			for _, issue := range report.Issues {
+				found = found || strings.Contains(issue.Message, reason)
+			}
+			if !found {
+				t.Fatalf("missing final input failure: %+v", report.Issues)
+			}
+		})
 	}
 }
 

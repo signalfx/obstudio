@@ -44,39 +44,24 @@ func startCISkillTools(request CISkillRequest) (*ciSkillTools, func(), error) {
 			root.root.Close()
 		}
 	}
-	paths := []string{request.Project, request.Rules}
-	if request.SourceRulesHash == "" {
-		paths = append(paths, request.SkillPath)
+	if !filepath.IsAbs(request.Project) || !filepath.IsAbs(request.Rules) {
+		return nil, func() {}, errors.New("CI project and rules need absolute paths")
 	}
-	for _, name := range paths {
-		if name == "" || !filepath.IsAbs(name) {
-			return nil, func() {}, errors.New("CI project, skill, and rules inputs require absolute paths")
-		}
-	}
-	inputs := map[string]string{"project": request.Project, "rules": request.Rules}
-	if request.SourceRulesHash == "" {
-		inputs["skills"] = filepath.Dir(filepath.Dir(request.SkillPath))
-		inputs["testInputs"] = request.TestInputs
-		inputs["configuration"] = request.Configuration
-	}
-	if request.Skill == "otel-verify" {
-		inputs["audit"] = request.Audit
-		inputs["runtime"] = request.Runtime
-	}
-	for name, filename := range inputs {
-		if filename == "" {
-			continue
-		}
-		directory, file := filename, ""
-		if name != "project" && name != "skills" {
-			directory, file = filepath.Dir(filename), filepath.Base(filename)
+	for name, input := range map[string]ciReadRoot{
+		"project": {},
+		"rules":   {file: filepath.Base(request.Rules)},
+	} {
+		directory := request.Project
+		if name == "rules" {
+			directory = filepath.Dir(request.Rules)
 		}
 		root, err := os.OpenRoot(directory)
 		if err != nil {
 			closeRoots()
 			return nil, func() {}, fmt.Errorf("open CI read input %s: %w", name, err)
 		}
-		tools.roots[name] = ciReadRoot{root, file}
+		input.root = root
+		tools.roots[name] = input
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

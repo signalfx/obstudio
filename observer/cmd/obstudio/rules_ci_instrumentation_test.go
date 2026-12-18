@@ -20,7 +20,15 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 		name, sourceStatus, want, wantRuntime, mode                                     string
 		unresolvedRoute, currentSource, stale, ignored, runtimeIncomplete, filtered     bool
 		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance, oldRule bool
+		finalRuntimeStatus                                                              string
+		guidanceOnly, priorComplete                                                     bool
 	}{
+		{name: "basic guidance only has no runtime checks", guidanceOnly: true, guidance: true, want: "PASS", wantRuntime: "NOT_RUN"},
+		{name: "agent guidance only has no runtime checks", mode: "agent", guidanceOnly: true, guidance: true, want: "PASS", wantRuntime: "NOT_RUN"},
+		{name: "earlier passing runtime result cannot fill incomplete discovery", sourceStatus: "covered", incomplete: true, priorComplete: true, want: "BLOCKED", wantRuntime: "BLOCKED", finalRuntimeStatus: "PASS"},
+		{name: "known runtime failure stays visible with incomplete discovery", sourceStatus: "covered", incomplete: true, priorComplete: true, want: "BLOCKED", wantRuntime: "FAIL"},
+		{name: "runtime blocker reason survives passing rows and source", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", finalRuntimeStatus: "BLOCKED"},
+
 		{name: "basic skips optional route after complete audit", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
 		{name: "agent skips optional route after complete audit", mode: "agent", filtered: true, optional: true, noMatch: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
 		{name: "agent with optional route and covered guidance needs no runtime", mode: "agent", filtered: true, optional: true, noMatch: true, guidance: true, want: "PASS", wantRuntime: "NOT_APPLICABLE"},
@@ -79,6 +87,12 @@ rules:
 					t.Fatal(err)
 				}
 			}
+			if test.guidanceOnly {
+				raw = []byte("apiVersion: obstudio.rules/v1alpha5\nrules: []\nguidance:\n  - id: G-DATA\n    text: Keep request data out of telemetry.\n")
+				if err := os.WriteFile(filepath.Join(protected, "rules.yaml"), raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			file, err := organizationrules.Validate(raw)
 			if err != nil {
 				t.Fatal(err)
@@ -113,7 +127,7 @@ rules:
 				unresolved.ID, unresolved.Method = "unknown-method", "*"
 				inventory.Routes = append(inventory.Routes, unresolved)
 			}
-			inventory.Complete = !test.incomplete
+			inventory.Complete = !test.incomplete || test.priorComplete
 			plan := organizationrules.PlanSourceAudit(file, inventory, bindings)
 			if test.filtered && !test.noMatch && !test.unresolvedRoute && (len(plan.Checks) != 1 || plan.Checks[0].Target.ID != "post-order") {
 				t.Fatalf("audit must assess only the included POST route: %+v", plan.Checks)
@@ -145,6 +159,7 @@ rules:
 					t.Fatal(err)
 				}
 			}
+			inventory.Complete = !test.incomplete
 			section := organizationAuditSection{Version: 2, CodeHash: code, RulesHash: file.Hash, SourceReview: &review}
 			if test.currentSource {
 				section.CurrentSource = &organizationCurrentSource{Inventory: inventory, SourceReview: &review}
@@ -171,8 +186,11 @@ rules:
 				plan.Checks[0].Target.Route = "/earlier-order"
 			} else if test.oldRule {
 				plan.Checks[0].Rule.Description = "Earlier requirement"
-			} else if len(plan.Checks) > 0 && test.wantRuntime != "PASS" {
+			} else if len(plan.Checks) > 0 && test.wantRuntime != "PASS" && test.finalRuntimeStatus == "" {
 				plan.Checks[0].Attempts = []organizationrules.Attempt{{Bindings: bindings, Status: test.wantRuntime, Reason: "Runtime did not prove emitted telemetry"}}
+			}
+			if test.finalRuntimeStatus == "BLOCKED" {
+				plan.ChecksStatus, plan.ChecksReason = "BLOCKED", "Final verification inputs could not be read"
 			}
 			write(filepath.Join(candidate, organizationrules.InstrumentationPath), map[string]any{"organization_rules": plan})
 			// A commit that adds only reports does not change the source identity.
@@ -206,6 +224,10 @@ rules:
 			if err := json.Unmarshal(data, &result); err != nil {
 				t.Fatal(err)
 			}
+			if test.finalRuntimeStatus == "BLOCKED" && result.Runtime.Reason != "Final verification inputs could not be read" {
+				t.Fatalf("runtime report lost its reason: %+v", result.Runtime)
+			}
+
 			if result.Status != test.want || result.Instrumentation.Status != test.want || (runErr == nil) != (test.want == "PASS") {
 				t.Fatalf("status=%s want=%s error=%v report=%s", result.Status, test.want, runErr, data)
 			}
