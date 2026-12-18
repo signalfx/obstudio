@@ -123,7 +123,7 @@ result=0
 bash "$install_root/run.sh" > "$PROTECTED_ROOT/console.txt" 2>&1 || result=$?
 artifacts="$PROTECTED_ROOT/.reports-for-upload"
 mkdir -p "$artifacts"
-for file in "$PROTECTED_ROOT"/organization-rules-ci.{json,md} "$PROTECTED_ROOT"/otel-*.{json,md,html}; do
+for file in "$PROTECTED_ROOT"/organization-rules-ci.{json,md} "$PROTECTED_ROOT"/otel-{verify,instrumentation}.{json,md,html}; do
   [[ ! -f "$file" ]] || cp "$file" "$artifacts/"
 done
 artifacts=$(python3 "$report_helper" publish --project "$CI_PROJECT_DIR" --directory "$report_directory" --source "$artifacts")

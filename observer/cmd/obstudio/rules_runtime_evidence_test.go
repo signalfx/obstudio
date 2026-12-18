@@ -183,7 +183,7 @@ rules:
 					}
 					config := organizationrules.RuntimeConfig{CIMode: mode, SkillCommand: []string{filepath.Join(protected, "must-not-run")}}
 					if mode == "agent" {
-						config.SkillCommand = ciAssessmentFixture(t, protected, inventory, review)
+						config.SkillCommand = append(ciAssessmentFixture(t, protected, inventory, review), target.ID)
 					}
 					writeCIOrganizationJSON(t, filepath.Join(protected, "configuration.json"), config)
 					gate := "instrumentation"

@@ -285,6 +285,7 @@ fi
                 self.assertTrue((reports / "organization-rules-ci.md").is_file())
                 self.assertEqual({path.name for path in reports.iterdir()}, {"organization-rules-ci.json", "organization-rules-ci.md"})
                 self.assertNotIn("private verifier console output", result.stdout + result.stderr)
+                self.assertNotIn("report generated", result.stdout)
             self.assertEqual(json.loads((destination / "policy/configuration.json").read_text())["ciMode"], "agent")
 
     def test_package_failure_before_report_keeps_console_private(self):

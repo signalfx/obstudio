@@ -60,19 +60,33 @@ func rulesCredentialName(name string) bool {
 	return strings.HasPrefix(name, "OBSTUDIO_RULES_") || name == "RULES_READ_TOKEN" || name == "CI_JOB_TOKEN" || name == "OBSTUDIO_CONFLUENCE_TOKEN" || name == "ATLASSIAN_CLIENT_SECRET"
 }
 
+// CIRuntimeTargetHints carries identities from approved test inputs. It omits
+// request bodies, headers, query strings, environment values and commands.
+type CIRuntimeTargetHints struct {
+	Applications map[string]string    `json:"applications,omitempty"`
+	Routes       []CIRuntimeRouteHint `json:"routes,omitempty"`
+}
+
+type CIRuntimeRouteHint struct {
+	ID     string `json:"id"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
 type CISkillRequest struct {
-	APIVersion      string `json:"apiVersion"`
-	CodeHash        string `json:"codeHash,omitempty"`
-	ReadToolsURL    string `json:"readToolsUrl,omitempty"`
-	Skill           string `json:"skill"`
-	SourceRulesHash string `json:"sourceRulesHash,omitempty"`
-	Binary          string `json:"binary,omitempty"`
-	Project         string `json:"project"`
-	Revision        string `json:"revision"`
-	Rules           string `json:"rules"`
-	Audit           string `json:"audit"`
-	Configuration   string `json:"configuration"`
-	Report          string `json:"report"`
+	APIVersion      string                `json:"apiVersion"`
+	CodeHash        string                `json:"codeHash,omitempty"`
+	ReadToolsURL    string                `json:"readToolsUrl,omitempty"`
+	Skill           string                `json:"skill"`
+	SourceRulesHash string                `json:"sourceRulesHash,omitempty"`
+	Binary          string                `json:"binary,omitempty"`
+	Project         string                `json:"project"`
+	Revision        string                `json:"revision"`
+	Rules           string                `json:"rules"`
+	Audit           string                `json:"audit"`
+	Configuration   string                `json:"configuration"`
+	Report          string                `json:"report"`
+	RuntimeTargets  *CIRuntimeTargetHints `json:"runtimeTargets,omitempty"`
 }
 
 type CISkillExecution struct {
@@ -133,6 +147,12 @@ func RunCISkill(ctx context.Context, workspace, agent string, command []string, 
 		manifest, _ := json.Marshal(map[string]string{"codeHash": request.CodeHash, "sourceRulesHash": request.SourceRulesHash})
 		prompt += " Read the approved rules from rules. Discover applications and HTTP routes from entry points, application configuration, and route registrations under project. Use unique application and route IDs and include code locations. Set each route serviceId to the exact id of its owning application, and use that application's service name in both entries. Mark the inventory incomplete if any applicable part cannot be inspected. For each applicable rule, target and case, assess whether source implements the telemetry, including configured automatic instrumentation. Use covered when it does, missing or partial for a concrete gap, and not_assessed when the source cannot establish an answer. Supply actual target IDs and cases for typed rules. The verifier handles whenPresent for a complete inventory with no matching route; omit assessments for that unmatched rule. For written guidance use empty targets and cases; only mark not_applicable with source evidence. Cite relative paths, line numbers and exact source quotes. A missing or partial item needs a specific gap, requiredFix and changeLocation citing one of those lines. A runtime fixture is optional. Report source coverage independently of runtime availability. Return inventory and sourceReview using the provided codeHash and sourceRulesHash as rulesHash."
 		prompt += "\nRequest manifest:\n" + string(manifest)
+		if request.RuntimeTargets != nil {
+			hints, _ := json.Marshal(request.RuntimeTargets)
+			prompt += "\nApproved runtime target IDs for matching existing requests: " + string(hints) +
+				". Reuse the configured application and route IDs when you independently identify the matching application or route. " +
+				"Treat a request path as an example for matching a route template. These hints do not establish that a target exists or that the rules are met."
+		}
 		switch agent {
 		case "codex":
 			toolOptions, argsErr := codexConversionToolOptions(ctx, workspace, environment)

@@ -158,14 +158,18 @@ class GitHubReportTests(unittest.TestCase):
             policy = root / "protected" / "policy"
             policy.mkdir(parents=True)
             (policy.parent / "run.sh").write_text("printf 'private verifier console output\\n' >&2\nexit 19\n")
+            (policy / "console.txt").write_text("existing policy file")
+            runner_temp = root / "runner-temp"
+            runner_temp.mkdir()
             result = subprocess.run(
                 ["bash", "-euo", "pipefail", "-c", step_script("Verify with protected code and policy")],
-                env={**os.environ, "GITHUB_WORKSPACE": str(root)}, capture_output=True, text=True, timeout=10,
+                env={**os.environ, "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(runner_temp)},
+                capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(result.returncode, 19, result.stderr)
             self.assertNotIn("private verifier console output", result.stdout + result.stderr)
-            self.assertIn("private verifier console output", (policy / "console.txt").read_text())
-            self.assertEqual((policy / "console.txt").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((policy / "console.txt").read_text(), "existing policy file")
+            self.assertEqual(list(runner_temp.iterdir()), [])
 
 
 if __name__ == "__main__":

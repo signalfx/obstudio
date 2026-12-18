@@ -39,12 +39,12 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 	audit := filepath.Join(candidate, ".observe", "otel-audit.json")
 	if mode == "agent" {
 		report.ReviewAgent = config.ReviewAgent
-		_, executions, assessmentErr := runAuditCISkill(cmd, candidate, protected, revision, config, file.Hash)
+		workspace, executions, assessmentErr := runAuditCISkill(cmd, candidate, protected, revision, config, file.Hash)
 		err = assessmentErr
 		if len(executions) > 0 {
 			report.SourceAssessment = &executions[0]
 		}
-		audit = filepath.Join(protected, "audit.json")
+		audit = filepath.Join(workspace, "audit.json")
 	}
 	if err != nil {
 		block("source_assessment_incomplete", err.Error())

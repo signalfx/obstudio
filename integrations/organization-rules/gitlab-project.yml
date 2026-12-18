@@ -11,7 +11,7 @@ organization-rules:
   tags: [organization-rules-verifier]
   allow_failure: false
   interruptible: false
-  timeout: 20 minutes
+  timeout: 30 minutes
   variables:
     GIT_STRATEGY: none
     ORG_RULES_REPORT_DIRECTORY: organization-rules-artifacts

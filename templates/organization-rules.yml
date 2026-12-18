@@ -29,7 +29,7 @@ spec:
   tags: ['$[[ inputs.runner-tag ]]']
   allow_failure: false
   dependencies: []
-  timeout: 20 minutes
+  timeout: 30 minutes
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
   variables:

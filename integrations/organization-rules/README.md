@@ -36,7 +36,7 @@ Set `ciMode` in protected `policy/configuration.json`. Studio uses `basic` when 
 | Mode | Instrumentation evidence | Runtime evidence |
 |---|---|---|
 | `basic` | Revalidates a submitted source audit against the candidate and approved rules | Evaluates an external capture or shows current submitted results |
-| `agent` | Validates submitted source evidence or uses an agent with read and search tools to assess current source | Evaluates an external capture when supplied. Otherwise runs native checks when configured |
+| `agent` | Runs a fresh assessment of the current source with read and search tools | Evaluates an external capture when supplied. Otherwise runs native checks when configured |
 
 ### Report validation with LLM off
 
@@ -64,7 +64,10 @@ and reviewed `test-inputs.json` described in the runner setup. Studio gives the
 runtime phase two minutes by default. Set `runtimeBudgetSeconds` in the
 protected `configuration.json` to change the total budget for building,
 starting, and testing the app. It accepts 1 to 600 seconds. Omit it or use 0
-for the default. The runner's job timeout still applies.
+for the default. The included workflows allow 30 minutes for setup, source
+assessment, and runtime. Budget for all three phases in custom jobs. When
+approved test inputs are present, the agent can reuse their application and
+route IDs for targets it finds in the current source.
 
 A protected `skillCommand` adapter reads the `obstudio.ci-skill/v2` manifest
 and returns JSON. For a tool-assisted instrumentation assessment, the request includes
@@ -172,10 +175,9 @@ See [Codex API-key authentication](https://learn.chatgpt.com/docs/auth#sign-in-w
 non-interactive mode, where the CLI reads the key directly.
 See [Claude Code environment variables](https://code.claude.com/docs/en/env-vars#authentication).
 
-- **GitHub.** Add the key to the `organization-rules` environment secrets. Map
-  it to an environment variable of the same name in the **Verify with protected
-  code and policy** step of the [protected workflow](github.yml). For Codex, run
-  the login command in that step before `run.sh`.
+- **GitHub.** Add the key to the `organization-rules` environment secrets. The
+  [protected workflow](github.yml) sets the corresponding environment variable
+  for verification. For Codex, run the login command before `run.sh`.
 - **GitLab.** Add the key as a masked CI/CD variable in the application project
   where the verifier job runs. To use a protected variable, enable access to
   protected resources in merge request pipelines and protect both branches.
@@ -231,8 +233,8 @@ Reports identify the exact source revision, approved rules checksum and format
 version, mismatched files, and agent decisions when applicable. Keep artifact
 access consistent with the source evidence and rules those reports reference.
 
-Raw agent transcripts and verifier console output stay in the protected job
-workspace. To inspect them, rerun the protected `run.sh` in a private workspace
+The agent's source draft, transcripts, and verifier console output stay in
+private job files. To inspect them, rerun the protected `run.sh` in a private workspace
 and capture its output there. The console log and transcripts can contain rule
 text and source excerpts.
 

@@ -121,7 +121,8 @@ class ProjectWorkflowTests(unittest.TestCase):
                 artifacts = root / "organization-rules-artifacts"
                 policy.mkdir()
                 artifacts.mkdir()
-                expected = {"otel-audit.md": "audit report", "otel-verify.html": "verification report", "organization-rules-ci.json": "result"}
+                expected = {"otel-verify.html": "verification report", "organization-rules-ci.json": "result"}
+                (policy / "otel-audit.md").write_text("private source draft")
                 for name, content in expected.items():
                     (policy / name).write_text(content)
                 for folder, name in [("skill-workspace-abc", "otel-audit-agent.jsonl"), ("skill-workspace", "otel-verify-agent.txt")]:
