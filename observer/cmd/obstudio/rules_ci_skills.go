@@ -43,11 +43,11 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 	}
 	request.Rules = ciRulesPath(cmd.Context(), protected)
 	request.SourceRulesHash = sourceRulesHash
-	// Discovery always comes from this skill run, never a submitted audit.
-	for _, path := range []string{request.Audit, request.Report} {
-		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return workspace, nil, err
-		}
+	// Each assessment writes private artifacts under its own workspace.
+	request.Audit = filepath.Join(workspace, "audit.json")
+	request.Report = filepath.Join(workspace, "otel-audit.md")
+	if len(config.SkillCommand) == 0 {
+		request.RuntimeTargets = ciRuntimeTargetHints(protected)
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Minute)
 	defer cancel()
@@ -61,7 +61,7 @@ func runAuditCISkill(cmd *cobra.Command, candidate, protected, revision string, 
 	var audit struct {
 		Inventory organizationrules.Inventory `json:"inventory"`
 	}
-	raw, err := organizationrules.ReadReport(request.Audit, protected)
+	raw, err := organizationrules.ReadReport(request.Audit, workspace)
 	if err != nil {
 		return workspace, []organizationrules.CISkillExecution{result}, err
 	}
@@ -93,4 +93,39 @@ func ciSkillRequest(candidate, protected, revision string) (organizationrules.CI
 		}
 	}
 	return request, nil
+}
+
+// Include only the identity fields needed to reuse existing runtime targets.
+// Discovery and instrumentation evidence still come from the fresh source audit.
+func ciRuntimeTargetHints(protected string) *organizationrules.CIRuntimeTargetHints {
+	data, err := organizationrules.ReadReportBounded(filepath.Join(protected, "test-inputs.json"), protected, 8<<20)
+	var inputs organizationrules.TestInputs
+	if err != nil || organizationrules.DecodeRuntimeEvidence(data, &inputs) != nil {
+		return nil
+	}
+	hints := organizationrules.CIRuntimeTargetHints{Applications: map[string]string{}}
+	for id, app := range inputs.Applications {
+		if id != "" && len(id) <= 150 && len(app.Service) <= 150 {
+			hints.Applications[id] = app.Service
+		}
+	}
+	seen := map[organizationrules.CIRuntimeRouteHint]bool{}
+	for _, request := range inputs.Requests {
+		if request.Target == "" || len(request.Target) > 150 || request.Method == "" || len(request.Method) > 16 {
+			continue
+		}
+		hint := organizationrules.CIRuntimeRouteHint{ID: request.Target, Method: request.Method}
+		if !seen[hint] {
+			seen[hint] = true
+			hints.Routes = append(hints.Routes, hint)
+		}
+	}
+	if len(hints.Applications)+len(hints.Routes) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(hints)
+	if err != nil || len(encoded) > 32<<10 {
+		return nil
+	}
+	return &hints
 }

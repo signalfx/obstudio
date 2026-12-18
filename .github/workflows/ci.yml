@@ -159,6 +159,9 @@ jobs:
       - name: Run Splunk Observability Studio plugin hook tests
         run: python3 -m unittest discover -s plugins/obstudio/hooks/tests -p 'test_*.py'
 
+      - name: Test organization rules CI integrations
+        run: python3 -m unittest discover -s integrations/organization-rules -p 'test_*.py'
+
   observer-smoke:
     name: Splunk Observability Studio smoke – ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
@@ -199,6 +202,10 @@ jobs:
       - name: Verify native application startup and cleanup
         working-directory: observer
         run: go test ./internal/organizationrules -run '^TestRuntime(RejectsProtectedEnvironmentOverrides|PreservesAllowedApplicationEnvironment|OwnedPortConflictAndCleanup|OwnedPortWaitsForAcceptAndReconnects|OwnedPortRetrySeparatesTelemetry|LifecycleFailuresRemainIncompleteAndBounded|SourceDigestReusesUnchangedFiles)$' -count=1 -timeout=60s -v
+
+      - name: Verify external CI runtime evidence
+        working-directory: observer
+        run: go test ./cmd/obstudio -run '^TestCIExternalRuntimeEvidence$' -count=1 -timeout=90s -v
 
       - name: Verify Linux native credential lifecycle
         if: runner.os == 'Linux'

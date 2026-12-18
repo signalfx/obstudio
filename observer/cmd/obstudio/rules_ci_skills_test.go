@@ -72,6 +72,11 @@ func TestCIAuditSkillCreatesFreshInventoryAndRejectsGaps(t *testing.T) {
 			if _, readErr := os.Stat(filepath.Join(workspace, "otel-audit-agent.jsonl")); readErr != nil {
 				t.Fatal(readErr)
 			}
+			for name, want := range map[string]string{"otel-audit.md": "Old report", "audit.json": `{"inventory":{"complete":true,"codeHash":"old"}}`} {
+				if raw, readErr := os.ReadFile(filepath.Join(protected, name)); readErr != nil || string(raw) != want {
+					t.Fatalf("prior output %s was changed: %q (%v)", name, raw, readErr)
+				}
+			}
 		})
 	}
 }
@@ -267,7 +272,7 @@ func health(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }
 		}
 		t.Fatal("installed native agent did not finish the read-only CI handoff", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(protected, "audit.json"))
+	raw, err := os.ReadFile(filepath.Join(workspace, "audit.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
