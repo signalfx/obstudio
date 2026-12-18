@@ -133,13 +133,47 @@ finally:
             lock = MODULE.selection_write_lock
             @contextmanager
             def concurrent_save(path):
-                with lock(path):
+                with lock(path) as boundary:
                     MODULE.write_json(output, newer)
-                    yield
+                    yield boundary
             args = MODULE.build_parser().parse_args(["adopt-selection", str(audit), "--output", str(output)])
             with mock.patch.object(MODULE, "selection_write_lock", concurrent_save), mock.patch("builtins.print"):
                 self.assertEqual(MODULE.cmd_adopt_selection(args), 0)
             self.assertEqual(json.loads(output.read_text()), newer)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows cannot rename a directory with an open lock file")
+    def test_adoption_rejects_a_replaced_output_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = sample_report()
+            audit = root / "otel-audit.json"
+            audit.write_text(json.dumps(raw))
+            report = MODULE.normalize_audit_report(raw)
+            candidate = root / "candidate.json"
+            selection = MODULE.normalize_selection(
+                {**MODULE.empty_selection(report), "requested_ids": ["OTEL-001"], "approved_ids": ["OTEL-001"]},
+                report,
+            )
+            MODULE.write_json(candidate, selection)
+            output_directory = root / "reports"
+            output_directory.mkdir()
+            output = output_directory / "otel-selection.json"
+            original_directory = root / "original"
+            check_audit = MODULE.require_current_selection_audit
+
+            def replace_output_directory(path, digest):
+                check_audit(path, digest)
+                output_directory.rename(original_directory)
+                output_directory.mkdir()
+
+            args = MODULE.build_parser().parse_args(
+                ["adopt-selection", str(audit), "--output", str(output), "--candidate", str(candidate)]
+            )
+            with mock.patch.object(MODULE, "require_current_selection_audit", replace_output_directory):
+                with self.assertRaisesRegex(MODULE.ReportError, "report directory changed"):
+                    MODULE.cmd_adopt_selection(args)
+            self.assertFalse(output.exists())
+            self.assertFalse((original_directory / output.name).exists())
 
     def test_answer_only_adoption_preserves_organization_values_and_schema(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -518,12 +552,12 @@ else:os.close(fd)
 
             @contextmanager
             def concurrent_save(path):
-                with lock(path):
+                with lock(path) as boundary:
                     raw["summary"].append("New audit evidence")
                     audit.write_text(json.dumps(raw))
                     newer.update(selection("newer-value"))
                     MODULE.write_json(output, newer)
-                    yield
+                    yield boundary
 
             args = MODULE.build_parser().parse_args([
                 "adopt-selection", str(audit), "-o", str(output), "--candidate", str(old_candidate),
