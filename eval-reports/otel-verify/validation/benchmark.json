@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-verify",
-    "run_id": "20261218T091445775509Z",
+    "run_id": "20261218T174001484902Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -505,7 +505,7 @@
   },
   "source": {
     "digest_version": 4,
-    "digest": "c8e8b65bdb7ee9d4b1f3a5656e4a108c8aad8b1c81db154eeaace73123ae8095",
+    "digest": "c7888ee6933d5b1361e9b8de817ef145148246cd58b5e71f3b6dd07a90e6faa4",
     "eval_kinds": [
       "rubric"
     ],
@@ -554,7 +554,7 @@
       "skills/references/ledger-template.md": "e5f078f4805485f4e67292e095080aee8c0c3badd4dfb79ae753a3825482ee26",
       "skills/references/local-otlp-receiver.md": "7f7b542ec888a05d5f38d6aa41bb040c276e6f24eddba1b0097178446519ed69",
       "skills/references/logging-readiness.md": "d8d5c826843555eaa51598baada3c036b0fcd1de4cd49dc6fa8ce576b612c6a9",
-      "skills/references/organization-rules-ci.md": "d61e22c5988fb75134d8ecc31bcafb6ffb6b73ba085e2933d0cb7e216ebdd083",
+      "skills/references/organization-rules-ci.md": "b4a48d34b2f6f918703d0a7a9d13a1fff087855452a9ea5f7df1cedd7c1b513c",
       "skills/references/organization-rules-preflight.md": "f6449f018c0d4fb328a017c6ab2901eaa1ad9394825d86f4905a011b71b4d820",
       "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
       "skills/references/scripts/observe_report.py": "038677bdb3af939e477e30136a05f6b88a43034ad2761ba115f7a3eb007b96f6",
@@ -570,7 +570,7 @@
       "skills/references/tests/test_observe_report_html.py": "4e445f3c6505721516d2bf2316b5c03c307cdbf9993a070bdad06ead696bdd94",
       "skills/references/tests/test_observe_report_organization.py": "aff016753700868b2c621d3e57a8c2a340ec90e4b376996c22c86332402a2f68",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
-      "evals/go/chi-basic/eval/qual/otel-verify-ci.json": "8196477c0a07f8cbd3961eb8dad89ec706a698ea9a7892316daa8343a7e2f9b3",
+      "evals/go/chi-basic/eval/qual/otel-verify-ci.json": "e3803e06acc149c9c14abccfb7546c5495b191ec607cd10d8f08577b1bf1dd3e",
       "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json": "8f48ab850b1d2710599fcba7b5fe825450498f90d833653ae6719755d8e96310",
       "evals/go/chi-basic/eval/qual/otel-verify-organization-selection-preservation.json": "8de182becbe3845fc078e11a2acd154424df06e82096abdd55d42781ac21f1a8",
       "evals/go/chi-basic/eval/qual/otel-verify-report-fields.json": "fe234f15964decf9ae54c018114a5c1ce983a486307f007b11590b081a19f9dc",
