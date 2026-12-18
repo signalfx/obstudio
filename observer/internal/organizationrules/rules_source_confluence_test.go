@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestConfluenceLoadRepairsMissingConnectionsAndCredentials(t *testing.T) {
@@ -157,8 +159,8 @@ func TestDocumentRulesYAMLKeepsIndentedLiteralFences(t *testing.T) {
 		raw := strings.ReplaceAll(sourceRulesA, "text: Never log Authorization values.", "text: |-\n        Example:\n        "+fence)
 		content := fence + "yaml\n" + strings.TrimSpace(raw) + "\n" + fence
 		got, ok := documentRulesYAML(SourceDocument{Format: "md", Content: content})
-		if !ok || strings.TrimSpace(string(got)) != strings.TrimSpace(raw) {
-			t.Fatal("indented YAML literal was treated as a closing fence", fence, ok, string(got))
+		if !ok || strings.TrimSpace(got.YAML) != strings.TrimSpace(raw) {
+			t.Fatal("indented YAML literal was treated as a closing fence", fence, ok, got.YAML)
 		}
 	}
 }
@@ -180,7 +182,7 @@ func TestRemoteMarkdownFenceBoundariesPreserveRequirements(t *testing.T) {
 				if test.document {
 					content += "\n\nRequest logs must omit credentials.\n\n" + fence + "yaml\n" + strings.TrimSpace(sourceRulesA) + "\n" + test.finalClose
 				}
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "text/markdown")
 					_, _ = w.Write([]byte(content))
 				}))
@@ -434,7 +436,7 @@ func TestConfluenceRemoteRejectsIncompleteConversionsAndBadConfiguration(t *test
 		{"unresolved_input", Conversion{YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted", ByOutcome: map[string]int{"needs_input": 1}}}, "incomplete"},
 		{"unanswered_question", Conversion{YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted", ByOutcome: map[string]int{"ambiguous": 1}}}, "incomplete"},
 		{"unresolved_untrusted", Conversion{YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted"}, Requirements: []RequirementOutcome{{Outcome: "untrusted_instruction", Uncovered: []string{"Real requirement needs a safe excerpt"}}}}, "incomplete"},
-		{"invalid_yaml", Conversion{YAML: "not rules", Coverage: ConversionCoverage{Completeness: "accounted"}}, "remote rules are invalid"},
+		{"invalid_yaml", Conversion{YAML: "not rules", Coverage: ConversionCoverage{Completeness: "accounted"}}, "use apiVersion obstudio.rules/"},
 		{"no_requirements", Conversion{Status: "no_requirements", YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted"}}, "incomplete"},
 		{"unreadable", Conversion{YAML: sourceRulesA, Coverage: ConversionCoverage{Completeness: "accounted"}, Issues: []ConversionIssue{{Kind: "unreadable"}}}, "unread document content"},
 	}

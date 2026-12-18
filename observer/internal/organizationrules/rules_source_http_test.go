@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestRulesSourceURLRunBoundaries(t *testing.T) {
@@ -18,7 +19,7 @@ func TestRulesSourceURLRunBoundaries(t *testing.T) {
 	content.Store(sourceRulesA)
 	var status atomic.Int32
 	status.Store(http.StatusOK)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		if r.URL.Path != "/rules.yaml" {
 			t.Error(r.URL.Path)
@@ -71,7 +72,7 @@ func TestRulesSourceURLRunBoundaries(t *testing.T) {
 func TestRulesSourceURLInvalidResponses(t *testing.T) {
 	for _, content := range []string{"<html>Please sign in</html>", strings.Repeat("x", MaxBytes+1)} {
 		t.Run(content[:8], func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(content)) }))
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(content)) }))
 			defer server.Close()
 			workspace := NewWorkspace(t.TempDir())
 			_ = workspace.SetSource(SourceConfig{Mode: "remote", URL: server.URL + "/rules.yaml"})
@@ -102,7 +103,7 @@ func TestRemoteSourceSizeLimitsForURLAndPAT(t *testing.T) {
 		for _, test := range remoteSourceSizeCases() {
 			t.Run(mode+"/"+test.name, func(t *testing.T) {
 				content := sourceRulesA
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if mode == "pat" && r.Header.Get("PRIVATE-TOKEN") != "read-credential" {
 						t.Error("repository request lost its credential")
 					}
@@ -154,14 +155,14 @@ func TestRemoteSourceSizeLimitsForURLAndPAT(t *testing.T) {
 
 func TestRulesSourceURLAuthenticationAndRedirect(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_TOKEN", "test-token")
-	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	destination := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" || r.Header.Get("PRIVATE-TOKEN") != "" {
 			t.Error("credential forwarded to another origin")
 		}
 		_, _ = w.Write([]byte(sourceRulesA))
 	}))
 	defer destination.Close()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	origin := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("PRIVATE-TOKEN") != "test-token" {
 			t.Error("missing source credential")
 		}
@@ -203,7 +204,7 @@ func TestRulesDownloadLinks(t *testing.T) {
 func TestPlainURLSourceNeverUsesRepositoryCredentials(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_TOKEN", "repository-secret")
 	t.Setenv("OBSTUDIO_RULES_PROVIDER", "gitlab")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" || r.Header.Get("PRIVATE-TOKEN") != "" {
 			t.Error("plain URL received repository credentials")
 		}
@@ -239,7 +240,7 @@ func TestPlainURLSourceNeverUsesRepositoryCredentials(t *testing.T) {
 func TestRemoteRulesAreRecognizedByContentRegardlessOfFilename(t *testing.T) {
 	for _, name := range []string{"README.md", "telemetry-standards", "policy.txt", "custom.yaml"} {
 		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(sourceRulesA)) }))
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(sourceRulesA)) }))
 			defer server.Close()
 			workspace := NewWorkspace(t.TempDir())
 			workspace.RemoteDocumentConverter = func(context.Context, string, SourceDocument) (Conversion, error) {
@@ -260,7 +261,7 @@ func TestRemoteRulesAreRecognizedByContentRegardlessOfFilename(t *testing.T) {
 
 func TestRemoteMarkdownRulesBlockLoadsWithoutAgent(t *testing.T) {
 	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		_, _ = w.Write([]byte("```yaml\n" + sourceRulesA + "\n```"))
 	}))
@@ -285,7 +286,7 @@ func TestRemoteDocumentConversionFetchesOncePerRunAndUsesSelectedAgent(t *testin
 		t.Run(agent, func(t *testing.T) {
 			calls, conversions := 0, 0
 			content := "# Organization requirements\n\nNever log credentials."
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				if r.URL.Path != "/group/project/-/raw/main/README.md" || r.URL.Query().Get("ref_type") != "heads" {
 					t.Error(r.URL)
@@ -324,7 +325,7 @@ func TestRemoteDocumentConversionFetchesOncePerRunAndUsesSelectedAgent(t *testin
 }
 
 func TestRemoteDocumentSetupDoesNotReplaceRulesBeforeConversion(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("# Telemetry policy\nNever log credentials."))
 	}))
 	defer server.Close()
@@ -379,26 +380,67 @@ func TestMalformedRemoteRulesAreNotRewrittenAsDocuments(t *testing.T) {
 	if _, err := Validate([]byte(longGuidance + "[]\n")); err != nil {
 		t.Fatal("valid later-header control failed", err)
 	}
-	for _, raw := range []string{longGuidance + "[broken", "# Format: obstudio.rules/v1alpha5\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\napiVersion: \"\\\nobstudio.rules/v1alpha5\"\nrules: [broken", "version: &v obstudio.rules/v1alpha5\napiVersion: *v\nrules: [broken", "apiVersion: obstudio.rules/v1alpha5\nscope: organization\nscope: organization\nrules: []", "&policy\napiVersion: obstudio.rules/v1alpha5\nrules: [broken", "!!map\napiVersion: obstudio.rules/v1alpha5\nrules: [broken", "apiVersion: \"\\\nobstudio.rules/v1alpha5\"\nrules: [broken", "?\n  apiVersion\n: obstudio.rules/v1alpha5\nrules: [broken", "? apiVersion\n: obstudio.rules/v1alpha5\nrules: [broken", "? \"apiVersion\"\n: >-\n  obstudio.rules/v1alpha5\nrules: [broken", "apiVersion:\n  obstudio.rules/v1alpha5\nrules: [broken", "\"apiVersion\":\n  \"obstudio.rules/v1alpha5\"\nrules: [broken", "apiVersion: >-\n  obstudio.rules/v1alpha5\nrules: [broken", "{description: owner's guide, apiVersion: obstudio.rules/v1alpha4, rules: [broken", "apiVersion: 'obstudio.rules/v1alpha4\nrules: [broken", `{scope: organization, apiVersion: "obstudio.rules/v1alpha4`, "  scope: organization\n  apiVersion: obstudio.rules/v1alpha4\n  rules: [broken", "# { example marker\n{scope: organization, apiVersion: obstudio.rules/v1alpha4, rules: [broken", "description: |\n  Organization policy\napiVersion: obstudio.rules/v1alpha4\nrules: [broken", "{scope: organization, apiVersion: obstudio.rules/v1alpha4, rules: [broken", strings.Replace(sourceRulesA, "v1alpha4", "v999", 1), "apiVersion: obstudio.rules/v1alpha5\nrules: [broken", "scope: organization\napiVersion: obstudio.rules/v1alpha4\nrules: [broken", `{"scope":"organization","apiVersion":"obstudio.rules/v1alpha4","rules":[broken`, "# Policy\napiVersion: obstudio.rules/v1alpha4\nrules: [broken", "---\n# Policy\napiVersion: 'obstudio.rules/v1alpha5'\nrules: [broken", "\ufeff%YAML 1.2\n--- # Policy\napiVersion: obstudio.rules/v1alpha5\nrules: [broken"} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(raw)) }))
-		workspace := NewWorkspace(t.TempDir())
-		workspace.RemoteDocumentConverter = func(context.Context, string, SourceDocument) (Conversion, error) {
-			t.Fatalf("invalid rules were rewritten: %q", raw)
-			return Conversion{}, nil
-		}
-		_ = workspace.SetSource(SourceConfig{Mode: "remote", URL: server.URL + "/README.md", Agent: "codex"})
-		if _, err := workspace.Resolve(context.Background()); err == nil || failureCode(err) != "invalid_rules" {
-			t.Fatal(err)
-		}
-		server.Close()
+	for index, raw := range []string{longGuidance + "[broken",
+		sourceRulesA + "\n---\n```text\nAdditional notes\n```",
+		"apiVersion:\n  obstudio.rules/v1alpha5\nguidance: [{id: R1, text: 'Keep `service.name` stable.'}]\nrules: [broken",
+		"scope: organization\napiVersion: obstudio.rules/v1alpha5\nrules: [broken\n\n```text\nAdditional notes\n```",
+		"# YAML comments are allowed\n\napiVersion: obstudio.rules/v1alpha5\nrules: [broken",
+		"apiVersion: obstudio.rules/v1alpha5\nrules: [\n\n    unexpected indentation", "# Format: obstudio.rules/v1alpha5\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\n# Preamble\napiVersion: \"\\\nobstudio.rules/v1alpha5\"\nrules: [broken", "version: &v obstudio.rules/v1alpha5\napiVersion: *v\nrules: [broken", "apiVersion: obstudio.rules/v1alpha5\nscope: organization\nscope: organization\nrules: []", "&policy\napiVersion: obstudio.rules/v1alpha5\nrules: [broken", "!!map\napiVersion: obstudio.rules/v1alpha5\nrules: [broken", "apiVersion: \"\\\nobstudio.rules/v1alpha5\"\nrules: [broken", "?\n  apiVersion\n: obstudio.rules/v1alpha5\nrules: [broken", "? apiVersion\n: obstudio.rules/v1alpha5\nrules: [broken", "? \"apiVersion\"\n: >-\n  obstudio.rules/v1alpha5\nrules: [broken", "apiVersion:\n  obstudio.rules/v1alpha5\nrules: [broken", "\"apiVersion\":\n  \"obstudio.rules/v1alpha5\"\nrules: [broken", "apiVersion: >-\n  obstudio.rules/v1alpha5\nrules: [broken", "{description: owner's guide, apiVersion: obstudio.rules/v1alpha4, rules: [broken", "apiVersion: 'obstudio.rules/v1alpha4\nrules: [broken", `{scope: organization, apiVersion: "obstudio.rules/v1alpha4`, "  scope: organization\n  apiVersion: obstudio.rules/v1alpha4\n  rules: [broken", "# { example marker\n{scope: organization, apiVersion: obstudio.rules/v1alpha4, rules: [broken", "description: |\n  Organization policy\napiVersion: obstudio.rules/v1alpha4\nrules: [broken", "{scope: organization, apiVersion: obstudio.rules/v1alpha4, rules: [broken", strings.Replace(sourceRulesA, "v1alpha4", "v999", 1), "apiVersion: obstudio.rules/v1alpha5\nrules: [broken", "scope: organization\napiVersion: obstudio.rules/v1alpha4\nrules: [broken", `{"scope":"organization","apiVersion":"obstudio.rules/v1alpha4","rules":[broken`, "# Policy\napiVersion: obstudio.rules/v1alpha4\nrules: [broken", "---\n# Policy\napiVersion: 'obstudio.rules/v1alpha5'\nrules: [broken", "\ufeff%YAML 1.2\n--- # Policy\napiVersion: obstudio.rules/v1alpha5\nrules: [broken"} {
+		t.Run(fmt.Sprintf("case-%d", index), func(t *testing.T) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(raw)) }))
+			workspace := NewWorkspace(t.TempDir())
+			workspace.RemoteDocumentConverter = func(context.Context, string, SourceDocument) (Conversion, error) {
+				t.Fatalf("invalid rules were rewritten: %q", raw)
+				return Conversion{}, nil
+			}
+			if err := workspace.sourceWrite(ProjectPath, []byte(sourceRulesA)); err != nil {
+				t.Fatal(err)
+			}
+			cfg := SourceConfig{Mode: "remote", URL: server.URL + "/README.md", Agent: "codex"}
+			doc, err := workspace.SelectSource(context.Background(), cfg, "")
+			if err != nil || doc.Setup.Status != "invalid_rules" || doc.YAML != sourceRulesA {
+				t.Fatal(doc, err)
+			}
+			if _, parseErr := decodeRulesDocument([]byte(raw)); parseErr != nil && !strings.Contains(doc.SourceError, parseErr.Error()) {
+				t.Fatalf("parser error was omitted: %s", doc.SourceError)
+			}
+		})
+	}
+}
+
+func TestRemoteMalformedDeclaredYAMLOrJSONReportsSyntaxError(t *testing.T) {
+	for _, test := range []struct{ name, mediaType, content string }{
+		{"rules.json", "text/plain", `{"apiVersion":"obstudio.rules/v1alpha5","description":"Keep ` + "`service.name`" + ` stable","rules":[`},
+		{"rules", "application/yaml", "guidance: [{id: R1, text: 'Keep `service.name` stable.'}"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", test.mediaType)
+				_, _ = w.Write([]byte(test.content))
+			}))
+			workspace := NewWorkspace(t.TempDir())
+			workspace.RemoteDocumentConverter = func(context.Context, string, SourceDocument) (Conversion, error) {
+				t.Fatal("an invalid YAML or JSON file reached conversion")
+				return Conversion{}, nil
+			}
+			cfg := SourceConfig{Mode: "remote", Provider: "url", URL: server.URL + "/" + test.name, Agent: "codex"}
+			doc, err := workspace.SelectSource(context.Background(), cfg, "")
+			if err != nil || doc.Setup.Status != "invalid_rules" || !strings.Contains(doc.SourceError, "parse rules:") {
+				t.Fatal(doc, err)
+			}
+		})
 	}
 }
 
 func TestRemoteDocumentFormatsAndIllustrativeYAML(t *testing.T) {
 	for _, test := range []struct{ name, format, content string }{
-		{"policy.txt", "text", "Never log credentials."},
+		{"policy.txt", "text", "The following settings apply:\n\nEvery service must emit traces."},
+		{"policy.md", "md", "# Telemetry policy\n\nReview these requirements before release.\n\n- Metrics: record request duration."},
+		{"schema-overview.md", "md", "# Telemetry policy\n\nStudio uses the `obstudio.rules/v1alpha5` schema.\n\n- Metrics: record request duration."},
 		{"policy.html", "html", "<h1>Organization policy</h1><p>Never log credentials.</p>"},
-		{"README.md", "md", "# Rules format reference\n\n```yaml\n" + sourceRulesA + "```"},
+		{"README.md", "md", "# Rules format reference\n\n```yaml\n" + sourceRulesA + "```\n\nNever log credential values."},
+		{"nested.txt", "text", "example:\n  apiVersion: obstudio.rules/v1alpha4\n  rules: []"},
+		{"quoted.txt", "text", "description: \"Example: apiVersion: obstudio.rules/v1alpha4\""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			workspace := NewWorkspace(t.TempDir())
@@ -408,7 +450,7 @@ func TestRemoteDocumentFormatsAndIllustrativeYAML(t *testing.T) {
 				}
 				return Conversion{Status: "no_requirements", Coverage: ConversionCoverage{Completeness: "accounted"}}, nil
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(test.content)) }))
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(test.content)) }))
 			defer server.Close()
 			_ = workspace.SetSource(SourceConfig{Mode: "remote", URL: server.URL + "/" + test.name, Agent: "codex"})
 			if _, err := workspace.Resolve(context.Background()); err == nil || !strings.Contains(err.Error(), "no adopted telemetry requirements") {
@@ -419,7 +461,7 @@ func TestRemoteDocumentFormatsAndIllustrativeYAML(t *testing.T) {
 }
 
 func TestRemoteLoginPageRequestsConnectionInsteadOfRuleConversion(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/users/sign_in" {
 			http.Redirect(w, r, "/users/sign_in", http.StatusFound)
 			return
@@ -455,7 +497,7 @@ func TestRemoteAccessErrorsDistinguishSignInFromServiceFailures(t *testing.T) {
 		{"outage", 503, nil, "unavailable"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				for key, value := range tt.headers {
 					w.Header().Set(key, value)
 				}
@@ -477,7 +519,7 @@ func TestRemoteAccessErrorsDistinguishSignInFromServiceFailures(t *testing.T) {
 }
 
 func TestRemoteHTMLDocumentRedirectRemainsConvertible(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/document" {
 			http.Redirect(w, r, "/documents/current.html", http.StatusFound)
 			return
@@ -502,7 +544,7 @@ func TestRemoteRulesDoNotSendUnboundEnvironmentToken(t *testing.T) {
 				serverURL = "https://gitlab.com"
 			}
 			t.Setenv("OBSTUDIO_RULES_SERVER_URL", serverURL)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				for _, header := range []string{"Authorization", "PRIVATE-TOKEN", "JOB-TOKEN"} {
 					if r.Header.Get(header) != "" {
 						t.Errorf("unconfigured origin received %s", header)
@@ -520,19 +562,6 @@ func TestRemoteRulesDoNotSendUnboundEnvironmentToken(t *testing.T) {
 				t.Fatalf("public rules without a bound credential did not load: %v", err)
 			}
 		})
-	}
-}
-
-func TestRulesDetectionDoesNotPromoteNestedOrQuotedExamples(t *testing.T) {
-	for _, text := range []string{"description: \"Example:\n?\n  apiVersion\n: obstudio.rules/v1alpha5\"\nbroken: [", "description: \"Example:\napiVersion: obstudio.rules/v1alpha5\n\"\n", "description: \"Example:\napiVersion: obstudio.rules/v1alpha5\n\"\nbroken: [",
-		"description: |\n  apiVersion: obstudio.rules/v1alpha4\n  rules: [broken",
-		`{example: {apiVersion: obstudio.rules/v1alpha4}, broken: [`,
-		`{description: 'apiVersion: obstudio.rules/v1alpha4', broken: [`,
-		"Read this policy.\napiVersion: obstudio.rules/v1alpha4\nrules: [broken",
-	} {
-		if looksLikeRulesFile([]byte(text)) {
-			t.Fatalf("example promoted to rules: %s", text)
-		}
 	}
 }
 
@@ -560,7 +589,7 @@ func TestExtensionlessHTMLUsesDocumentReader(t *testing.T) {
 				}
 				return Conversion{Status: "draft", Issues: issues, Coverage: ConversionCoverage{Completeness: "partial", Unreadable: len(issues)}}, nil
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if !strings.Contains(req.Header.Get("Accept"), "text/html") {
 					w.WriteHeader(http.StatusNotAcceptable)
 					return
@@ -600,7 +629,7 @@ func TestSourceConversionCommitTracksTheStoredStudioDraft(t *testing.T) {
 			workspace.RemoteDocumentConverter = func(context.Context, string, SourceDocument) (Conversion, error) {
 				return Conversion{YAML: sourceRulesA, Status: "needs_review", Coverage: ConversionCoverage{Completeness: completeness}}, nil
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("Never log credentials.")) }))
+			server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("Never log credentials.")) }))
 			defer server.Close()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

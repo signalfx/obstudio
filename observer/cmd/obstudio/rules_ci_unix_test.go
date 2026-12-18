@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -13,12 +12,14 @@ import (
 	"time"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestRulesCIInterruptHelper(t *testing.T) {
 	if os.Getenv("OBSTUDIO_TEST_CI_INTERRUPT") != "1" {
 		return
 	}
+	ruletest.InstallFromEnvironment(t)
 	os.Args = []string{"obstudio", "rules", "ci", "--candidate", os.Getenv("CI_TEST_CANDIDATE"), "--protected-root", os.Getenv("CI_TEST_PROTECTED"), "--revision", os.Getenv("CI_TEST_REVISION")}
 	main()
 	os.Exit(0)
@@ -27,7 +28,7 @@ func TestRulesCIInterruptHelper(t *testing.T) {
 func TestRulesCIInterruptCancelsRemoteFetch(t *testing.T) {
 	project, protected, revision := basicCIFixture(t)
 	started := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case started <- struct{}{}:
 		default:
@@ -44,6 +45,7 @@ func TestRulesCIInterruptCancelsRemoteFetch(t *testing.T) {
 	}
 	command := exec.Command(binary, "-test.run=^TestRulesCIInterruptHelper$")
 	command.Env = append(os.Environ(), "OBSTUDIO_TEST_CI_INTERRUPT=1", "CI_TEST_CANDIDATE="+project, "CI_TEST_PROTECTED="+protected, "CI_TEST_REVISION="+revision)
+	command.Env = append(command.Env, ruletest.ServerEnv(server)...)
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
 	if err := command.Start(); err != nil {
