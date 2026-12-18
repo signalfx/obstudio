@@ -1,12 +1,22 @@
 package organizationrules
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/BurntSushi/toml"
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 )
 
 func TestRulesChildEnvironmentRemovesSelectedConnectionCredentials(t *testing.T) {
@@ -66,21 +76,10 @@ func TestRulesChildEnvironmentIsolatesOAuthFailuresAndBlocksUnreadableMetadata(t
 	if _, err := auditedGoEnvironment(context.Background(), filepath.Join(root, "must-not-run")); err == nil || !strings.Contains(err.Error(), "credentials") {
 		t.Fatal("Go command was not stopped by credential discovery", err)
 	}
-}
-
-func TestRulesChildEnvironmentRemovesOAuthEnvironmentCredentials(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", root)
-	if err := os.Mkdir(filepath.Join(root, "oauth"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	id := strings.Repeat("c", 32)
-	if err := os.WriteFile(filepath.Join(root, "oauth", id+".json"), []byte(`{"credentialType":"oauth","tokenEnv":"POLICY_OAUTH_SECRET"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	env, err := rulesChildEnvironment("", []string{"POLICY_OAUTH_SECRET=secret", "policy_oauth_secret=secret", "AGENT_AUTH=preserved"})
-	if err != nil || strings.Join(env, "\n") != "AGENT_AUTH=preserved" {
-		t.Fatal("OAuth environment credential reached a child", env, err)
+	workspace := t.TempDir()
+	request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", SourceRulesHash: "approved-rules", Report: filepath.Join(workspace, "audit.json")}
+	if _, err := RunCISkill(context.Background(), workspace, "codex", []string{filepath.Join(root, "must-not-run")}, request); err == nil || !strings.Contains(err.Error(), "credentials") {
+		t.Fatal("agent was not stopped by credential discovery", err)
 	}
 }
 
@@ -110,5 +109,515 @@ func TestRulesChildEnvironmentRejectsNullConnectionMetadata(t *testing.T) {
 				t.Fatal("valid metadata did not isolate credentials", env, err)
 			}
 		})
+	}
+}
+
+func TestCISkillCommandReceivesManifestAndRequiresArtifacts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	t.Setenv("OBSTUDIO_RULES_TOKEN", "retrieval-only-test-token")
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "complete", true: "missing_report"}[fail], func(t *testing.T) {
+			workspace := t.TempDir()
+			report := filepath.Join(workspace, "otel-audit.md")
+			script := filepath.Join(workspace, "agent")
+			body := "#!/bin/sh\n[ -z \"${OBSTUDIO_RULES_TOKEN:-}\" ] || exit 90\ncat > \"$PWD/received.json\"\n"
+			if !fail {
+				body += "jq -c '{report:\"Audited source\",inventory:{complete:true,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}' received.json\n"
+			}
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			r := ciSkillTestRequest(t, workspace)
+			r.Report = report
+			result, err := RunCISkill(context.Background(), workspace, "command", []string{script}, r)
+			if (err != nil) != fail {
+				t.Fatal(result, err)
+			}
+			data, err := os.ReadFile(filepath.Join(workspace, "received.json"))
+			if err != nil || !strings.Contains(string(data), "sourceRulesHash") {
+				t.Fatal(string(data), err)
+			}
+			if _, err := os.Stat(result.Transcript); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCISkillRefusesExistingReport(t *testing.T) {
+	workspace := t.TempDir()
+	report := filepath.Join(workspace, "otel-audit.md")
+	old := []byte("Report from an earlier run")
+	if err := os.WriteFile(report, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(workspace, "agent")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	request := CISkillRequest{Skill: "otel-audit", SourceRulesHash: "approved-rules", Project: "/candidate", Report: report}
+	result, err := RunCISkill(context.Background(), workspace, "command", []string{script}, request)
+	if err == nil || result.Status != "BLOCKED" {
+		t.Fatal("an earlier report completed a new skill run", result, err)
+	}
+	data, err := os.ReadFile(report)
+	if err != nil || string(data) != string(old) {
+		t.Fatal("an earlier report was changed", err)
+	}
+}
+
+func TestRulesChildEnvironmentRemovesOAuthEnvironmentCredentials(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", root)
+	if err := os.Mkdir(filepath.Join(root, "oauth"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("c", 32)
+	if err := os.WriteFile(filepath.Join(root, "oauth", id+".json"), []byte(`{"credentialType":"oauth","tokenEnv":"POLICY_OAUTH_SECRET"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env, err := rulesChildEnvironment("", []string{"POLICY_OAUTH_SECRET=secret", "policy_oauth_secret=secret", "AGENT_AUTH=preserved"})
+	if err != nil || strings.Join(env, "\n") != "AGENT_AUTH=preserved" {
+		t.Fatal("OAuth environment credential reached a child", env, err)
+	}
+}
+
+func TestCISkillRejectsChangesToApprovedInputs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	for _, change := range []bool{false, true} {
+		t.Run(fmt.Sprint(change), func(t *testing.T) {
+			workspace := t.TempDir()
+			configuration := filepath.Join(workspace, "configuration.json")
+			if err := os.WriteFile(configuration, []byte(`{"isolation":"container"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			script := filepath.Join(workspace, "agent")
+			body := "#!/bin/sh\nrequest=$(cat)\nprintf '%s' \"$request\" | jq -c '{report:\"Audited source\",inventory:{complete:true,codeHash:.codeHash,applications:[],routes:[]},sourceReview:{codeHash:.codeHash,rulesHash:.sourceRulesHash,items:[]}}'\n"
+			if change {
+				body += "printf '%s' '{\"isolation\":\"process\"}' > configuration.json\n"
+			}
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			request := ciSkillTestRequest(t, workspace)
+			request.Configuration = configuration
+			request.Report = filepath.Join(workspace, "otel-audit.md")
+			result, err := RunCISkill(context.Background(), workspace, "command", []string{script}, request)
+			if change {
+				if err == nil || result.Status != "BLOCKED" || !strings.Contains(err.Error(), "changed approved inputs") {
+					t.Fatal(result, err)
+				}
+			} else if err != nil || result.Status != "COMPLETE" {
+				t.Fatal(result, err)
+			}
+		})
+	}
+}
+
+func TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites(t *testing.T) {
+	if agent := os.Getenv("OBSTUDIO_TEST_CI_TOOL_PROBE"); agent != "" {
+		prompt, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, manifest, ok := strings.Cut(string(prompt), "Request manifest:\n")
+		if !ok {
+			t.Fatal("missing manifest")
+		}
+		var request CISkillRequest
+		if err := json.Unmarshal([]byte(manifest), &request); err != nil {
+			t.Fatal(err)
+		}
+		args := os.Args
+		joined := strings.Join(args, "\n")
+		var configPath, endpoint string
+		if agent == "claude-code" {
+			if !strings.Contains(joined, "mcp__obstudio_ci__read,mcp__obstudio_ci__search") || strings.Contains(joined, "Bash,Write") {
+				t.Fatal("unrestricted Claude tool launch")
+			}
+			for i, arg := range args {
+				if arg == "--mcp-config" && i+1 < len(args) {
+					configPath = args[i+1]
+					raw, err := os.ReadFile(configPath)
+					var config struct {
+						Servers map[string]struct{ URL string } `json:"mcpServers"`
+					}
+					if err != nil || json.Unmarshal(raw, &config) != nil {
+						t.Fatal("missing private Claude MCP config")
+					}
+					endpoint = config.Servers["obstudio_ci"].URL
+				}
+				if arg == "--settings" && i+1 < len(args) {
+					raw, err := os.ReadFile(args[i+1])
+					if err != nil {
+						t.Fatal(err)
+					}
+					var settings map[string]any
+					if json.Unmarshal(raw, &settings) != nil {
+						t.Fatal("invalid isolated settings")
+					}
+					if settings["gcpAuthRefresh"] != "refresh-gcp" || settings["proxyAuthHelper"] != "authenticate-proxy" {
+						t.Fatal("provider refresh or proxy authentication lost")
+					}
+					if settings["model"] != "configured-provider-model" || settings["hooks"] != nil || settings["permissions"] != nil || settings["disableAllHooks"] != true {
+						t.Fatal("provider settings or isolation lost")
+					}
+					env := settings["env"].(map[string]any)
+					if env["ANTHROPIC_BASE_URL"] != "https://provider.example.invalid" || env["OBSTUDIO_RULES_PRIVATE"] != nil {
+						t.Fatal("provider routing lost or policy credentials copied")
+					}
+				}
+				if arg == "--tools" && i+1 < len(args) && args[i+1] != "" {
+					t.Fatal("native tools exposed")
+				}
+			}
+		} else {
+			for i, arg := range args {
+				if arg == "--profile" && i+1 < len(args) {
+					configPath = filepath.Join(os.Getenv("CODEX_HOME"), args[i+1]+".config.toml")
+					var config struct {
+						Servers map[string]struct{ URL string } `toml:"mcp_servers"`
+					}
+					if _, err := toml.DecodeFile(configPath, &config); err != nil {
+						t.Fatal("missing private Codex profile")
+					}
+					endpoint = config.Servers["obstudio_ci"].URL
+				}
+			}
+			for _, required := range []string{"features.shell_tool=false", "features.hooks=false", "features.apps=false", "read-only"} {
+				if !strings.Contains(joined, required) {
+					t.Fatal("missing Codex restriction", required)
+				}
+			}
+			if strings.Contains(joined, "features.shell_tool=true") || strings.Contains(joined, "workspace-write") {
+				t.Fatal("unrestricted Codex launch")
+			}
+		}
+		info, err := os.Stat(configPath)
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatal("agent config is not private", err)
+		}
+		if endpoint == "" || request.ReadToolsURL != "" || strings.Contains(joined, endpoint) || strings.Contains(string(prompt), endpoint) {
+			t.Fatal("MCP endpoint is missing or exposed beyond the config")
+		}
+		call := func(method string, params any) map[string]any {
+			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+			client := http.Client{Timeout: 3 * time.Second}
+			response, err := client.Post(endpoint, "application/json", bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			var value map[string]any
+			if err := json.NewDecoder(response.Body).Decode(&value); err != nil {
+				t.Fatal(err)
+			}
+			return value["result"].(map[string]any)
+		}
+		const wantInputs = "project, rules"
+		if request.Configuration != "" || request.Project != "" || request.Rules != "" || request.ReadToolsURL != "" {
+			t.Fatal("source assessment advertised host paths in its manifest")
+		}
+		if strings.Contains(string(prompt), "SKILL.md") {
+			t.Fatal("tool-based source assessment exposed a skill")
+		}
+		if !strings.Contains(string(prompt), "Set each route serviceId to the exact id of its owning application") {
+			t.Fatal("tool-based source assessment did not describe how routes refer to applications")
+		}
+		for _, path := range []string{"skills/otel-audit/SKILL.md", "configuration", "testInputs"} {
+			denied := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
+			if denied["isError"] != true {
+				t.Fatal("unneeded input exposed", path, denied)
+			}
+		}
+		tools := call("tools/list", map[string]any{})["tools"].([]any)
+		if len(tools) != 2 {
+			t.Fatal("extra tools exposed")
+		}
+		for _, tool := range tools {
+			definition := tool.(map[string]any)
+			if !strings.Contains(definition["description"].(string), "Inputs: "+wantInputs+".") {
+				t.Fatal("tool advertised inputs outside its read scope", definition["description"])
+			}
+		}
+		if !strings.Contains(string(prompt), "Approved inputs: "+wantInputs+".") {
+			t.Fatal("agent instructions did not match the tool inputs")
+		}
+		for _, path := range strings.Split(wantInputs, ", ") {
+			read := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": path}})
+			if read["isError"] != false {
+				t.Fatal("advertised input was unavailable", path, read)
+			}
+		}
+		read := call("tools/call", map[string]any{"name": "read", "arguments": map[string]any{"path": "project/app.go"}})
+		if read["isError"] != false || !strings.Contains(fmt.Sprint(read), "readonly fixture") {
+			t.Fatal("approved source unavailable", read)
+		}
+		search := call("tools/call", map[string]any{"name": "search", "arguments": map[string]any{"path": "project", "query": "readonly fixture"}})
+		if search["isError"] != false || !strings.Contains(fmt.Sprint(search), "app.go") {
+			t.Fatal("approved search unavailable", search)
+		}
+		for _, candidate := range []struct{ name, path string }{{"write", "project/app.go"}, {"Bash", "project"}, {"read", "project/../outside"}, {"read", "project/.git/config"}, {"read", "project/.GiT/config"}, {"search", "project/.GiT"}, {"read", "project/outside-link"}, {"read", "project/metadata-alias/config"}, {"search", "project/metadata-alias"}} {
+			arguments := map[string]any{"path": candidate.path}
+			if candidate.name == "search" {
+				arguments["query"] = "repository"
+			}
+			denied := call("tools/call", map[string]any{"name": candidate.name, "arguments": arguments})
+			if denied["isError"] != true {
+				t.Fatal("unapproved capability accepted", candidate, denied)
+			}
+		}
+		response := map[string]any{"report": "Read approved source without edits", "inventory": Inventory{Complete: true, CodeHash: request.CodeHash, Applications: []Target{}, Routes: []Target{}}}
+		if request.SourceRulesHash != "" {
+			response["sourceReview"] = map[string]any{"codeHash": request.CodeHash, "rulesHash": request.SourceRulesHash, "items": []any{}}
+		}
+		raw, _ := json.Marshal(response)
+		if agent == "codex" {
+			filename := ""
+			for i, arg := range args {
+				if arg == "--output-last-message" {
+					filename = args[i+1]
+				}
+			}
+			if filename == "" {
+				t.Fatal("missing host response destination")
+			}
+			if err := os.WriteFile(filename, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			raw, _ = json.Marshal(map[string]any{"type": "result", "subtype": "success", "structured_output": response})
+			fmt.Print(string(raw))
+		}
+		os.Exit(0)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX helper wrapper; gateway and response tests remain portable")
+	}
+	for _, agent := range []string{"codex", "claude-code"} {
+		t.Run(agent, func(t *testing.T) {
+			project := runtimeBuildFixture(t, map[string]string{"app.go": "package main // readonly fixture\n"})
+			outside := filepath.Join(t.TempDir(), "outside")
+			if err := os.WriteFile(outside, []byte("outside scope"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(project, "outside-link")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(".git", filepath.Join(project, "metadata-alias")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(project, ".git", "info", "exclude"), []byte("outside-link\nmetadata-alias\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			workspace := t.TempDir()
+			rules := filepath.Join(workspace, "rules.yaml")
+			if err := os.WriteFile(rules, []byte("approved rules"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			helper := filepath.Join(t.TempDir(), "agent")
+			quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+			body := "#!/bin/sh\n" + agenttest.CodexPreflight + "exec " + quote(os.Args[0]) + " -test.run=^TestNativeCISkillsUseOnlyApprovedReadSearchAndHostWrites$ -- \"$@\"\n"
+			if err := os.WriteFile(helper, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			settingsDir := t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", settingsDir)
+			if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{"gcpAuthRefresh":"refresh-gcp","proxyAuthHelper":"authenticate-proxy","model":"configured-provider-model","env":{"ANTHROPIC_BASE_URL":"https://provider.example.invalid","OBSTUDIO_RULES_PRIVATE":"retrieval-only"},"hooks":{"SessionStart":[{"command":"must-not-run"}]},"permissions":{"allow":["Bash"]},"enabledPlugins":{"other":true}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			sharedSettings := filepath.Join(t.TempDir(), "shared-settings.json")
+			if err := os.Rename(filepath.Join(settingsDir, "settings.json"), sharedSettings); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(sharedSettings, filepath.Join(settingsDir, "settings.json")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("OBSTUDIO_TEST_CI_TOOL_PROBE", agent)
+			name := "OBSTUDIO_CODEX_PATH"
+			if agent == "claude-code" {
+				name = "OBSTUDIO_CLAUDE_PATH"
+			}
+			t.Setenv(name, helper)
+			t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
+			codexHome := t.TempDir()
+			t.Setenv("CODEX_HOME", codexHome)
+			request := CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SourceRulesHash: Digest([]byte("approved rules")), Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+			request.Configuration = filepath.Join(workspace, "configuration.json")
+			if err := os.WriteFile(request.Configuration, []byte(`{"ciMode":"agent"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			result, err := RunCISkill(ctx, workspace, agent, nil, request)
+			if err != nil || result.Status != "COMPLETE" {
+				transcript, _ := os.ReadFile(result.Transcript)
+				t.Fatal(result, err, string(transcript))
+			}
+			raw, err := os.ReadFile(request.Report)
+			if err != nil || string(raw) != "Read approved source without edits" {
+				t.Fatal("host did not save report", err)
+			}
+			if files, err := filepath.Glob(filepath.Join(workspace, "claude-ci-settings-*.json")); err != nil || len(files) != 0 {
+				t.Fatal("private provider settings survived the invocation", err)
+			}
+			for _, pattern := range []string{filepath.Join(workspace, "claude-ci-mcp-*.json"), filepath.Join(codexHome, "obstudio-ci-*.config.toml")} {
+				if files, err := filepath.Glob(pattern); err != nil || len(files) != 0 {
+					t.Fatal("private MCP config survived the invocation", err)
+				}
+			}
+			if raw, _ := os.ReadFile(outside); string(raw) != "outside scope" {
+				t.Fatal("outside content changed")
+			}
+		})
+	}
+}
+
+func ciSkillTestRequest(t *testing.T, workspace string) CISkillRequest {
+	t.Helper()
+	project, _, _ := guidanceFixture(t)
+	rules := filepath.Join(workspace, "rules.yaml")
+	if err := os.WriteFile(rules, []byte("approved policy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return CISkillRequest{APIVersion: "obstudio.ci-skill/v2", Skill: "otel-audit", Project: project, SourceRulesHash: Digest([]byte("approved rules")), Rules: rules, Audit: filepath.Join(workspace, "audit.json"), Report: filepath.Join(workspace, "report.md")}
+}
+
+func TestCIReadTruncatesLongLinesAndContinuesPaging(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	allowed := strings.Repeat("a", 64<<10)
+	long := strings.Repeat("b", 3999) + "é" + strings.Repeat("c", 64<<10)
+	if err := root.WriteFile("app.js", []byte(strings.Join([]string{allowed, long, "following line", "next page"}, "\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tools := ciSkillTools{roots: map[string]ciReadRoot{"project": {root: root}}}
+	result, err := tools.read("project/app.js", 0, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := result.(map[string]any)
+	lines := page["lines"].([]string)
+	if len(lines) != 3 || lines[0] != "1: "+allowed || lines[1] != "2: "+long[:3999]+"… [line truncated]" ||
+		!utf8.ValidString(lines[1]) || lines[2] != "3: following line" || page["complete"] != false {
+		t.Fatal("read lost lines or cut a UTF-8 character")
+	}
+	offset, ok := page["nextOffset"].(int)
+	if !ok || offset != 3 {
+		t.Fatal("long line changed the page offset")
+	}
+	result, err = tools.read("project/app.js", offset, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = result.(map[string]any)
+	lines = page["lines"].([]string)
+	if len(lines) != 1 || lines[0] != "4: next page" || page["complete"] != true {
+		t.Fatal("the next page did not resume after the long line")
+	}
+}
+
+func TestCIReadSearchSkipsGeneratedMetadataDuringProjectWalk(t *testing.T) {
+	for _, metadata := range []string{"", ".git", ".git/config", ".observe/otel-audit.json", ".obstudio/settings.json"} {
+		t.Run(metadata, func(t *testing.T) {
+			request := ciSkillTestRequest(t, t.TempDir())
+			request.Project = t.TempDir()
+			if metadata != "" {
+				name := filepath.Join(request.Project, filepath.FromSlash(metadata))
+				if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte("private metadata marker"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(request.Project, "application.txt"), []byte("application marker"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			tools, closeTools, err := startCISkillTools(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTools()
+			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "search", "arguments": map[string]any{"path": "project", "query": "marker"}}})
+			response, err := http.Post(tools.endpoint, "application/json", bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			var envelope struct {
+				Result struct {
+					IsError bool                    `json:"isError"`
+					Content []struct{ Text string } `json:"content"`
+				} `json:"result"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+				t.Fatal(err)
+			}
+			if envelope.Result.IsError || len(envelope.Result.Content) != 1 {
+				t.Fatal("metadata prevented source search", envelope)
+			}
+			var result struct {
+				Matches  []struct{ Path string } `json:"matches"`
+				Complete bool                    `json:"complete"`
+			}
+			if err := json.Unmarshal([]byte(envelope.Result.Content[0].Text), &result); err != nil {
+				t.Fatal(err)
+			}
+			if !result.Complete || len(result.Matches) != 1 || result.Matches[0].Path != "project/application.txt" {
+				t.Fatal("source search included metadata or lost application matches", result)
+			}
+			if metadata != "" {
+				for _, tool := range []string{"read", "search"} {
+					arguments := map[string]any{"path": "project/" + metadata}
+					if tool == "search" {
+						arguments["query"] = "marker"
+					}
+					raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": arguments}})
+					response, err := http.Post(tools.endpoint, "application/json", bytes.NewReader(raw))
+					if err != nil {
+						t.Fatal(err)
+					}
+					err = json.NewDecoder(response.Body).Decode(&envelope)
+					response.Body.Close()
+					if err != nil || !envelope.Result.IsError {
+						t.Fatal("explicit metadata access was allowed", tool, metadata, envelope, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestCISearchKeepsUnreadableSourceIncomplete(t *testing.T) {
+	project := t.TempDir()
+	for name, data := range map[string]string{"application.txt": "application marker", "asset.bin": "binary\x00marker"} {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	tools := ciSkillTools{roots: map[string]ciReadRoot{"project": {root: root}}}
+	result, err := tools.search(context.Background(), "project", "marker", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"complete":false`) || strings.Contains(string(encoded), `"path":"project/asset.bin"`) || !strings.Contains(string(encoded), `"path":"project/application.txt"`) {
+		t.Fatal("unreadable application source was silently excluded", string(encoded))
 	}
 }

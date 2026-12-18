@@ -267,6 +267,7 @@ func (w *Workspace) SelectSource(ctx context.Context, cfg SourceConfig, baseURL 
 		w.SetConversionContext(ctx, *converted)
 		storedConversion = converted
 	}
+	selectedOrigin := doc.RulesSource
 	if loadErr == nil && doc.Exists {
 		if err := ctx.Err(); err != nil {
 			loadErr = err
@@ -294,7 +295,8 @@ func (w *Workspace) SelectSource(ctx context.Context, cfg SourceConfig, baseURL 
 				return Document{}, err
 			}
 			if cfg.Mode == "remote" && doc.Exists {
-				_, loadErr = w.activateSourceLocked(cfg, doc, *doc.RulesSource)
+				doc.RulesSource = selectedOrigin
+				_, loadErr = w.activateSourceLocked(cfg, doc, *selectedOrigin)
 				if loadErr != nil {
 					if err := w.restoreSourceSettings(previous); err != nil {
 						return Document{}, err
@@ -428,34 +430,77 @@ func (w *Workspace) snapshotDocument(d Document, source *RulesSource) (Document,
 	if len(d.Diagnostics) > 0 {
 		return d, setupFailure("invalid_rules", "organization rules are invalid")
 	}
+	raw := []byte(d.YAML)
 	d.RulesSource = source
 	root, err := os.OpenRoot(w.Root)
 	if err != nil {
 		return d, err
 	}
 	defer root.Close()
-	if err = root.MkdirAll(".obstudio/rules-runs", 0700); err != nil {
+	const snapshots = ".obstudio/rules-runs"
+	if err = root.MkdirAll(snapshots, 0700); err != nil {
 		return d, err
 	}
-	dir := ".obstudio/rules-runs/run-" + rand.Text()
-	err = root.Mkdir(dir, 0700)
+	sourceID := snapshotSourceID(source)
+	dir := snapshots + "/run-" + Digest([]byte(d.Hash+sourceID))
+	reuse := func() (Document, error) {
+		saved, err := readSourceFile(root, dir+"/rules.yaml", MaxBytes)
+		if err != nil {
+			return d, err
+		}
+		metadata, err := readSourceFile(root, dir+"/rules.yaml.source.json", len(sourceID)+64)
+		if err != nil {
+			return d, err
+		}
+		var stored *RulesSource
+		if !bytes.Equal(saved, raw) || json.Unmarshal(metadata, &stored) != nil || snapshotSourceID(stored) != sourceID {
+			return d, errors.New("saved rules copy differs from the selected rules or source")
+		}
+		d.Path = w.RootPath(dir + "/rules.yaml")
+		d.RulesSource = stored
+		return d, nil
+	}
+	if _, err = root.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
+			return d, err
+		}
+		return reuse()
+	}
+
+	metadata, err := json.Marshal(source)
 	if err != nil {
 		return d, err
 	}
-	run, err := root.OpenRoot(dir)
-	if err != nil {
+	staging := snapshots + "/.pending-" + rand.Text()
+	if err = root.Mkdir(staging, 0700); err != nil {
 		return d, err
 	}
-	defer run.Close()
+	defer root.RemoveAll(staging)
+	if err = root.WriteFile(staging+"/rules.yaml", raw, 0600); err != nil {
+		return d, err
+	}
+	if err = root.WriteFile(staging+"/rules.yaml.source.json", metadata, 0600); err != nil {
+		return d, err
+	}
+	if err = root.Rename(staging, dir); err != nil {
+		if _, statErr := root.Lstat(dir); statErr == nil {
+			// Another resolver can publish the same complete snapshot first.
+			return reuse()
+		}
+		return d, err
+	}
 	d.Path = w.RootPath(dir + "/rules.yaml")
-	if err = run.WriteFile("rules.yaml", []byte(d.YAML), 0600); err != nil {
-		return d, err
-	}
-	metadata, _ := json.Marshal(d.RulesSource)
-	if err = run.WriteFile("rules.yaml.source.json", metadata, 0600); err != nil {
-		return d, err
-	}
 	return d, nil
+}
+
+func snapshotSourceID(source *RulesSource) string {
+	if source == nil {
+		return "null"
+	}
+	stable := *source
+	stable.FetchedAt = time.Time{}
+	data, _ := json.Marshal(stable)
+	return string(data)
 }
 
 func (w *Workspace) RootPath(name string) string {
@@ -601,6 +646,10 @@ func (w *Workspace) sourceRead(name string, limit int) ([]byte, error) {
 		return nil, err
 	}
 	defer root.Close()
+	return readSourceFile(root, name, limit)
+}
+
+func readSourceFile(root *os.Root, name string, limit int) ([]byte, error) {
 	f, err := openReadOnlyFile(root, name)
 	if err != nil {
 		return nil, err

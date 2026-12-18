@@ -59,32 +59,37 @@ func digestLinkedSource(root *os.Root, name string, digests sourceDigests) (stri
 
 // SourceFileInfo resolves inside root and identifies generated metadata targets.
 func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
+	info, _, excluded, err := sourceFileInfo(root, name)
+	return info, excluded, err
+}
+
+func sourceFileInfo(root *os.Root, name string) (os.FileInfo, string, bool, error) {
 	info, err := root.Stat(name)
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	base, err := filepath.EvalSymlinks(root.Name())
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	target, err := filepath.EvalSymlinks(filepath.Join(base, name))
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	relative, err := filepath.Rel(base, target)
 	if err != nil || !filepath.IsLocal(relative) {
-		return nil, false, errors.New("linked source escapes application directory")
+		return nil, "", false, errors.New("linked source escapes application directory")
 	}
 	relative = filepath.ToSlash(relative)
 	if excludedSourcePath(relative) {
-		return info, true, nil
+		return info, relative, true, nil
 	}
 	component, _, nested := strings.Cut(relative, "/")
 	ancestor := info
 	if nested {
 		ancestor, err = root.Stat(filepath.FromSlash(component))
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
 	}
 	// Case aliases may name the same metadata directory on one filesystem and
@@ -92,10 +97,10 @@ func SourceFileInfo(root *os.Root, name string) (os.FileInfo, bool, error) {
 	for _, metadata := range []string{".observe", ".obstudio", ".git"} {
 		entry, err := root.Lstat(metadata)
 		if err == nil && entry.Mode()&os.ModeSymlink == 0 && os.SameFile(ancestor, entry) {
-			return info, true, nil
+			return info, relative, true, nil
 		}
 	}
-	return info, false, nil
+	return info, relative, false, nil
 }
 
 func excludedSourcePath(name string) bool {
@@ -108,6 +113,11 @@ func excludedSourcePath(name string) bool {
 }
 
 func MergeSection(path, section string, value any, roots ...string) error {
+	return MergeSections(path, map[string]any{section: value}, roots...)
+}
+
+// MergeSections publishes related sections through one pinned report directory.
+func MergeSections(path string, sections map[string]any, roots ...string) error {
 	report, err := openReportPath(path, true, roots...)
 	if err != nil {
 		return err
@@ -123,12 +133,17 @@ func MergeSection(path, section string, value any, roots ...string) error {
 			return fmt.Errorf("read existing report: %w", err)
 		}
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return err
+	if document == nil {
+		return errors.New("report must contain a JSON object")
 	}
-	document[section] = encoded
-	encoded, err = json.MarshalIndent(document, "", "  ")
+	for section, value := range sections {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		document[section] = encoded
+	}
+	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -149,6 +164,18 @@ func ReportRoot(project, path string) string {
 	relative, err := filepath.Rel(projectRoot, absolute)
 	if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return projectRoot
+	}
+	if projectInfo, err := os.Stat(projectRoot); err == nil {
+		volumeRoot := filepath.VolumeName(absolute) + string(filepath.Separator)
+		ancestor := volumeRoot
+		directory := strings.TrimPrefix(filepath.Dir(absolute), volumeRoot)
+		// Match directory identity before inspecting application-owned children.
+		for _, part := range strings.Split(directory, string(filepath.Separator)) {
+			ancestor = filepath.Join(ancestor, part)
+			if info, err := os.Stat(ancestor); err == nil && os.SameFile(projectInfo, info) {
+				return ancestor
+			}
+		}
 	}
 	return filepath.Dir(absolute)
 }
@@ -328,8 +355,10 @@ func checkReportDirectory(path string) error {
 
 type ApplicationInput struct {
 	Service      string `json:"service,omitempty"`
+	Image        string `json:"image,omitempty"`
 	GoPackage    string `json:"goPackage,omitempty"`
 	artifact     string
+	container    *containerApplication
 	Command      []string          `json:"command"`
 	Env          map[string]string `json:"env"`
 	ShutdownPath string            `json:"shutdownPath"`
@@ -383,11 +412,16 @@ type TestInputs struct {
 }
 
 type RuntimeConfig struct {
-	Isolation      string `json:"isolation"`
-	GoBinary       string `json:"goBinary,omitempty"`
-	Sampling       string `json:"sampling"`
-	TimeoutSeconds int    `json:"timeoutSeconds"`
-	ReviewAgent    string `json:"reviewAgent,omitempty"`
+	Isolation             string   `json:"isolation"`
+	GoBinary              string   `json:"goBinary,omitempty"`
+	Sampling              string   `json:"sampling"`
+	TimeoutSeconds        int      `json:"timeoutSeconds"`
+	ReviewedRemovedRoutes []string `json:"reviewedRemovedRoutes,omitempty"`
+	ReviewAgent           string   `json:"reviewAgent,omitempty"`
+	CIMode                string   `json:"ciMode,omitempty"`
+	CIGate                string   `json:"ciGate,omitempty"`
+	ReviewCommand         []string `json:"reviewCommand,omitempty"`
+	SkillCommand          []string `json:"skillCommand,omitempty"`
 }
 
 // Run reviews written requirements through the selected agent before typed checks.
@@ -414,8 +448,8 @@ func RunChecks(ctx context.Context, directory string, report *Verification, inpu
 	var sourceFiles []EvidenceFile
 	sourceReason := ""
 	sourceChanged := false
-	if config.Isolation != "" && config.Isolation != "process" {
-		sourceReason = "container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application"
+	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
+		sourceReason = "isolation must be process or container"
 	}
 	if sourceReason == "" && len(report.Checks) > 0 {
 		sourceFiles, sourceReason, sourceChanged = runtimeSourceReason(ctx, directory, report.Bindings, digests)
@@ -574,7 +608,10 @@ func captureRequest(parent context.Context, directory string, app ApplicationInp
 }
 
 func captureRequestWithPort(parent context.Context, directory string, app ApplicationInput, request RequestInput, target Target, inventory *Inventory, config RuntimeConfig, choosePort func() (int, error)) (result Capture, resultErr error) {
-	if config.Isolation != "" && config.Isolation != "process" {
+	if config.Isolation != "" && config.Isolation != "process" && config.Isolation != "container" {
+		return Capture{}, errors.New("isolation must be process or container")
+	}
+	if config.Isolation == "container" && app.container == nil {
 		return Capture{}, errors.New("container verification requires a verifier-owned source build; prebuilt image commands cannot prove the audited application")
 	}
 	if app.Service != "" && app.Service != target.Service {
@@ -621,20 +658,18 @@ func captureRequestWithPort(parent context.Context, directory string, app Applic
 	}
 	var collector *RawCapture
 	var server *http.Server
+	var relay *containerRuntimeNetwork
 	complete := false
 	defer func() {
 		if server != nil {
 			_ = server.Close()
 			result = collector.Snapshot(complete)
 		}
-	}()
-	environmentForAttempt := func() ([]string, error) {
-		// A process that could not bind its port may still have exported
-		// startup telemetry. Give each attempt an independent receiver.
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return nil, err
+		if relay != nil {
+			relay.close()
 		}
+	}()
+	serveCapture := func(listener net.Listener) {
 		if server != nil {
 			_ = server.Close()
 		}
@@ -644,12 +679,56 @@ func captureRequestWithPort(parent context.Context, directory string, app Applic
 		attemptServer := &http.Server{Handler: collector, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Duration(config.TimeoutSeconds) * time.Second}
 		server = attemptServer
 		go func() { _ = attemptServer.Serve(listener) }()
-		env := append([]string(nil), environment...)
-		return append(env, "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+listener.Addr().String(), "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on"), nil
 	}
-	process, readyConnection, err := startRuntimeApplication(ctx, directory, app, environmentForAttempt, choosePort)
-	if err != nil {
-		return data, err
+	captureEnvironment := func(address string) []string {
+		env := append([]string(nil), environment...)
+		return append(env, "OTEL_EXPORTER_OTLP_ENDPOINT=http://"+address, "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_TRACES_SAMPLER=always_on")
+	}
+
+	var process *runtimeProcess
+	var readyConnection net.Conn
+	if config.Isolation == "container" {
+		relay, err = newContainerRuntimeNetwork(ctx, app.container)
+		if err != nil {
+			return data, err
+		}
+		listener, err := relay.listen()
+		if err != nil {
+			return data, err
+		}
+		serveCapture(listener)
+		if err := relay.start(ctx); err != nil {
+			return data, err
+		}
+		_, port, err := net.SplitHostPort(containerApplicationAddress)
+		if err != nil {
+			return data, err
+		}
+		env := append(captureEnvironment(containerOTLPAddress), "PORT="+port)
+		cmd, cleanup, err := app.container.command(ctx, app, env, "container:"+relay.name)
+		if err != nil {
+			return data, err
+		}
+		defer cleanup()
+		process, err = launchRuntimeProcess(cmd, containerApplicationAddress)
+		if err != nil {
+			return data, err
+		}
+	} else {
+		environmentForAttempt := func() ([]string, error) {
+			// Each startup attempt gets a fresh collector. Bind its port
+			// before selecting the application port.
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				return nil, err
+			}
+			serveCapture(listener)
+			return captureEnvironment(listener.Addr().String()), nil
+		}
+		process, readyConnection, err = startRuntimeApplication(ctx, directory, app, environmentForAttempt, choosePort)
+		if err != nil {
+			return data, err
+		}
 	}
 	defer func() {
 		if err := process.stop(); err != nil {
@@ -657,20 +736,29 @@ func captureRequestWithPort(parent context.Context, directory string, app Applic
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	defer readyConnection.Close()
-	var useReady sync.Once
-	transport := &http.Transport{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
-		if address != process.address {
-			return nil, errors.New("test request address differs from the verification application")
+
+	var dial func(context.Context, string, string) (net.Conn, error)
+	if relay != nil {
+		if err := relay.waitForApplication(ctx, process); err != nil {
+			return data, err
 		}
-		var connection net.Conn
-		useReady.Do(func() { connection = readyConnection })
-		if connection != nil {
-			return connection, nil
+		dial = relay.dial
+	} else {
+		defer readyConnection.Close()
+		var useReady sync.Once
+		dial = func(_ context.Context, _, address string) (net.Conn, error) {
+			if address != process.address {
+				return nil, errors.New("test request address differs from the verification application")
+			}
+			var connection net.Conn
+			useReady.Do(func() { connection = readyConnection })
+			if connection != nil {
+				return connection, nil
+			}
+			return process.waitForConnection(ctx)
 		}
-		return process.waitForConnection(ctx)
-	}}
-	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	client := &http.Client{Timeout: time.Duration(config.TimeoutSeconds) * time.Second, Transport: &http.Transport{DialContext: dial}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	base := "http://" + process.address
 	requestStarted := uint64(time.Now().UnixNano())
@@ -731,6 +819,11 @@ func captureRequestWithPort(parent context.Context, directory string, app Applic
 	defer stop()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return data, errors.New("OTLP capture did not finish")
+	}
+	if relay != nil {
+		if err := relay.checkCapture(); err != nil {
+			return data, err
+		}
 	}
 	complete = true
 	return data, nil

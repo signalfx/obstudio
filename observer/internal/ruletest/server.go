@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 )
 
@@ -23,13 +25,39 @@ func NewServer(t testing.TB, handler http.Handler) *httptest.Server {
 		t.Fatal(err)
 	}
 	server.URL = "https://" + net.JoinHostPort("192.0.2.1", port)
-	InstallTransport(t, address, server.Certificate())
+	installTransport(t, address, server.Certificate())
 	t.Cleanup(server.Close)
 	return server
 }
 
-// InstallTransport is also used by command tests that start a separate process.
-func InstallTransport(t testing.TB, address string, cert *x509.Certificate) {
+const (
+	listenerEnv = "OBSTUDIO_TEST_RULES_FIXTURE_LISTENER"
+	certEnv     = "OBSTUDIO_TEST_RULES_FIXTURE_CERT"
+)
+
+// ServerEnv passes the HTTPS fixture to a child test process.
+func ServerEnv(server *httptest.Server) []string {
+	return []string{
+		listenerEnv + "=" + server.Listener.Addr().String(),
+		certEnv + "=" + base64.StdEncoding.EncodeToString(server.Certificate().Raw),
+	}
+}
+
+// InstallFromEnvironment installs the fixture transport in a child test process.
+func InstallFromEnvironment(t testing.TB) {
+	t.Helper()
+	der, err := base64.StdEncoding.DecodeString(os.Getenv(certEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installTransport(t, os.Getenv(listenerEnv), cert)
+}
+
+func installTransport(t testing.TB, address string, cert *x509.Certificate) {
 	t.Helper()
 	_, port, err := net.SplitHostPort(address)
 	if err != nil {

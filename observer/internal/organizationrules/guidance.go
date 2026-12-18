@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -73,9 +74,28 @@ func meaningfulGuidanceQuote(line, quote string) bool {
 }
 
 func guidanceSource(ctx context.Context, directory string) (map[string]string, error) {
-	names, err := SourceFiles(ctx, directory)
+	return guidanceSourceForPaths(ctx, directory, nil)
+}
+
+func guidanceSourceForPaths(ctx context.Context, directory string, selected map[string]bool) (map[string]string, error) {
+	adapter := sourceAdapter(ctx)
+	inventory := adapter.Files
+	git, localGitReview := adapter.(interface {
+		trackedFiles(context.Context, string) ([]string, error)
+	})
+	localGitReview = localGitReview && selected == nil
+	if localGitReview {
+		inventory = git.trackedFiles
+	}
+	names, err := inventory(ctx, directory)
 	if err != nil {
 		return nil, errors.New("source inventory unavailable")
+	}
+	tracked := map[string]bool{}
+	if localGitReview {
+		for _, name := range names {
+			tracked[name] = true
+		}
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -85,8 +105,11 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 	files := map[string]string{}
 	size := 0
 	for _, name := range names {
+		if selected != nil && !selected[name] {
+			continue
+		}
 		// Project skill payloads are tooling; CodeIdentity still binds them.
-		if name == "" || excludedSourcePath(name) || strings.HasPrefix(name, ".agents/skills/") || strings.HasPrefix(name, ".claude/skills/") || strings.HasPrefix(name, ".cursor/skills/") {
+		if name == "" || excludedGuidanceSource(name) {
 			continue
 		}
 		entry, err := root.Lstat(name)
@@ -96,7 +119,7 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 		if err != nil {
 			return nil, errors.New("source path could not be read safely")
 		}
-		info, excluded, err := SourceFileInfo(root, name)
+		info, resolved, excluded, err := sourceFileInfo(root, name)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -106,12 +129,23 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 		if excluded || (entry.Mode()&os.ModeSymlink != 0 && info.IsDir()) {
 			continue
 		}
+		readPath := name
+		if localGitReview {
+			if !tracked[resolved] || excludedGuidanceSource(resolved) {
+				continue
+			}
+			readPath = filepath.FromSlash(resolved)
+		}
 		if !info.Mode().IsRegular() || info.Size() > MaxBytes {
 			return nil, errors.New("source includes unsupported or oversized files; review is unfinished")
 		}
-		file, err := root.Open(name)
+		file, err := openReadOnlyFile(root, readPath)
 		if err != nil {
 			return nil, errors.New("source could not be read")
+		}
+		if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
+			file.Close()
+			return nil, errors.New("source changed while preparing review; retry")
 		}
 		data, err := io.ReadAll(io.LimitReader(file, MaxBytes+1))
 		file.Close()
@@ -130,10 +164,18 @@ func guidanceSource(ctx context.Context, directory string) (map[string]string, e
 		}
 		files[name] = string(data)
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && (selected == nil || len(selected) > 0) {
+		if localGitReview {
+			return nil, errors.New("no readable Git-tracked application source; add the files to Git and retry")
+		}
 		return nil, errors.New("no readable application source")
 	}
 	return files, nil
+}
+
+func excludedGuidanceSource(name string) bool {
+	return excludedSourcePath(name) || strings.HasPrefix(name, ".agents/skills/") ||
+		strings.HasPrefix(name, ".claude/skills/") || strings.HasPrefix(name, ".cursor/skills/")
 }
 
 type GuidanceReport struct {

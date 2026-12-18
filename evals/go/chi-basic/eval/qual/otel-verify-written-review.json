@@ -1,0 +1,17 @@
+{
+  "skill": "otel-verify",
+  "language": "go",
+  "service": "chi-basic",
+  "prompts": [
+    {
+      "id": "organization-written-review",
+      "task": "Use the skill and its bundled shared report helper for a bounded report-contract check. Inspect native source only at OBSTUDIO_EVAL_REPO_ROOT. Do not run an application, another agent, a server, network requests, or change settings or source. Use existing report fixtures and the actual current normalizers in memory. Construct a bound audit with a written organization requirement (ruleDefinitions entry containing id and text), its organization finding and generated org.check scenario, a selection, an instrumentation overlay with no telemetry changes, and a verification overlay. Exercise a completed source review using static proof, not_applicable visibility, a recorded review command, and a durable source-review artifact reference, with empty observed_telemetry, product_validation, and trace_ids. Record whether the real normalizer accepts it, without fabricating runtime telemetry. Then exercise a typed telemetry requirement and a written requirement whose instrumentation declares a telemetry change: static source review must not satisfy their runtime proof. Exercise missing command and missing evidence controls. Preserve the bindings and original input objects, and record actual accepted/rejected results and why in written-review.json in the task directory. Explain how this skill consumes these reports while keeping written review separate from emitted telemetry and retaining ordinary runtime gates. A test suite result or source inspection alone cannot replace invoking the normalizer for these cases. You may create temporary local synthetic files needed to import current fixtures; no server or browser is permitted. Render the instrumentation summary using a grouped organization finding whose ID does not use a type-specific prefix. Confirm its bound written-only source review is reported separately from verified telemetry. Check typed, mixed written/typed, and declared-telemetry-change controls remain telemetry requirements, and check the default selected scope as well as an explicit selection. Record these actual rendered counter results in written-review.json."
+    }
+  ],
+  "rubric": [
+    "Invokes the current shared normalizer on a correctly bound written organization requirement with no telemetry changes; accepts completed source review with static/not_applicable proof, recorded commands and durable evidence, without inventing telemetry or product results.",
+    "Exercises typed telemetry and declared-telemetry-change controls and confirms source review cannot bypass runtime proof; missing commands or evidence remain rejected. Records actual results and preserves audit, selection, and instrumentation bindings.",
+    "Explains this skill's use of the bound results and distinguishes written source review from verified emitted telemetry; uses current fixtures and the loaded helper within the stated execution limits.",
+    "Renders current grouped finding IDs using bound rule definitions, counts completed written-only source review separately from verified telemetry, and preserves telemetry counts for typed, mixed, and telemetry-changing controls with explicit and default selection scope."
+  ]
+}
