@@ -344,18 +344,18 @@ def write_text_descriptor(path: Path, value: str, expected_boundary: tuple[Path,
         os.close(parent_descriptor)
 
 
-def write_text(path: Path, value: str) -> None:
+def write_text(path: Path, value: str, expected_boundary: tuple[Path, tuple[int, int]] | None = None) -> None:
     path = Path(os.path.abspath(path))
     if not path.name:
         fail(f"output path must name a file: {path}")
     if descriptor_atomic_writes_supported():
-        write_text_descriptor(path, value)
+        write_text_descriptor(path, value, expected_boundary)
     else:
-        write_text_portable(path, value)
+        write_text_portable(path, value, expected_boundary)
 
 
-def write_json(path: Path, data: dict[str, Any]) -> None:
-    write_text(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+def write_json(path: Path, data: dict[str, Any], expected_boundary: tuple[Path, tuple[int, int]] | None = None) -> None:
+    write_text(path, json.dumps(data, indent=2, sort_keys=True) + "\n", expected_boundary)
 
 
 @contextmanager
@@ -429,8 +429,7 @@ def save_cli_selection(
                 **saved_values, **selection.get("organization_values", {}),
             }
         normalized = normalize_selection(selection, report)
-        writer = write_text_descriptor if descriptor_atomic_writes_supported() else write_text_portable
-        writer(path, json.dumps(normalized, indent=2, sort_keys=True) + "\n", boundary)
+        write_json(path, normalized, boundary)
         return normalized
 
 
@@ -667,7 +666,7 @@ def cmd_adopt_selection(args: argparse.Namespace) -> int:
     if not args.output.parent.is_dir():
         fail(f"selection output parent is not a directory: {args.output.parent}")
 
-    with selection_write_lock(args.output):
+    with selection_write_lock(args.output) as boundary:
         report = load_canonical_audit_for_selection(args.audit_json)
         matches: list[tuple[int, int, str, Path, dict[str, Any]]] = []
         rejected: list[str] = []
@@ -720,7 +719,7 @@ def cmd_adopt_selection(args: argparse.Namespace) -> int:
             }
             selected_all_from_empty = True
         require_current_selection_audit(args.audit_json, selection["audit_sha256"])
-        write_json(args.output, selection)
+        write_json(args.output, selection, boundary)
     auto_added = [
         finding_id
         for finding_id in selection["approved_ids"]
