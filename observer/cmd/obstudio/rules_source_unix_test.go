@@ -5,7 +5,6 @@ package main
 import (
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,12 +16,14 @@ import (
 
 	"github.com/signalfx/obstudio/observer/internal/agenttest"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestRulesResolveInterruptHelper(t *testing.T) {
 	if os.Getenv("OBSTUDIO_TEST_RESOLVE_INTERRUPT") != "1" {
 		return
 	}
+	ruletest.InstallFromEnvironment(t)
 	os.Args = []string{"obstudio", "rules", "resolve", "--project", os.Getenv("OBSTUDIO_TEST_RESOLVE_PROJECT"), "--required"}
 	main()
 	os.Exit(0)
@@ -30,7 +31,7 @@ func TestRulesResolveInterruptHelper(t *testing.T) {
 
 func TestRulesResolveInterruptStopsRemoteDocumentAgent(t *testing.T) {
 	dir := t.TempDir()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/markdown")
 		_, _ = io.WriteString(w, "Never log credential values.")
 	}))
@@ -50,6 +51,7 @@ func TestRulesResolveInterruptStopsRemoteDocumentAgent(t *testing.T) {
 	}
 	cmd := exec.Command(binary, "-test.run=^TestRulesResolveInterruptHelper$")
 	cmd.Env = append(os.Environ(), "OBSTUDIO_TEST_RESOLVE_INTERRUPT=1", "OBSTUDIO_TEST_RESOLVE_PROJECT="+dir, "CONVERSION_TEST_MARKER="+marker, "OBSTUDIO_CODEX_PATH="+agent, "CODEX_HOME="+dir, "PATH="+dir)
+	cmd.Env = append(cmd.Env, ruletest.ServerEnv(server)...)
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)

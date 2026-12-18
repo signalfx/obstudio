@@ -134,6 +134,16 @@ func (s *RulesOAuthSignIns) Poll(ctx context.Context, id string, w *Workspace) (
 		s.Cancel(id)
 		return RulesOAuthStatus{}, errors.New("sign-in expired; try again")
 	}
+	if p.workspace != w.Root {
+		s.mu.Unlock()
+		return RulesOAuthStatus{}, errors.New("sign-in belongs to another Studio workspace")
+	}
+	if p.result != nil {
+		result := *p.result
+		s.mu.Unlock()
+		s.Cancel(id)
+		return result, nil
+	}
 	if p.failed {
 		message := p.failureMessage
 		if message == "" {
@@ -150,7 +160,12 @@ func (s *RulesOAuthSignIns) Poll(ctx context.Context, id string, w *Workspace) (
 	p.completing = true
 	token := p.token
 	s.mu.Unlock()
-	defer s.Cancel(id)
+	defer func() {
+		s.mu.Lock()
+		p.completing = false
+		s.mu.Unlock()
+		s.Cancel(id)
+	}()
 	ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
 	defer cancel()
 	stop := context.AfterFunc(p.ctx, cancel)
@@ -246,5 +261,9 @@ func (s *RulesOAuthSignIns) Poll(ctx context.Context, id string, w *Workspace) (
 	if err := commit(); err != nil {
 		return RulesOAuthStatus{}, err
 	}
+	p.result = &result
+	p.token = rulesOAuthToken{}
+	// All waiting callers can read the result, while the callback port is freed immediately.
+	_ = p.server.Close()
 	return result, nil
 }

@@ -243,6 +243,13 @@ var oauthNextByte = regexp.MustCompile(`\bline_byte_offset["']?\s*(?::|=|to|of)?
 var oauthHTTPNotFound = regexp.MustCompile(`\b404\b`)
 
 func readOAuthRepository(ctx context.Context, c Connection, token string, client *http.Client, link string) ([]byte, RulesSource, error) {
+	location, err := rulesDownloadURL(link)
+	if err != nil {
+		return nil, RulesSource{}, err
+	}
+	if err := validateRulesDownloadURL(location); err != nil {
+		return nil, RulesSource{}, err
+	}
 	if c.OAuth == nil {
 		return nil, RulesSource{}, errors.New("OAuth settings are missing; reconnect")
 	}

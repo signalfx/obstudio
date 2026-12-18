@@ -123,8 +123,20 @@ func (w *Workspace) Read() (Document, error) {
 func Schema() json.RawMessage { return append(json.RawMessage(nil), schemaBytes...) }
 
 func Inspect(data []byte) Document {
-	d := Document{YAML: string(data), Hash: Digest(data), Exists: true, Diagnostics: []Diagnostic{}}
 	file, err := Validate(data)
+	return rulesDocument(data, file, err, nil)
+}
+
+func inspectDecodedRules(data []byte, parsed *yaml.Node, err error) Document {
+	var file *File
+	if err == nil {
+		file, err = validateRulesDocument(data, parsed)
+	}
+	return rulesDocument(data, file, err, parsed)
+}
+
+func rulesDocument(data []byte, file *File, err error, parsed *yaml.Node) Document {
+	d := Document{YAML: string(data), Hash: Digest(data), Exists: true, Diagnostics: []Diagnostic{}}
 	if err == nil {
 		d.File = file
 		return d
@@ -139,7 +151,11 @@ func Inspect(data []byte) Document {
 			ID string `yaml:"id"`
 		} `yaml:"rules"`
 	}
-	_ = yaml.Unmarshal(data, &raw)
+	if parsed != nil {
+		_ = parsed.Decode(&raw)
+	} else {
+		_ = yaml.Unmarshal(data, &raw)
+	}
 	var collect func(*jsonschema.ValidationError)
 	collect = func(e *jsonschema.ValidationError) {
 		if len(e.Causes) > 0 {

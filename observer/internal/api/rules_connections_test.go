@@ -11,12 +11,13 @@ import (
 	"testing"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func TestRulesConnectionAPI(t *testing.T) {
 	t.Setenv("RULES_API_TOKEN", "file-read-credential")
 	raw, _ := os.ReadFile("../organizationrules/testdata/rules.yaml")
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	provider := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("PRIVATE-TOKEN") != "file-read-credential" {
 			w.WriteHeader(401)
 			return
@@ -89,7 +90,7 @@ func TestRulesConnectionAPI(t *testing.T) {
 
 func TestConnectionAPIHandlesConfluenceConnections(t *testing.T) {
 	t.Setenv("OBSTUDIO_RULES_CONNECTIONS_DIR", t.TempDir())
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	provider := ruletest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer document-token" {
 			w.WriteHeader(401)
 			return

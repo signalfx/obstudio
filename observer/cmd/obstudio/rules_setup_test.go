@@ -16,6 +16,7 @@ import (
 
 	"github.com/signalfx/obstudio/observer/internal/api"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
+	"github.com/signalfx/obstudio/observer/internal/ruletest"
 )
 
 func rulesSetupFixture(t *testing.T) (*organizationrules.Workspace, *httptest.Server, organizationrules.Document) {
@@ -172,7 +173,7 @@ func TestRulesSetupRemoteAccessRepairDoesNotRefetchWhileWaiting(t *testing.T) {
 	}
 	var allowed atomic.Bool
 	var requests atomic.Int32
-	remote := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+	remote := ruletest.NewServer(t, http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
 		if !allowed.Load() {
 			out.WriteHeader(http.StatusUnauthorized)
