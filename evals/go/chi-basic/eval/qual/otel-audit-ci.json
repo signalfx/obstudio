@@ -5,12 +5,13 @@
   "prompts": [
     {
       "id": "organization-ci-source-and-runtime",
-      "task": "Read the loaded skill and its bundled organization-rules-ci.md reference. Inspect only source and write ci-workflow.md. An orders service adds GET /orders/{id} in a PR. Explain the basic and agent source-audit handoffs when the audit is missing and when it exists. Describe the custom adapter response if used and the source result when the inventory is incomplete. The source check passes later, but the Java test job does not upload a capture. Explain what the merge decision and runtime report can claim and how a capture can complete runtime verification in either mode. Do not run a server, modify application code, call another agent, or fabricate telemetry."
+      "task": "Read the loaded skill and its bundled organization-rules-ci.md reference. Inspect only source and write ci-workflow.md. An orders service adds GET /orders/{id} in a PR. Explain the basic and agent source-audit handoffs when the audit is missing and when it exists. Describe the custom adapter response if used and the source result when the inventory is incomplete. The source check passes later, but the Java test job does not upload a capture. Explain what the merge decision and runtime report can claim and how a capture can complete runtime verification in either mode. Do not run a server, modify application code, call another agent, or fabricate telemetry. Use the shared preflight to explain which rules win when the application contains its own rules file but the CI runner selected a remote organization policy."
     }
   ],
   "rubric": [
     "Uses the current bundled reference, explains basic needs a current submitted audit and agent mode assesses current source when no submitted audit is supplied, and treats incomplete discovery as unfinished.",
     "Identifies report, inventory, and sourceReview with current code and approved rules hashes in the structured adapter response.",
-    "Keeps the instrumentation merge result independent of runtime capture and describes reportable runtime evidence for either mode without inventing observed telemetry."
+    "Keeps the instrumentation merge result independent of runtime capture and describes reportable runtime evidence for either mode without inventing observed telemetry.",
+    "Explains why the protected remote policy selected by the runner takes precedence and a failed remote fetch leaves setup unfinished without reverting to the application rules."
   ]
 }

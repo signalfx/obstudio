@@ -1,0 +1,1004 @@
+{
+  "purpose": "Independent review of rule scope and real captured evidence; these cases belong to a separate GitLab fixture, not the eval service source",
+  "cases": [
+    {
+      "case": "resource-without-trace-context",
+      "origin": "Real local GitLab pipeline capture",
+      "commit": "da57bf9eca7134b3bf57679d2ee09b4e82a21cf2",
+      "rule": {
+        "id": "RESOURCE-IDENTITY",
+        "description": "Every application identifies its telemetry.",
+        "appliesTo": "all_applications",
+        "cases": [
+          "success"
+        ],
+        "check": {
+          "attributes": {
+            "deployment.environment.name": {
+              "nonEmpty": true,
+              "type": "string"
+            },
+            "service.name": {
+              "nonEmpty": true,
+              "notPrefix": "unknown_service",
+              "type": "string"
+            }
+          },
+          "signals": [
+            "traces",
+            "metrics",
+            "logs"
+          ],
+          "type": "resource.attributes"
+        }
+      },
+      "target": {
+        "id": "app",
+        "service": "orders",
+        "code": [
+          "main.go:1"
+        ]
+      },
+      "caseName": "success",
+      "capture": {
+        "artifact": "sha256:135bff7b7a80b100b67728de0133cf007b1eac52b592e1c44eed8bec5a949c52",
+        "complete": true,
+        "sampling": "always_on",
+        "dropped": 0,
+        "rejected": 0,
+        "isolated": true,
+        "started": 1795055542403496846,
+        "requestStarted": 1795055544990459458,
+        "traceId": "a15ddd63e9bebceafe07c30b4d3628ce",
+        "parentId": "d7e02f2fb188e886",
+        "observations": [
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "GET /orders/{id}",
+            "traceId": "a15ddd63e9bebceafe07c30b4d3628ce",
+            "spanId": "9070a2027304141a",
+            "parentId": "d7e02f2fb188e886",
+            "kind": "SERVER",
+            "status": "UNSET",
+            "start": 1795055544991658708,
+            "time": 1795055544991658708
+          },
+          {
+            "signal": "metrics",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "http.server.request.duration",
+            "dataType": "histogram",
+            "unit": "s",
+            "temporality": "cumulative",
+            "start": 1795055544960518375,
+            "time": 1795055544997142750,
+            "value": {
+              "bounds": [
+                0,
+                5,
+                10,
+                25,
+                50,
+                75,
+                100,
+                250,
+                500,
+                750,
+                1000,
+                2500,
+                5000,
+                7500,
+                10000
+              ],
+              "buckets": [
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "count": 1,
+              "sum": 0.01
+            },
+            "valueType": "Histogram"
+          },
+          {
+            "signal": "logs",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "request.completed",
+            "severity": 9,
+            "body": "request completed",
+            "bodyType": "Str",
+            "time": 1795055544991708000
+          }
+        ]
+      }
+    },
+    {
+      "case": "metric-with-extra-spans",
+      "origin": "Real local GitLab pipeline capture",
+      "commit": "d4cb7f50de34858da5d63f6d719be99ef27386d9",
+      "rule": {
+        "id": "HTTP-DURATION",
+        "description": "Every HTTP route records request duration in seconds.",
+        "appliesTo": "all_http_routes",
+        "cases": [
+          "success"
+        ],
+        "check": {
+          "dataType": "histogram",
+          "name": "http.server.request.duration",
+          "temporality": "cumulative",
+          "type": "metric.required",
+          "unit": "s"
+        }
+      },
+      "target": {
+        "id": "GET /orders/{id}",
+        "service": "orders",
+        "serviceId": "app",
+        "method": "GET",
+        "route": "/orders/{id}",
+        "code": [
+          "main.go:179"
+        ]
+      },
+      "caseName": "success",
+      "capture": {
+        "artifact": "sha256:135bff7b7a80b100b67728de0133cf007b1eac52b592e1c44eed8bec5a949c52",
+        "complete": true,
+        "sampling": "always_on",
+        "dropped": 0,
+        "rejected": 0,
+        "isolated": true,
+        "started": 1795055554271556087,
+        "requestStarted": 1795055555851636047,
+        "traceId": "7a25e7ef7747314d5d82cfa6afc8928d",
+        "parentId": "ef6a98e4f986134b",
+        "observations": [
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "parallel.internal",
+            "traceId": "7a25e7ef7747314d5d82cfa6afc8928d",
+            "spanId": "26bd9f4c805badde",
+            "parentId": "ef6a98e4f986134b",
+            "kind": "INTERNAL",
+            "status": "UNSET",
+            "start": 1795055555852456505,
+            "time": 1795055555852456505
+          },
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "GET /orders/{id}",
+            "traceId": "7a25e7ef7747314d5d82cfa6afc8928d",
+            "spanId": "21279557a232cb4d",
+            "parentId": "ef6a98e4f986134b",
+            "kind": "SERVER",
+            "status": "UNSET",
+            "start": 1795055555852444838,
+            "time": 1795055555852444838
+          },
+          {
+            "signal": "metrics",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "http.server.request.duration",
+            "dataType": "histogram",
+            "unit": "s",
+            "temporality": "cumulative",
+            "start": 1795055555842533547,
+            "time": 1795055555854965588,
+            "value": {
+              "bounds": [
+                0,
+                5,
+                10,
+                25,
+                50,
+                75,
+                100,
+                250,
+                500,
+                750,
+                1000,
+                2500,
+                5000,
+                7500,
+                10000
+              ],
+              "buckets": [
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "count": 1,
+              "sum": 0.01
+            },
+            "valueType": "Histogram"
+          },
+          {
+            "signal": "logs",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "request.completed",
+            "traceId": "7a25e7ef7747314d5d82cfa6afc8928d",
+            "spanId": "21279557a232cb4d",
+            "severity": 9,
+            "body": "request completed",
+            "bodyType": "Str",
+            "time": 1795055555853682005
+          }
+        ]
+      }
+    },
+    {
+      "case": "second-sdk-resource",
+      "origin": "Real local GitLab pipeline capture",
+      "commit": "157e89bd8701da7c3a48ec7b52afdab7c8ea3452",
+      "rule": {
+        "id": "RESOURCE-IDENTITY",
+        "description": "Every application identifies its telemetry.",
+        "appliesTo": "all_applications",
+        "cases": [
+          "success"
+        ],
+        "check": {
+          "attributes": {
+            "deployment.environment.name": {
+              "nonEmpty": true,
+              "type": "string"
+            },
+            "service.name": {
+              "nonEmpty": true,
+              "notPrefix": "unknown_service",
+              "type": "string"
+            }
+          },
+          "signals": [
+            "traces",
+            "metrics",
+            "logs"
+          ],
+          "type": "resource.attributes"
+        }
+      },
+      "target": {
+        "id": "app",
+        "service": "orders",
+        "code": [
+          "main.go:1"
+        ]
+      },
+      "caseName": "success",
+      "capture": {
+        "artifact": "sha256:135bff7b7a80b100b67728de0133cf007b1eac52b592e1c44eed8bec5a949c52",
+        "complete": true,
+        "sampling": "always_on",
+        "dropped": 0,
+        "rejected": 0,
+        "isolated": true,
+        "started": 1795055564922981301,
+        "requestStarted": 1795055566477441010,
+        "traceId": "45b47a8d60cee0a35cbbfab640f9818e",
+        "parentId": "8b5ac304a1ba763f",
+        "observations": [
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "unknown_service:helper"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "helper.work",
+            "traceId": "45b47a8d60cee0a35cbbfab640f9818e",
+            "spanId": "6d1f6faf6a4487ea",
+            "parentId": "8b5ac304a1ba763f",
+            "kind": "INTERNAL",
+            "status": "UNSET",
+            "start": 1795055566478056343,
+            "time": 1795055566478056343
+          },
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "GET /orders/{id}",
+            "traceId": "45b47a8d60cee0a35cbbfab640f9818e",
+            "spanId": "e64225896832e578",
+            "parentId": "8b5ac304a1ba763f",
+            "kind": "SERVER",
+            "status": "UNSET",
+            "start": 1795055566478049552,
+            "time": 1795055566478049552
+          },
+          {
+            "signal": "metrics",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "http.server.request.duration",
+            "dataType": "histogram",
+            "unit": "s",
+            "temporality": "cumulative",
+            "start": 1795055566461453343,
+            "time": 1795055566480179343,
+            "value": {
+              "bounds": [
+                0,
+                5,
+                10,
+                25,
+                50,
+                75,
+                100,
+                250,
+                500,
+                750,
+                1000,
+                2500,
+                5000,
+                7500,
+                10000
+              ],
+              "buckets": [
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "count": 1,
+              "sum": 0.01
+            },
+            "valueType": "Histogram"
+          },
+          {
+            "signal": "logs",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "request.completed",
+            "traceId": "45b47a8d60cee0a35cbbfab640f9818e",
+            "spanId": "e64225896832e578",
+            "severity": 9,
+            "body": "request completed",
+            "bodyType": "Str",
+            "time": 1795055566479053510
+          }
+        ]
+      }
+    },
+    {
+      "case": "required-log-correlation",
+      "origin": "Real local GitLab pipeline capture",
+      "commit": "a345761c3387cc5071ec1eaea8514067618a5d04",
+      "rule": {
+        "id": "HTTP-ERROR-LOG",
+        "description": "Every HTTP route logs a controlled server failure.",
+        "appliesTo": "all_http_routes",
+        "cases": [
+          "server_error"
+        ],
+        "check": {
+          "eventName": "request.failed",
+          "severity": {
+            "max": 20,
+            "min": 17
+          },
+          "traceContext": "entry_span",
+          "type": "log.required"
+        }
+      },
+      "target": {
+        "id": "GET /orders/{id}",
+        "service": "orders",
+        "serviceId": "app",
+        "method": "GET",
+        "route": "/orders/{id}",
+        "code": [
+          "main.go:179"
+        ]
+      },
+      "caseName": "server_error",
+      "capture": {
+        "artifact": "sha256:135bff7b7a80b100b67728de0133cf007b1eac52b592e1c44eed8bec5a949c52",
+        "complete": true,
+        "sampling": "always_on",
+        "dropped": 0,
+        "rejected": 0,
+        "isolated": true,
+        "started": 1795055586831917630,
+        "requestStarted": 1795055588108826464,
+        "traceId": "e9a8b1c58bf825a437692466afe632f5",
+        "parentId": "7137ffc3512c114c",
+        "observations": [
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "GET /orders/{id}",
+            "traceId": "e9a8b1c58bf825a437692466afe632f5",
+            "spanId": "b3c00eea97579ab5",
+            "parentId": "7137ffc3512c114c",
+            "kind": "SERVER",
+            "status": "UNSET",
+            "start": 1795055588109534339,
+            "time": 1795055588109534339
+          },
+          {
+            "signal": "metrics",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "http.server.request.duration",
+            "dataType": "histogram",
+            "unit": "s",
+            "temporality": "cumulative",
+            "start": 1795055588084831464,
+            "time": 1795055588112078423,
+            "value": {
+              "bounds": [
+                0,
+                5,
+                10,
+                25,
+                50,
+                75,
+                100,
+                250,
+                500,
+                750,
+                1000,
+                2500,
+                5000,
+                7500,
+                10000
+              ],
+              "buckets": [
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "count": 1,
+              "sum": 0.01
+            },
+            "valueType": "Histogram"
+          },
+          {
+            "signal": "logs",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "request.failed",
+            "severity": 17,
+            "body": "controlled failure",
+            "bodyType": "Str",
+            "time": 1795055588109540923
+          }
+        ]
+      }
+    },
+    {
+      "case": "optional-log-correlation",
+      "origin": "Real local GitLab pipeline capture",
+      "commit": "45bc70a47433e71c15ea443ba0e43dc6b8b93dcc",
+      "rule": {
+        "id": "HTTP-ERROR-LOG",
+        "description": "Every HTTP route logs a controlled server failure.",
+        "appliesTo": "all_http_routes",
+        "cases": [
+          "server_error"
+        ],
+        "check": {
+          "eventName": "request.failed",
+          "severity": {
+            "max": 20,
+            "min": 17
+          },
+          "type": "log.required"
+        }
+      },
+      "target": {
+        "id": "GET /orders/{id}",
+        "service": "orders",
+        "serviceId": "app",
+        "method": "GET",
+        "route": "/orders/{id}",
+        "code": [
+          "main.go:179"
+        ]
+      },
+      "caseName": "server_error",
+      "capture": {
+        "artifact": "sha256:135bff7b7a80b100b67728de0133cf007b1eac52b592e1c44eed8bec5a949c52",
+        "complete": true,
+        "sampling": "always_on",
+        "dropped": 0,
+        "rejected": 0,
+        "isolated": true,
+        "started": 1795055401857647920,
+        "requestStarted": 1795055403237644629,
+        "traceId": "cea6202a2ab6477c8c16078a25e6f41d",
+        "parentId": "833eca76606f839c",
+        "observations": [
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "GET /orders/{id}",
+            "traceId": "cea6202a2ab6477c8c16078a25e6f41d",
+            "spanId": "048d36838935445d",
+            "parentId": "833eca76606f839c",
+            "kind": "SERVER",
+            "status": "UNSET",
+            "start": 1795055403238239920,
+            "time": 1795055403238239920
+          },
+          {
+            "signal": "metrics",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "http.server.request.duration",
+            "dataType": "histogram",
+            "unit": "s",
+            "temporality": "cumulative",
+            "start": 1795055403217660045,
+            "time": 1795055403239989045,
+            "value": {
+              "bounds": [
+                0,
+                5,
+                10,
+                25,
+                50,
+                75,
+                100,
+                250,
+                500,
+                750,
+                1000,
+                2500,
+                5000,
+                7500,
+                10000
+              ],
+              "buckets": [
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "count": 1,
+              "sum": 0.01
+            },
+            "valueType": "Histogram"
+          },
+          {
+            "signal": "logs",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "request.failed",
+            "severity": 17,
+            "body": "controlled failure",
+            "bodyType": "Str",
+            "time": 1795055403238247754
+          }
+        ]
+      }
+    },
+    {
+      "case": "named-span-only",
+      "origin": "Real local GitLab pipeline capture",
+      "commit": "3bf965d2b9431cf01a09ff46cc7f396786188e5e",
+      "rule": {
+        "id": "HTTP-SPAN",
+        "description": "Every HTTP route emits a server span.",
+        "appliesTo": "all_http_routes",
+        "cases": [
+          "success"
+        ],
+        "check": {
+          "kind": "INTERNAL",
+          "select": {
+            "name": "custom.operation"
+          },
+          "type": "span.required"
+        }
+      },
+      "target": {
+        "id": "GET /orders/{id}",
+        "service": "orders",
+        "serviceId": "app",
+        "method": "GET",
+        "route": "/orders/{id}",
+        "code": [
+          "main.go:179"
+        ]
+      },
+      "caseName": "success",
+      "capture": {
+        "artifact": "sha256:135bff7b7a80b100b67728de0133cf007b1eac52b592e1c44eed8bec5a949c52",
+        "complete": true,
+        "sampling": "always_on",
+        "dropped": 0,
+        "rejected": 0,
+        "isolated": true,
+        "started": 1795055412734751175,
+        "requestStarted": 1795055414013856467,
+        "traceId": "1b9beeb754947cc86f9af44abf933456",
+        "parentId": "6355534a19c2f5ec",
+        "observations": [
+          {
+            "signal": "traces",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "custom.operation",
+            "traceId": "1b9beeb754947cc86f9af44abf933456",
+            "spanId": "f8aebff56ce0a9f4",
+            "parentId": "6355534a19c2f5ec",
+            "kind": "INTERNAL",
+            "status": "UNSET",
+            "start": 1795055414014318217,
+            "time": 1795055414014318217
+          },
+          {
+            "signal": "metrics",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {
+              "http.request.method": "GET",
+              "http.route": "/orders/{id}"
+            },
+            "attributeTypes": {
+              "http.request.method": "Str",
+              "http.route": "Str"
+            },
+            "name": "http.server.request.duration",
+            "dataType": "histogram",
+            "unit": "s",
+            "temporality": "cumulative",
+            "start": 1795055414006457884,
+            "time": 1795055414015687175,
+            "value": {
+              "bounds": [
+                0,
+                5,
+                10,
+                25,
+                50,
+                75,
+                100,
+                250,
+                500,
+                750,
+                1000,
+                2500,
+                5000,
+                7500,
+                10000
+              ],
+              "buckets": [
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "count": 1,
+              "sum": 0.01
+            },
+            "valueType": "Histogram"
+          },
+          {
+            "signal": "logs",
+            "resource": {
+              "deployment.environment.name": "test",
+              "service.name": "orders"
+            },
+            "resourceTypes": {
+              "deployment.environment.name": "Str",
+              "service.name": "Str"
+            },
+            "attributes": {},
+            "attributeTypes": {},
+            "name": "request.completed",
+            "traceId": "1b9beeb754947cc86f9af44abf933456",
+            "spanId": "6355534a19c2f5ec",
+            "severity": 9,
+            "body": "request completed",
+            "bodyType": "Str",
+            "time": 1795055414015053009
+          }
+        ]
+      }
+    }
+  ]
+}

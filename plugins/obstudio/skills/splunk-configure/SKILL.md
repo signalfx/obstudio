@@ -10,7 +10,7 @@ description: >-
   coverage, distinguish app-down from degraded impact, build blast-radius
   views, improve MTTD or incident localization, or add GenAI/LLM detector
   coverage.
-allowed-tools: Read, Edit(**/.observe/**), Grep, Glob, Bash(terraform version *), Bash(terraform fmt *), Bash(terraform init *), Bash(terraform validate *), Bash(terraform plan *)
+allowed-tools: Read, Edit(**/.observe/**), Grep, Glob, Bash(terraform version *), Bash(terraform fmt *), Bash(terraform init *), Bash(terraform validate *), Bash(terraform plan *), Bash(obstudio rules status:*), Bash(obstudio rules resolve:*), Bash(obstudio rules validate:*), mcp__obstudio__observer_organization_rules, mcp__obstudio__observer_status
 metadata:
   author: otel-studio
   version: 0.2.0
@@ -27,6 +27,28 @@ configuration for Splunk Observability Cloud detectors and dashboards. Generate
 resources only from source-backed metrics that are verified or explicitly
 accepted as source-only inputs. Report missing or unverified readiness coverage
 as instrumentation prerequisites instead of inventing alerts from absent data.
+
+### Organization rules
+
+At the start of a standalone run, follow Load current rules and Connection
+setup and retry in [Organization rules preflight](../references/organization-rules-preflight.md).
+Use an execution copy already supplied by the calling workflow for a continuation.
+If rules loading fails, report the reason and stop before generating
+configuration. When no rules are configured, continue with ordinary telemetry
+evidence and leave any old organization coverage out of the result.
+
+When a policy is loaded, compare its starting hash with
+`organization_rules.rulesHash` in the audit. A missing or different hash
+requires a fresh audit before generation. Ask the user to refresh it and keep
+the existing Terraform. For organization results, read the optional
+`.observe/otel-instrumentation.json` and `.observe/otel-verify.json` files.
+Require `organization_rules.bindings.rules` to match the loaded hash. If the
+section has `currentBindings`, its `rules` must match too. Compare the same
+bindings' `code` with the audit's
+`organization_rules.currentSource.inventory.codeHash` when a current-source
+refresh exists, or `organization_rules.codeHash` otherwise. Missing or stale
+bindings leave that organization evidence unavailable. Keep using Markdown
+for ordinary telemetry evidence and leave application code and settings unchanged.
 
 Before writing outputs, read `../references/report-flow-contract.md` and follow
 the Splunk Configure Contract plus Splunk Configure Verification.

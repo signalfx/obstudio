@@ -414,6 +414,15 @@ it('integration: VSIX contains extension host and top-level webview assets', { t
 		const manifest = JSON.parse(execFileSync('unzip', ['-p', vsixFile, 'extension/package.json'], {
 			encoding: 'utf8',
 		})) as ExtensionPackage;
+		const bundledSkills: unknown = JSON.parse(
+			execFileSync('unzip', ['-p', vsixFile, 'extension/dist/skills-manifest.json'], { encoding: 'utf8' }),
+		);
+		const packagedEntrypoints = execFileSync('unzip', ['-Z1', vsixFile], { encoding: 'utf8' })
+			.split(/\r?\n/)
+			.flatMap((entry) => entry.match(/^extension\/dist\/skills\/([^/]+)\/SKILL\.md$/)?.[1] ?? [])
+			.sort();
+		assert.ok(packagedEntrypoints.includes('splunk-configure'));
+		assert.deepEqual(bundledSkills, packagedEntrypoints);
 		assert.ok(manifest.contributes?.chatSkills?.length);
 		for (const skill of manifest.contributes.chatSkills) {
 			const archivePath = `extension/${skill.path.replace(/^\.\//, '')}`;

@@ -19,7 +19,22 @@ Apply these precedence and identity rules throughout the chain:
   excludes top-level `review_selection`, so a separately saved selected-audit
   copy can carry reviewer scope without changing source-derived audit identity.
   Do not mutate the canonical audit to record selection, implementation, or
-  verification state.
+  verification state. Its code identity and source citations describe the original
+  baseline. Keep that identity and the original audit/selection bindings explicit
+  after instrumentation; later source facts and verification need their own current
+  bindings. Changing a hash alone does not refresh source review or earlier proof.
+- After approved source edits, keep the original inventory, source review, code
+  identity, and finding definitions as the historical audit baseline. The raw
+  `organization_rules.currentSource` extension carries re-enumerated current
+  inventory, current source review with exact citations, and native compiled
+  coverage. Populate it through `rules audit --current-source`; do not replace
+  only the baseline inventory hash while leaving old source assessments attached.
+  This extension leaves the canonical finding and selection projection unchanged.
+  Native runtime bindings hash the full raw report, so a changed current-source
+  assessment invalidates earlier native proof even when approval stays stable.
+  Keep the ordinary overlays bound to the original normalized audit/selection;
+  keep current runtime/source bindings distinct. Changed target identities require
+  a new baseline and selection; moved source lines require current citations.
 - `.observe/otel-selection.json`, `.observe/otel-instrumentation.json`, and
   `.observe/otel-verify.json` are the authoritative overlays for their stages.
   Each overlay must match the canonical audit's `meta.audit_id` through
@@ -113,10 +128,17 @@ Each document has one job. Do not mix these responsibilities.
 
 When organization rules are present, the audit has separate Organization gaps
 and OpenTelemetry gaps sections. Order findings by priority within each section.
-An organization finding describes a shared missing or incorrect code change;
-its rule IDs and affected targets stay in its details. Per-route checks belong
-in source-coverage or verification details, rather than separate copies of the
-same repair. Source-covered and unassessed rules remain coverage state. Missing
+An organization finding describes a shared missing or incorrect code change.
+Use one concise repair paragraph and one expected monitoring outcome; combine
+related attribute requirements without repeating every rule's complete wording.
+Keep full rule definitions, conditions, exceptions, citations, rule IDs, and
+all affected targets in separate details. Per-route checks belong in
+source-coverage or verification details, rather than separate copies of the
+same repair. Source-covered and unassessed rules remain coverage state. A
+compound rule is source-covered only when evidence accounts for every applicable
+clause, including required external configuration. Inspecting a trace attribute
+alone leaves an uninspected metric dimension set or index clause unassessed;
+it does not justify a new metric, detector, or a full coverage claim. Missing
 runtime evidence is a verification limitation, never proof of an instrumentation
 gap. Bind each repair group to all its member checks and keep the same group ID
 across reports. Grouped runtime status passes only when every required member

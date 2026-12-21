@@ -1,4 +1,6 @@
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 export type AgentIntegrationConfigFingerprint = {
 	configurationDigest: string;
@@ -44,6 +46,55 @@ export function shouldRefreshOwnedAgentIntegrationConfig(
 	return candidate.mcpUrl === current.mcpUrl
 		&& createAgentIntegrationConfigFingerprint(current).configurationDigest
 			=== candidate.configurationDigest;
+}
+
+export function agentSkillsBundleNeedsUpdate(
+	installedVersion: string | undefined,
+	bundleVersion: string,
+	requiredSkillsPresent: boolean | undefined,
+): boolean {
+	return requiredSkillsPresent === false
+		|| (installedVersion !== bundleVersion && (installedVersion !== undefined || requiredSkillsPresent !== undefined));
+}
+
+export function isNewerAgentSkillsBundle(installedVersion: string | undefined, bundleVersion: string): boolean {
+	const releaseVersion = /^\d+\.\d+\.\d+$/;
+	return installedVersion !== undefined
+		&& releaseVersion.test(installedVersion)
+		&& releaseVersion.test(bundleVersion)
+		&& installedVersion.localeCompare(bundleVersion, 'en', { numeric: true }) > 0;
+}
+
+export function readAgentSkillsManifest(manifestPath: string): string[] {
+	const skills: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+	if (!Array.isArray(skills) || skills.length === 0
+		|| !skills.every((name) => typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name))) {
+		throw new Error('Invalid bundled skills manifest.');
+	}
+	return skills;
+}
+
+export function missingAgentSkills(skillsRoot: string, skills: readonly string[]): string[] {
+	return skills.filter((name) => {
+		try {
+			return fs.statSync(path.join(skillsRoot, name, 'SKILL.md'), { throwIfNoEntry: false })?.isFile() !== true;
+		} catch {
+			return true;
+		}
+	});
+}
+
+export function hasPreservedAgentSkillPath(skillsRoot: string, name: string): boolean {
+	// The installer preserves an occupied discovery path when its backup already exists.
+	const discoveryPath = path.join(skillsRoot, name);
+	try {
+		const backup = fs.lstatSync(path.join(skillsRoot, '.obstudio-skill-backups', name), { throwIfNoEntry: false });
+		const entry = fs.lstatSync(discoveryPath, { throwIfNoEntry: false });
+		return backup !== undefined && entry !== undefined
+			&& (!entry.isSymbolicLink() || fs.readlinkSync(discoveryPath) !== path.join('obstudio', name));
+	} catch {
+		return false;
+	}
 }
 
 export function caseInsensitiveHeaderValue(
