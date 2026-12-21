@@ -1,0 +1,18 @@
+# Inject from the protected security policy. The downstream project owns the
+# verifier runner and credentials; candidate projects cannot schedule jobs there.
+organization-rules:
+  stage: .pipeline-policy-post
+  allow_failure: false
+  inherit:
+    variables: false
+  trigger:
+    project: organization/obstudio-verifier
+    branch: main
+    strategy: mirror
+    forward:
+      yaml_variables: false
+      pipeline_variables: false
+    inputs:
+      candidate_project_id: $CI_PROJECT_ID
+      candidate_commit: $CI_COMMIT_SHA
+      upstream_pipeline_id: $CI_PIPELINE_ID

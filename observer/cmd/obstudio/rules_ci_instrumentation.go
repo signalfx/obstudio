@@ -16,8 +16,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const ciRuntimeBudget = 2 * time.Minute
-
 func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revision, mode, runtimeEvidence string, config organizationrules.RuntimeConfig) error {
 	ctx := cmd.Context()
 	rules := ciRulesPath(ctx, protected)
@@ -39,15 +37,14 @@ func runInstrumentationRulesCI(cmd *cobra.Command, candidate, protected, revisio
 		report.Issues = append(report.Issues, organizationrules.CIIssue{Code: code, Message: message})
 	}
 	audit := filepath.Join(candidate, ".observe", "otel-audit.json")
-	_, auditErr := os.Lstat(audit)
-	if mode == "agent" && os.IsNotExist(auditErr) {
+	if mode == "agent" {
 		report.ReviewAgent = config.ReviewAgent
-		_, executions, assessmentErr := runAuditCISkill(cmd, candidate, protected, revision, config, file.Hash)
+		workspace, executions, assessmentErr := runAuditCISkill(cmd, candidate, protected, revision, config, file.Hash)
 		err = assessmentErr
 		if len(executions) > 0 {
 			report.SourceAssessment = &executions[0]
 		}
-		audit = filepath.Join(protected, "audit.json")
+		audit = filepath.Join(workspace, "audit.json")
 	}
 	if err != nil {
 		block("source_assessment_incomplete", err.Error())
@@ -275,7 +272,12 @@ func optionalCIRuntime(ctx context.Context, candidate, protected, revision, audi
 		result.Reason = "Runtime verification needs approved test inputs and audit inventory"
 		return result
 	}
-	runContext, cancel := context.WithTimeout(ctx, ciRuntimeBudget)
+	budget, err := ciRuntimeBudget(config.RuntimeBudgetSeconds)
+	if err != nil {
+		result.Reason = err.Error()
+		return result
+	}
+	runContext, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	path := filepath.Join(protected, "otel-verify.json")
 	instrumentationPath := filepath.Join(protected, "otel-instrumentation.json")
@@ -298,6 +300,9 @@ func optionalCIRuntime(ctx context.Context, candidate, protected, revision, audi
 	raw, err := organizationrules.ReadReport(path, protected)
 	if err != nil || json.Unmarshal(raw, &document) != nil || document.Runtime.Bindings.Code == "" {
 		result.Reason = "Runtime verification did not produce a report"
+		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
+			result.Reason = "Runtime verification exceeded its CI time budget"
+		}
 		return result
 	}
 	_, _, _, current, err := loadOrganizationInputs(ctx, candidate, rules, audit, inputs, configPath)
@@ -314,4 +319,14 @@ func optionalCIRuntime(ctx context.Context, candidate, protected, revision, audi
 		result.Reason = document.Runtime.ChecksReason
 	}
 	return result
+}
+
+func ciRuntimeBudget(seconds int) (time.Duration, error) {
+	if seconds == 0 {
+		return 2 * time.Minute, nil
+	}
+	if seconds < 0 || seconds > 600 {
+		return 0, errors.New("runtimeBudgetSeconds must be between 1 and 600, or 0 to use the default")
+	}
+	return time.Duration(seconds) * time.Second, nil
 }

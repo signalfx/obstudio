@@ -7,10 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
@@ -21,7 +21,7 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 		unresolvedRoute, currentSource, stale, ignored, runtimeIncomplete, filtered     bool
 		optional, noMatch, incomplete, oldTarget, staleRuntimeInputs, guidance, oldRule bool
 		finalRuntimeStatus                                                              string
-		guidanceOnly, priorComplete                                                     bool
+		guidanceOnly, priorComplete, agentFails                                         bool
 	}{
 		{name: "basic guidance only has no runtime checks", guidanceOnly: true, guidance: true, want: "PASS", wantRuntime: "NOT_RUN"},
 		{name: "agent guidance only has no runtime checks", mode: "agent", guidanceOnly: true, guidance: true, want: "PASS", wantRuntime: "NOT_RUN"},
@@ -37,7 +37,7 @@ func TestCIInstrumentationGateIgnoresRuntimeOutcomeAndRejectsMissingSourceEviden
 		{name: "baseline keeps a known failure alongside unresolved scope", filtered: true, unresolvedRoute: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
 		{name: "current source keeps a known failure alongside unresolved scope", filtered: true, unresolvedRoute: true, currentSource: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
 		{name: "matching optional route still requires instrumentation", filtered: true, optional: true, sourceStatus: "missing", want: "FAIL", wantRuntime: "FAIL"},
-		{name: "agent mode uses submitted audit without an agent", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", mode: "agent"},
+		{name: "agent failure blocks despite a current passing submitted audit", sourceStatus: "covered", want: "BLOCKED", wantRuntime: "NOT_RUN", mode: "agent", agentFails: true},
 		{name: "runtime report describes changed test inputs", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", staleRuntimeInputs: true},
 		{name: "runtime report has a different rule definition", sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", oldRule: true},
 		{name: "runtime report target ID reused for another route", filtered: true, sourceStatus: "covered", want: "PASS", wantRuntime: "BLOCKED", oldTarget: true},
@@ -206,11 +206,14 @@ rules:
 				t.Fatalf("report commit: code=%q revision=%q error=%v", newCode, currentRevision, err)
 			}
 			revision = currentRevision
+			config := organizationrules.RuntimeConfig{CIMode: test.mode, SkillCommand: []string{filepath.Join(protected, "must-not-run")}}
 			if test.mode == "agent" {
-				write(filepath.Join(protected, "configuration.json"), organizationrules.RuntimeConfig{
-					CIMode: "agent", SkillCommand: []string{filepath.Join(protected, "must-not-run")},
-				})
+				config.SkillCommand = ciAssessmentFixture(t, protected, inventory, review)
+				if test.agentFails {
+					config.SkillCommand[len(config.SkillCommand)-1] = filepath.Join(protected, "missing-assessment.json")
+				}
 			}
+			write(filepath.Join(protected, "configuration.json"), config)
 			command := newRulesCICmd()
 			command.SetArgs([]string{"--candidate", candidate, "--protected-root", protected, "--revision", revision, "--gate", "instrumentation"})
 			command.SetOut(&bytes.Buffer{})
@@ -257,8 +260,16 @@ rules:
 					t.Fatalf("CI did not preserve the planned route and case: %+v", checks)
 				}
 			}
-			if result.SourceAssessment != nil || len(result.Skills) != 0 {
-				t.Fatalf("submitted evidence should not need an agent or skill: %s", data)
+			if test.mode == "agent" {
+				want := "COMPLETE"
+				if test.agentFails {
+					want = "BLOCKED"
+				}
+				if result.SourceAssessment == nil || result.SourceAssessment.Status != want {
+					t.Fatalf("Agent mode must report the outcome of its fresh assessment: %s", data)
+				}
+			} else if result.SourceAssessment != nil || len(result.Skills) != 0 {
+				t.Fatalf("Basic mode must not run a source assessment: %s", data)
 			}
 			if !test.unresolvedRoute && result.Runtime.Status != test.wantRuntime {
 				t.Fatalf("runtime=%s want=%s report=%s", result.Runtime.Status, test.wantRuntime, data)
@@ -274,9 +285,6 @@ rules:
 }
 
 func TestCIAuditAgentCanPassInstrumentationWithoutTestInputs(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses the shell transport")
-	}
 	for _, complete := range []bool{true, false} {
 		t.Run(map[bool]string{true: "complete", false: "partial with known gap"}[complete], func(t *testing.T) {
 			testCIAuditAgentInstrumentation(t, complete)
@@ -287,8 +295,10 @@ func TestCIAuditAgentCanPassInstrumentationWithoutTestInputs(t *testing.T) {
 func testCIAuditAgentInstrumentation(t *testing.T, complete bool) {
 	t.Helper()
 	candidate, protected, revision := basicCIFixture(t)
-	if err := os.Remove(filepath.Join(candidate, ".observe", "otel-audit.json")); err != nil {
-		t.Fatal(err)
+	if complete {
+		if err := os.Remove(filepath.Join(candidate, ".observe", "otel-audit.json")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	code, _, err := organizationrules.CodeIdentity(context.Background(), candidate)
 	if err != nil {
@@ -316,26 +326,12 @@ func testCIAuditAgentInstrumentation(t *testing.T, complete bool) {
 		}
 		review.Items = append(review.Items, item)
 	}
-	reply, err := json.Marshal(map[string]any{"report": "Source evidence for approved rules", "inventory": inventory, "sourceReview": review})
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := filepath.Join(protected, "audit-agent")
-	if err := os.WriteFile(script, append(append([]byte("#!/bin/sh\ncat >/dev/null\ncat <<'REPORT'\n"), reply...), []byte("\nREPORT\n")...), 0700); err != nil {
-		t.Fatal(err)
-	}
-	config, _ := json.Marshal(organizationrules.RuntimeConfig{CIMode: "agent", CIGate: "instrumentation", SkillCommand: []string{script}})
-	if err := os.WriteFile(filepath.Join(protected, "configuration.json"), config, 0600); err != nil {
-		t.Fatal(err)
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	relativePolicy, err := filepath.Rel(cwd, protected)
-	if err != nil {
-		t.Fatal(err)
-	}
+	config := organizationrules.RuntimeConfig{CIMode: "agent", CIGate: "instrumentation", SkillCommand: ciAssessmentFixture(t, protected, inventory, review)}
+	writeCIOrganizationJSON(t, filepath.Join(protected, "configuration.json"), config)
+	// Keep the relative-path case portable when the checkout and temp directory
+	// live on different Windows drives.
+	t.Chdir(filepath.Dir(protected))
+	relativePolicy := filepath.Base(protected)
 	command := newRulesCICmd()
 	command.SetArgs([]string{"--candidate", candidate, "--protected-root", relativePolicy, "--revision", revision})
 	command.SetOut(&bytes.Buffer{})
@@ -366,5 +362,78 @@ func testCIAuditAgentInstrumentation(t *testing.T, complete bool) {
 	}
 	if result.Status != want || result.Instrumentation.Status != want || result.Runtime.Status != "BLOCKED" || len(result.Skills) != 0 || result.SourceAssessment == nil || result.SourceAssessment.Status != "COMPLETE" || result.SourceAssessment.Name != "organization-source-assessment" {
 		t.Fatal(string(raw))
+	}
+}
+
+// Run the structured assessment adapter through the real child process path on all platforms.
+func ciAssessmentFixture(t *testing.T, protected string, inventory organizationrules.Inventory, review organizationSourceReview) []string {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := filepath.Join(protected, "assessment-fixture.json")
+	writeCIOrganizationJSON(t, response, map[string]any{"report": "Source evidence for approved rules", "inventory": inventory, "sourceReview": review})
+	return []string{executable, "-test.run=^TestCIAssessmentFixtureProcess$", "--", response}
+}
+
+func TestCIAssessmentFixtureProcess(t *testing.T) {
+	if len(os.Args) != 4 || os.Args[2] != "--" {
+		return
+	}
+	var request struct {
+		organizationrules.CISkillRequest
+		TestInputs string `json:"testInputs"`
+	}
+	decoder := json.NewDecoder(os.Stdin)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil || request.SourceRulesHash == "" || request.CodeHash == "" || request.ReadToolsURL == "" || request.TestInputs != "" {
+		t.Fatalf("Expected current source and the read-only tools in the request: %+v (%v)", request, err)
+	}
+	response, err := os.ReadFile(os.Args[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stdout.Write(response); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+func TestCIRuntimeBudget(t *testing.T) {
+	for _, test := range []struct {
+		seconds int
+		want    time.Duration
+	}{
+		{0, 2 * time.Minute},
+		{1, time.Second},
+		{360, 6 * time.Minute},
+		{600, 10 * time.Minute},
+		{-1, 0},
+		{601, 0},
+	} {
+		got, err := ciRuntimeBudget(test.seconds)
+		if got != test.want || (err != nil) != (test.want == 0) {
+			t.Errorf("runtimeBudgetSeconds=%d: got %v (%v), want %v", test.seconds, got, err, test.want)
+		}
+	}
+}
+
+func TestCIRuntimeTargetHintsExposeIdentityOnly(t *testing.T) {
+	protected := t.TempDir()
+	inputs := organizationrules.TestInputs{
+		Applications: map[string]organizationrules.ApplicationInput{
+			"orders": {Service: "orders-service", Env: map[string]string{"PRIVATE_KEY": "env-value"}, Command: []string{"private-command"}},
+		},
+		Requests: []organizationrules.RequestInput{
+			{Target: "orders-by-id", Method: "GET", Path: "/orders/42?filter=private-query", Headers: map[string]string{"Authorization": "private-header"}, Body: "private-body"},
+			{Target: "orders-by-id", Method: "GET", Path: "/orders/42"},
+		},
+	}
+	writeCIOrganizationJSON(t, filepath.Join(protected, "test-inputs.json"), inputs)
+	raw, err := json.Marshal(ciRuntimeTargetHints(protected))
+	const want = `{"applications":{"orders":"orders-service"},"routes":[{"id":"orders-by-id","method":"GET"}]}`
+	if err != nil || string(raw) != want {
+		t.Fatalf("runtime target hints = %s (%v)", raw, err)
 	}
 }
