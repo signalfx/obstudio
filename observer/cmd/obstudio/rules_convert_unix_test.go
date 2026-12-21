@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/signalfx/obstudio/observer/internal/agenttest"
 	"github.com/signalfx/obstudio/observer/internal/organizationrules"
 )
 
@@ -34,22 +35,7 @@ func TestRulesConvertInterruptStopsAgent(t *testing.T) {
 	if err := os.WriteFile(document, []byte("Never log credential values."), 0600); err != nil {
 		t.Fatal(err)
 	}
-	script := `#!/bin/sh
-if [ "$1" = "app-server" ]; then
-	read -r initialize
-	printf '%s\n' '{"id":1,"result":{}}'
-	read -r initialized
-	read -r config
-	printf '%s\n' '{"id":2,"result":{"config":{}}}'
-	read -r requirements
-	printf '%s\n' '{"id":3,"result":{"requirements":null}}'
-	exit
-fi
-/bin/cat >/dev/null
-echo $$ > "$CONVERSION_TEST_MARKER"
-/bin/sleep 30 & wait
-`
-	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(agenttest.BlockingCodex), 0700); err != nil {
 		t.Fatal(err)
 	}
 	binary, err := os.Executable()

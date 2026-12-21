@@ -31,11 +31,11 @@ func codexConversionBaseOptions() []string {
 	return append(options, "-c", `web_search="disabled"`)
 }
 
-func codexConversionToolOptions(parent context.Context, directory string) ([]string, error) {
+func codexConversionToolOptions(parent context.Context, directory string, environment []string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	options := codexConversionBaseOptions()
-	servers, err := codexConversionMCPServers(ctx, directory, options)
+	servers, err := codexConversionMCPServers(ctx, directory, options, environment)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func codexConversionToolOptions(parent context.Context, directory string) ([]str
 	}
 	// Managed policy can take precedence over CLI overrides. Check the effective
 	// result before starting a session or supplying the document.
-	remaining, err := codexConversionMCPServers(ctx, directory, options)
+	remaining, err := codexConversionMCPServers(ctx, directory, options, environment)
 	if err != nil {
 		return nil, err
 	}
@@ -57,10 +57,10 @@ func codexConversionToolOptions(parent context.Context, directory string) ([]str
 	return options, nil
 }
 
-func codexConversionMCPServers(ctx context.Context, directory string, options []string) ([]string, error) {
+func codexConversionMCPServers(ctx context.Context, directory string, options, environment []string) ([]string, error) {
 	cmd := exec.CommandContext(ctx, codingAgentExecutable("codex"), append([]string{"app-server", "--stdio"}, options...)...)
 	cmd.Dir = directory
-	cmd.Env = conversionEnvironment(os.Environ())
+	cmd.Env = environment
 	diagnostics := &boundedDiagnostics{}
 	cmd.Stderr = diagnostics
 	boundConversionProcess(cmd)

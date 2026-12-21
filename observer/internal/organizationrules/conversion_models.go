@@ -101,7 +101,11 @@ func ListConversionModels(ctx context.Context, agent string) (_ ConversionModelC
 		args := append(claudeConversionArgs("stream-json"), "--input-format", "stream-json", "--verbose")
 		cmd = exec.CommandContext(ctx, codingAgentExecutable("claude"), args...)
 	}
-	cmd.Dir, cmd.Env = directory, conversionEnvironment(os.Environ())
+	cmd.Dir = directory
+	cmd.Env, err = conversionEnvironment(os.Environ())
+	if err != nil {
+		return catalog, err
+	}
 	diagnostics := &boundedDiagnostics{}
 	cmd.Stderr = diagnostics
 	boundConversionProcess(cmd)

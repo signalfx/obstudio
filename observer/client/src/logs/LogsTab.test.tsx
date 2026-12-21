@@ -527,7 +527,7 @@ describe("LogsTab", () => {
     const { resolve } = require("path");
     const css = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
 
-    expect(css).toContain(".sev-badge--info {\n  background: rgba(97, 202, 250, 0.18);\n  color: #61cafa;\n}");
+    expect(css).toContain(".sev-badge--info {\n  background: rgba(97, 202, 250, 0.18);\n  color: var(--host-info, #61cafa);\n}");
   });
 
   it("severity badges use pill shape with no border-left accent", () => {

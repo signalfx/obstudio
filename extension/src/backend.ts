@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { isIP } from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
 
 export type ObserverBackend = {
@@ -263,6 +264,71 @@ function normalizeSharedObserverEndpointUrl(raw: string, suffix: string, label: 
 		throw new Error(`Splunk Observability Studio ${label} URL must end with ${suffix}.`);
 	}
 	return parsed.toString();
+}
+
+export function observerBackendEnvironment(
+	environment: NodeJS.ProcessEnv,
+	workspaceRoot: string | undefined,
+	agentExecutables: { codex?: string; claude?: string } = {},
+): NodeJS.ProcessEnv {
+	const managed = { ...environment };
+	for (const [agent, executable] of Object.entries(agentExecutables)) {
+		const key = `OBSTUDIO_${agent.toUpperCase()}_PATH`;
+		if (!managed[key]?.trim() && executable) {
+			managed[`OBSTUDIO_EDITOR_DEFAULT_${agent.toUpperCase()}_PATH`] = executable;
+		}
+	}
+	if (workspaceRoot) {
+		managed.OBSTUDIO_WORKSPACE_ROOT = workspaceRoot;
+	}
+	if (managed.OBSTUDIO_RULES_WORKSPACE_ROOT) {
+		managed.OBSTUDIO_RULES_WORKSPACE_ROOT = path.resolve(managed.OBSTUDIO_RULES_WORKSPACE_ROOT);
+	}
+	managed.OBSTUDIO_EDITOR_DEFAULT_RULES_WORKSPACE_ROOT = path.resolve(
+		managed.OBSTUDIO_RULES_WORKSPACE_ROOT || managed.OBSTUDIO_WORKSPACE_ROOT || os.homedir(),
+	);
+	delete managed.OBSTUDIO_CONTROL_TOKEN;
+	delete managed.OBSTUDIO_HEALTH_PROOF_SECRET;
+	delete managed.OBSTUDIO_PUBLIC_MCP_URL;
+	return managed;
+}
+
+export function resolveEditorAgentExecutables(
+	extensions: { codex?: string; claude?: string },
+	configured: { codex?: string | null; claudeWrapper?: string } = {},
+	platform: NodeJS.Platform = process.platform,
+	arch: string = process.arch,
+): { codex?: string; claude?: string } {
+	const executables: { codex?: string; claude?: string } = {};
+	const usable = (file: string): boolean => {
+		try {
+			fs.accessSync(file, platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+			return fs.statSync(file).isFile();
+		} catch {
+			return false;
+		}
+	};
+	if (configured.codex?.trim()) {
+		executables.codex = configured.codex.trim();
+	} else if (extensions.codex) {
+		const systems: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macos', linux: 'linux', win32: 'windows' };
+		const cpus: Record<string, string | undefined> = { arm64: 'aarch64', x64: 'x86_64' };
+		const osName = systems[platform];
+		const cpu = cpus[arch];
+		if (osName && cpu) {
+			const file = path.join(extensions.codex, 'bin', `${osName}-${cpu}`, platform === 'win32' ? 'codex.exe' : 'codex');
+			if (usable(file)) {
+				executables.codex = file;
+			}
+		}
+	}
+	if (extensions.claude && !configured.claudeWrapper?.trim()) {
+		const file = path.join(extensions.claude, 'resources', 'native-binary', platform === 'win32' ? 'claude.exe' : 'claude');
+		if (usable(file)) {
+			executables.claude = file;
+		}
+	}
+	return executables;
 }
 
 export function resolveBackend(extensionPath: string): ObserverBackend {
