@@ -147,6 +147,12 @@ func sourceGapGroup(rule organizationrules.Rule, location organizationrules.Guid
 
 func compileOrganizationSourceAudit(project string, file *organizationrules.File, plan organizationrules.Verification, current json.RawMessage, previous organizationAuditSection) (organizationAuditSection, error) {
 	section := organizationAuditSection{Version: 2, Title: "Organization gaps", RulesHash: file.Hash, CodeHash: plan.Bindings.Code, SourceReview: previous.SourceReview, Findings: []organizationFinding{}, Coverage: []organizationSourceResult{}, Guidance: plan.Guidance}
+	for _, rule := range file.Rules {
+		section.RuleDefinitions = append(section.RuleDefinitions, map[string]any{"id": rule.ID, "description": rule.Description, "definition": rule})
+	}
+	for _, instruction := range file.Guidance {
+		section.RuleDefinitions = append(section.RuleDefinitions, map[string]any{"id": instruction.ID, "description": instruction.Text, "definition": instruction})
+	}
 	root, err := os.OpenRoot(project)
 	if err != nil {
 		return section, err

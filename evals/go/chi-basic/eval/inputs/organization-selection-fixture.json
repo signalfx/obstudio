@@ -1,0 +1,170 @@
+{
+  "schema_version": 2,
+  "kind": "otel-audit",
+  "meta": {
+    "audit_id": "checkout-20260717",
+    "service_name": "checkout",
+    "commit": "abc1234",
+    "language": "go",
+    "framework": "chi",
+    "date": "2026-07-17",
+    "status": "Partial",
+    "genai_ownership_detected": false
+  },
+  "summary": [
+    "Checkout telemetry needs route-level latency coverage."
+  ],
+  "flow": "audit -> instrument -> verify -> configure",
+  "evidence": [
+    {
+      "check": "Manifest",
+      "finding": "Go module",
+      "source": "go.mod"
+    },
+    {
+      "check": "Entry point",
+      "finding": "HTTP API",
+      "source": "main.go"
+    },
+    {
+      "check": "Route source",
+      "finding": "GET /checkout",
+      "source": "main.go:42"
+    },
+    {
+      "check": "Runtime/startup",
+      "finding": "go run",
+      "source": "Makefile"
+    },
+    {
+      "check": "GenAI ownership",
+      "finding": "No",
+      "source": "bounded repository scan"
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/checkout"
+    }
+  ],
+  "signal_flow": {
+    "component_flow_map": "Request path\nmain.go [SOURCE-COVERED] -> checkout [GAP: Checkout latency]\n\nDependency path\ncheckout [SOURCE-COVERED] -> payment provider [GAP: Payment dependency]"
+  },
+  "current_instrumentation": {
+    "spans": [],
+    "metrics": [],
+    "logs": [],
+    "incident_readiness": []
+  },
+  "genai_readiness": [],
+  "findings": [
+    {
+      "id": "OTEL-001",
+      "title": "Checkout latency is not measured",
+      "priority": "required",
+      "effort": "small",
+      "area": "Checkout latency",
+      "gap": "No route-level latency metric or span timing exists.",
+      "impact": "Operators cannot isolate slow checkout requests.",
+      "product_outcome": "Each checkout request has one route-named trace that can be filtered in the waterfall.",
+      "required_fix": "Add HTTP server instrumentation and route span attributes.",
+      "instrument_mode": "default",
+      "verification_scenarios": [
+        "http.checkout.success"
+      ],
+      "evidence": [
+        "main.go:42"
+      ],
+      "acceptance_criteria": [
+        "A request emits one server span with http.route."
+      ],
+      "constraints": [
+        "Keep route values low cardinality."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "span",
+          "name": "GET /checkout",
+          "attributes": [
+            "http.route"
+          ],
+          "product_view": "Trace waterfall and route filtering"
+        }
+      ],
+      "follow_up_actions": [
+        "Verify the span in ObStudio before merge."
+      ]
+    },
+    {
+      "id": "OTEL-002",
+      "title": "Payment provider dimension is missing",
+      "severity": "medium",
+      "priority": "recommended",
+      "effort": "medium",
+      "area": "Payment dependency",
+      "gap": "Provider calls are not distinguishable.",
+      "impact": "Operators cannot compare provider-specific latency.",
+      "product_outcome": "Traces can be filtered by a bounded payment-provider name.",
+      "required_fix": "Add a low-cardinality payment.provider span attribute.",
+      "instrument_mode": "fix all",
+      "verification_scenarios": [
+        "http.checkout.success"
+      ],
+      "dependencies": [
+        "OTEL-001"
+      ],
+      "evidence": [
+        "payments.go:18"
+      ],
+      "acceptance_criteria": [
+        "Provider is filterable without raw provider IDs."
+      ],
+      "constraints": [
+        "Use a bounded provider name."
+      ],
+      "expected_telemetry": [
+        {
+          "type": "span",
+          "name": "payment.authorize",
+          "attributes": [
+            "payment.provider"
+          ],
+          "product_view": "Provider-specific trace filtering"
+        }
+      ],
+      "follow_up_actions": [
+        "Slice the trace view by payment.provider."
+      ]
+    }
+  ],
+  "verification": {
+    "environments": [
+      {
+        "id": "go.local",
+        "surface": "checkout service",
+        "config_evidence": "go.mod",
+        "runner": "go test ./...",
+        "scope": "module",
+        "prerequisites": "none"
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "http.checkout.success",
+        "trigger": "GET /checkout",
+        "entrypoint": "main.go:42",
+        "expected_signals": "GET /checkout span and payment.request.duration metric",
+        "proof_level": "full runtime",
+        "acceptance_criteria": "span is emitted with route attribute",
+        "environments": [
+          "go.local"
+        ]
+      }
+    ]
+  },
+  "anti_patterns": [],
+  "recommendation": [
+    "Run $otel-instrument for OTEL-001."
+  ]
+}

@@ -1,11 +1,14 @@
 package organizationrules
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
+	"slices"
 	"sort"
 	"time"
 )
@@ -116,4 +119,79 @@ func evidenceSource(ctx context.Context, directory string, digests sourceDigests
 	}
 	data, err := json.Marshal(files)
 	return files, Digest(data), err
+}
+
+const InstrumentationPath = ".observe/otel-instrumentation.json"
+
+type CIIssue struct {
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	Path     string `json:"path,omitempty"`
+	Expected string `json:"expected,omitempty"`
+	Actual   string `json:"actual,omitempty"`
+}
+
+type CIGateReport struct {
+	RulesSource      *RulesSource              `json:"rulesSource,omitempty"`
+	SourceAssessment *CISkillExecution         `json:"sourceAssessment,omitempty"`
+	Skills           []CISkillExecution        `json:"skills,omitempty"`
+	Mode             string                    `json:"mode"`
+	ReviewAgent      string                    `json:"reviewAgent,omitempty"`
+	Status           string                    `json:"status"`
+	Revision         string                    `json:"revision"`
+	RulesHash        string                    `json:"rulesHash"`
+	RulesVersion     string                    `json:"rulesVersion"`
+	CodeHash         string                    `json:"codeHash,omitempty"`
+	Bindings         *Bindings                 `json:"bindings,omitempty"`
+	Instrumentation  *CIInstrumentationSummary `json:"instrumentation,omitempty"`
+	Runtime          *CIRuntimeSummary         `json:"runtime,omitempty"`
+	Issues           []CIIssue                 `json:"issues"`
+	Reviews          []GuidanceAssessment      `json:"reviews,omitempty"`
+}
+
+func (a Inventory) SameTargets(b Inventory) bool {
+	identities := func(targets []Target) []string {
+		result := make([]string, 0, len(targets))
+		for _, target := range targets {
+			target.Code = nil
+			data, _ := json.Marshal(target)
+			result = append(result, string(data))
+		}
+		sort.Strings(result)
+		return result
+	}
+	return slices.Equal(identities(a.Applications), identities(b.Applications)) && slices.Equal(identities(a.Routes), identities(b.Routes))
+}
+
+// MatchesAuditedTarget checks the route identity independently of its local ID.
+func (check RequiredCheck) MatchesAuditedTarget(target Target) bool {
+	matches := func(reported Target) bool {
+		return reported.ID == target.ID && reported.ServiceID == target.ServiceID && reported.Service == target.Service &&
+			reported.Method == target.Method && reported.Route == target.Route
+	}
+	if !matches(check.Target) {
+		return false
+	}
+	if len(check.Attempts) != 0 {
+		last := check.Attempts[len(check.Attempts)-1].Target
+		return last.ID == "" || matches(last)
+	}
+	return true
+}
+
+// MatchesApprovedRule verifies the rule applied by the report and its latest attempt.
+func (check RequiredCheck) MatchesApprovedRule(approved Rule) bool {
+	matches := func(observed Rule) bool {
+		expected, expectedErr := json.Marshal(approved)
+		actual, actualErr := json.Marshal(observed)
+		return expectedErr == nil && actualErr == nil && bytes.Equal(expected, actual)
+	}
+	if !matches(check.Rule) {
+		return false
+	}
+	if len(check.Attempts) == 0 {
+		return true
+	}
+	attempt := check.Attempts[len(check.Attempts)-1].Rule
+	return reflect.DeepEqual(attempt, Rule{}) || matches(attempt)
 }

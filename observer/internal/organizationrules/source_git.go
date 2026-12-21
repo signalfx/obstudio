@@ -34,6 +34,14 @@ func (GitSourceAdapter) Files(ctx context.Context, directory string) ([]string, 
 	return strings.Split(string(data), "\x00"), nil
 }
 
+func (GitSourceAdapter) trackedFiles(ctx context.Context, directory string) ([]string, error) {
+	data, err := gitSourceCommand(ctx, directory, "ls-files", "-z", "--cached", "--deduplicate").Output()
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(string(data), "\x00"), nil
+}
+
 func (GitSourceAdapter) ValidateRevision(revision string) error {
 	if !regexp.MustCompile(`^[0-9a-f]{40,64}$`).MatchString(revision) {
 		return errors.New("revision must be the exact candidate Git commit SHA")

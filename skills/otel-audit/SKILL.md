@@ -17,6 +17,11 @@ allowed-tools: Read Grep Glob Edit(**/.observe/**)
 
 # Audit -- Observability Coverage Scan
 
+## Organization standards in CI
+
+When preparing an audit for a PR or MR, follow the source evidence requirements in
+[Organization standards in CI](../references/organization-rules-ci.md).
+
 ## Overview
 
 Scan a service repository to detect its language, framework, dependencies,

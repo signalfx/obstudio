@@ -133,6 +133,11 @@ keep unknown transport Conditional and preserve existing producers. Record
 unexecuted runtime proof separately from established source behavior.
 
 
+## Organization standards in CI
+
+When reading a CI report, use the separate runtime evidence described in
+[Organization standards in CI](../references/organization-rules-ci.md).
+
 ## Contract
 
 - Default output: `.observe/otel-verify.md`; in canonical flow also write

@@ -324,8 +324,8 @@ func TestConfluenceRemoteFetchesEachRunAndReusesUnchangedConversion(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || conversions != 1 || first.Path == second.Path || first.Hash != second.Hash {
-		t.Fatal(calls, conversions)
+	if calls != 2 || conversions != 1 || first.Path != second.Path || first.Hash != second.Hash {
+		t.Fatalf("unchanged page should be fetched and reuse its conversion and snapshot: %d fetches, %d conversions", calls, conversions)
 	}
 	version = 2
 	body = "Require request spans"
@@ -333,7 +333,7 @@ func TestConfluenceRemoteFetchesEachRunAndReusesUnchangedConversion(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 3 || conversions != 2 || first.Hash == third.Hash {
+	if calls != 3 || conversions != 2 || first.Hash == third.Hash || first.Path == third.Path {
 		t.Fatal(calls, conversions)
 	}
 	old, _ := os.ReadFile(first.Path)

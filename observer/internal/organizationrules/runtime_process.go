@@ -48,19 +48,11 @@ func startRuntimeApplication(ctx context.Context, directory string, app Applicat
 		cmd.Dir = directory
 		cmd.Env = append(environment, "PORT="+strconv.Itoa(port))
 		boundConversionProcess(cmd)
-		stdin, err := cmd.StdinPipe()
+		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		appProcess, err := launchRuntimeProcess(cmd, address)
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := cmd.Start(); err != nil {
-			stdin.Close()
-			return nil, nil, fmt.Errorf("start verification application: %w", err)
-		}
-		appProcess := &runtimeProcess{cmd: cmd, stdin: stdin, done: make(chan struct{}), address: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
-		go func() {
-			appProcess.exitErr = cmd.Wait()
-			close(appProcess.done)
-		}()
 		conn, err := appProcess.waitForConnection(ctx)
 		if err == nil {
 			return appProcess, conn, nil
@@ -73,6 +65,23 @@ func startRuntimeApplication(ctx context.Context, directory string, app Applicat
 		}
 	}
 	return nil, nil, fmt.Errorf("%w after retrying with a different port", errRuntimePortUnowned)
+}
+
+func launchRuntimeProcess(cmd *exec.Cmd, address string) (*runtimeProcess, error) {
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		stdin.Close()
+		return nil, fmt.Errorf("start verification application: %w", err)
+	}
+	process := &runtimeProcess{cmd: cmd, stdin: stdin, done: make(chan struct{}), address: address}
+	go func() {
+		process.exitErr = cmd.Wait()
+		close(process.done)
+	}()
+	return process, nil
 }
 
 func (p *runtimeProcess) stop() error {

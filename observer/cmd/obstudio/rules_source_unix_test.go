@@ -3,8 +3,6 @@
 package main
 
 import (
-	"crypto/x509"
-	"encoding/base64"
 	"io"
 	"net/http"
 	"os"
@@ -25,15 +23,7 @@ func TestRulesResolveInterruptHelper(t *testing.T) {
 	if os.Getenv("OBSTUDIO_TEST_RESOLVE_INTERRUPT") != "1" {
 		return
 	}
-	der, err := base64.StdEncoding.DecodeString(os.Getenv("OBSTUDIO_TEST_RESOLVE_CERT"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ruletest.InstallTransport(t, os.Getenv("OBSTUDIO_TEST_RESOLVE_LISTENER"), cert)
+	ruletest.InstallFromEnvironment(t)
 	os.Args = []string{"obstudio", "rules", "resolve", "--project", os.Getenv("OBSTUDIO_TEST_RESOLVE_PROJECT"), "--required"}
 	main()
 	os.Exit(0)
@@ -60,7 +50,8 @@ func TestRulesResolveInterruptStopsRemoteDocumentAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "-test.run=^TestRulesResolveInterruptHelper$")
-	cmd.Env = append(os.Environ(), "OBSTUDIO_TEST_RESOLVE_INTERRUPT=1", "OBSTUDIO_TEST_RESOLVE_PROJECT="+dir, "OBSTUDIO_TEST_RESOLVE_LISTENER="+server.Listener.Addr().String(), "OBSTUDIO_TEST_RESOLVE_CERT="+base64.StdEncoding.EncodeToString(server.Certificate().Raw), "CONVERSION_TEST_MARKER="+marker, "OBSTUDIO_CODEX_PATH="+agent, "CODEX_HOME="+dir, "PATH="+dir)
+	cmd.Env = append(os.Environ(), "OBSTUDIO_TEST_RESOLVE_INTERRUPT=1", "OBSTUDIO_TEST_RESOLVE_PROJECT="+dir, "CONVERSION_TEST_MARKER="+marker, "OBSTUDIO_CODEX_PATH="+agent, "CODEX_HOME="+dir, "PATH="+dir)
+	cmd.Env = append(cmd.Env, ruletest.ServerEnv(server)...)
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
