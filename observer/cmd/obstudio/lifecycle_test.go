@@ -109,7 +109,7 @@ func TestManagedServeFailureReturnsErrorAndCleansState(t *testing.T) {
 	t.Cleanup(func() { listenObserverHTTP = originalListen })
 	err = run(runConfig{
 		host: "127.0.0.1", observerHTTPPort: strconv.Itoa(pickSmokePort(t)),
-		otlpHTTPPort: strconv.Itoa(pickSmokePort(t)), otlpGRPCHost: "127.0.0.1", otlpGRPCPort: strconv.Itoa(pickSmokePort(t)),
+		otlpHTTPPort: "0", otlpGRPCHost: "127.0.0.1", otlpGRPCPort: "0",
 	})
 	if err == nil || !strings.Contains(err.Error(), "forced listener failure") {
 		t.Fatalf("managed serve failure = %v", err)
