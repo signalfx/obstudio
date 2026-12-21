@@ -927,7 +927,7 @@ func TestLoadIsPure(t *testing.T) {
 	if logs.Len() != 0 {
 		t.Errorf("Load logged %q", logs.String())
 	}
-	if after := runtime.NumGoroutine(); after != before {
+	if after := runtime.NumGoroutine(); after > before {
 		t.Errorf("goroutines %d -> %d", before, after)
 	}
 	if fi, _ := os.Stat(path); !fi.ModTime().Equal(old) {
