@@ -126,6 +126,34 @@ Each document has one job. Do not mix these responsibilities.
 
 ## Human HTML Usage Flow
 
+Organization rule coverage shows a rule-based source-coverage score and counts
+for covered, not covered, and not applicable rules. A rule counts as covered only
+when every applicable target is covered; missing, partial, and unassessed checks
+keep it in not covered. Exclude wholly inapplicable rules from the percentage.
+Expanding this section shows every typed rule and written instruction, its full
+requirement, its status, and per-target details. Keep the score separate from
+runtime verification and preserve unresolved discovery. When discovery is
+incomplete, qualify counts as known-target coverage and omit the percentage.
+
+Organization findings can declare `required_inputs` with a `key`, `label`, and
+`description`. Render editable configuration fields in the audit report and carry
+their values in the generated command using repeated `--org-value KEY=VALUE`.
+Save values persists the bound selection through the loopback report service;
+a later bare instrumentation run reads that selection. Clearing a saved field
+removes its value. Saving preserves scope, decisions, and approval metadata,
+checks the previous selection digest, and reports success only after the server
+acknowledges the atomic write. Conflicts retain the newer selection. File-opened
+reports and Studio's read-only report view keep the generated-command path when
+saving is unavailable. Hide Save there and preserve editing and rule details;
+the standalone loopback report service provides the writable form.
+Selection schema 4 stores these non-secret values as `organization_values`; its
+digest includes them. Legacy selections without these fields keep their existing
+shape and digest. The shared `required-inputs` preflight checks only inputs for
+selected findings, including dependencies. Missing values trigger a focused
+question before application edits. A configuration value supplies data and does
+not select work, change organization rules, or prove emitted telemetry.
+
+
 When organization rules are present, the audit has separate Organization gaps
 and OpenTelemetry gaps sections. Order findings by priority within each section.
 An organization finding describes a shared missing or incorrect code change.
@@ -274,7 +302,8 @@ component-coverage groups, linked-area counts, or raw flow text in audit HTML.
 Those views repeat findings without adding a scope decision or runtime
 proof. Keep the canonical flow in JSON for tooling. Do not render a duplicate
 all-findings decision table. Each
-finding card must show one `product_outcome` sentence answering what the owner
+finding card must keep long source paths inside its narrative column and show
+one `product_outcome` sentence answering what the owner
 should see or gain after implementation and verification. After the card
 header and selection or decision control, keep the expanded narrative
 decision-sized. Its four first-level fields are `Gap`, `Why it
@@ -287,6 +316,14 @@ with selection state: explicitly selected work proceeds to the prompt, an auto-a
 dependency explains why it is included, and blocked executable work names its blocking `OTEL-###`
 IDs and directs the reviewer to resolve them first. Do not label verification,
 explorer, dashboard, or detector follow-up as the immediate next step.
+
+Summarize attribute repairs only when every source assessment in the group
+explicitly lists `attributeGaps`. A rule can declare attributes while its actual
+defect concerns a metric unit, span kind, or log body. Keep that defect's source
+description and repair. Use the source assessment's `impact` for the monitoring
+benefit; do not reuse a rule's introduction or provenance as "Why it matters".
+Full rule definitions and all required attributes stay
+in technical details, including attributes that already meet the rule.
 
 Show a compact telemetry shape on the card from exact
 `expected_telemetry[*].type` counts, including configuration and resource

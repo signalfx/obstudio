@@ -8,7 +8,7 @@
     "eval_kind": "validation",
     "ab_enabled": false,
     "skill": "otel-verify",
-    "run_id": "20261218T183720642793Z",
+    "run_id": "20261218T183720642706Z",
     "config_path": "evals/codex-evals.validation.toml",
     "agent_model": "gpt-6-luna",
     "judge_model": "",
@@ -68,7 +68,71 @@
       "eval_dir": "evals/go/chi-basic",
       "skill_path": "skills/otel-verify",
       "sanity_check_count": 0,
-      "rubric_check_count": 9,
+      "rubric_check_count": 11,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/otel-verify-organization-selection-preservation",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "organization-selection-preservation"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-selection-preservation.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-verify",
+      "sanity_check_count": 0,
+      "rubric_check_count": 5,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/otel-verify-report-fields",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "report-fields"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-report-fields.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-verify",
+      "sanity_check_count": 0,
+      "rubric_check_count": 7,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/otel-verify-selection-adoption-directory-binding",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "selection-adoption-directory-binding"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-selection-adoption-directory-binding.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-verify",
+      "sanity_check_count": 0,
+      "rubric_check_count": 3,
+      "runtime_check_count": 0
+    },
+    {
+      "id": "go/chi-basic/qual/otel-verify-source-assessment",
+      "case": "go/chi-basic",
+      "language": "go",
+      "service": "chi-basic",
+      "prompt_count": 1,
+      "prompts": [
+        "source-assessment-contract"
+      ],
+      "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-assessment.json",
+      "eval_dir": "evals/go/chi-basic",
+      "skill_path": "skills/otel-verify",
+      "sanity_check_count": 0,
+      "rubric_check_count": 11,
       "runtime_check_count": 0
     },
     {
@@ -122,16 +186,16 @@
     }
   ],
   "summary": {
-    "eval_count": 6,
-    "case_count": 9,
-    "prompt_count": 9,
+    "eval_count": 10,
+    "case_count": 13,
+    "prompt_count": 13,
     "sanity_check_count": 0,
-    "rubric_check_count": 236,
+    "rubric_check_count": 264,
     "runtime_check_count": 0
   },
   "source": {
     "digest_version": 4,
-    "digest": "b665c26b0ad4731ecad3044314f77541346f4fd9b7a57a58494d49bc80a14638",
+    "digest": "fdb0d84a232eb2a31c66e05c5ca19b396692e34a2596ee50f3a8f783375e88f6",
     "eval_kinds": [
       "rubric"
     ],
@@ -181,23 +245,27 @@
       "skills/references/local-otlp-receiver.md": "7f7b542ec888a05d5f38d6aa41bb040c276e6f24eddba1b0097178446519ed69",
       "skills/references/logging-readiness.md": "d8d5c826843555eaa51598baada3c036b0fcd1de4cd49dc6fa8ce576b612c6a9",
       "skills/references/organization-rules-ci.md": "d61e22c5988fb75134d8ecc31bcafb6ffb6b73ba085e2933d0cb7e216ebdd083",
-      "skills/references/organization-rules-preflight.md": "06799af9a2d535c4242b534dcc36a541d9a51aa14840da236a4e4b3198a6470a",
-      "skills/references/report-flow-contract.md": "c4cfe401871e9d106dcf49240b9115978f11400df5aeacc9a9f2208b6fbd3301",
-      "skills/references/scripts/observe_report.py": "25fafcbb6fc3b37ab450d6a74af3752087920229152e959835b8023fd9128690",
-      "skills/references/scripts/observe_report_core.py": "3d713442991894e1816b397b2bfef052a9dcd776540656780725116551ae80aa",
-      "skills/references/scripts/observe_report_html.py": "a1c961225cd94ab00a6ecb0cde4c0eae5b2bac247ef25f0bbe7a9a593efaadfc",
+      "skills/references/organization-rules-preflight.md": "f6449f018c0d4fb328a017c6ab2901eaa1ad9394825d86f4905a011b71b4d820",
+      "skills/references/report-flow-contract.md": "107ccdfb2f594bf7acf7914a89a1b8c9cd28c56c7ae944efba7d3dfae0f410e3",
+      "skills/references/scripts/observe_report.py": "163d667db478016a8bc83ddd7698d254fc01d320fcce985217728d64b4cb19f3",
+      "skills/references/scripts/observe_report_core.py": "05385c6ffc3c4d702640fd290ae1b4d0218a27193ebf7a9464656cb74ec5a915",
+      "skills/references/scripts/observe_report_html.py": "6134da19a46abf27b5d1a3e8e5eba56dbb490ee368df3bd9a7a2bb27c648d5b8",
       "skills/references/signalflow-patterns.md": "4f5c853de344e6873209e9ea05eadea6449704d0592df1e911c5f396cc6394e7",
       "skills/references/splunk-agent-observability.md": "8f944de6e415b9ebaa01941cccb7af328caf3e19a2d1d33d2a58f4455ee1df0e",
       "skills/references/splunk-api.md": "9e1c638466c7b7ec168f68c7700821a1311e89e0db15d87bf49322d95df010cb",
       "skills/references/terraform-normalization.md": "4e15bad3475379891075e697907e328dcf4b1c875aa0a1b6d90838c8dbbfa92a",
-      "skills/references/tests/observe_report_fixtures.py": "8ccd71d395b44d0d64c77607c19ede63bb275b153dbab4766450b7be990ef493",
+      "skills/references/tests/observe_report_fixtures.py": "a61b7801066f10db3d2eff1f5c3f21e7940489e2fa2aef2eba012415f1badfa4",
       "skills/references/tests/test_observe_report.py": "cf79f1a74e4b2260d8010145ce2ff0c6122554e6c7eb19984941b6a89418c2c0",
-      "skills/references/tests/test_observe_report_flow.py": "795ef358be0fc101d47b72335f1a3447b5333535cc828e33a8a759faaba1c422",
-      "skills/references/tests/test_observe_report_html.py": "f802408068695889f62b39950081bd7b1b3cc66bc3f5be91a1d5fbfd706a09b5",
-      "skills/references/tests/test_observe_report_organization.py": "dbc3964fb64ab03c2e13c47485607774af47e9a6fc0fac5bafbb5d90f7f6cd3a",
+      "skills/references/tests/test_observe_report_flow.py": "b5493485cb69dea99817a67f6672bfaadf32b8bbfb45fb2e66d4e42fe0524524",
+      "skills/references/tests/test_observe_report_html.py": "4e445f3c6505721516d2bf2316b5c03c307cdbf9993a070bdad06ead696bdd94",
+      "skills/references/tests/test_observe_report_organization.py": "aff016753700868b2c621d3e57a8c2a340ec90e4b376996c22c86332402a2f68",
       "skills/references/tests/test_observe_report_selection.py": "ed45d9039f613fd1e7d61c9d62c39f93a244d641d9130859247e4ce6284739ac",
       "evals/go/chi-basic/eval/qual/otel-verify-ci.json": "8196477c0a07f8cbd3961eb8dad89ec706a698ea9a7892316daa8343a7e2f9b3",
-      "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json": "15ba3d71acb4e6540904435470bb5c2a6f733ef354073761201826cd1adc67c0",
+      "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json": "8f48ab850b1d2710599fcba7b5fe825450498f90d833653ae6719755d8e96310",
+      "evals/go/chi-basic/eval/qual/otel-verify-organization-selection-preservation.json": "8de182becbe3845fc078e11a2acd154424df06e82096abdd55d42781ac21f1a8",
+      "evals/go/chi-basic/eval/qual/otel-verify-report-fields.json": "fe234f15964decf9ae54c018114a5c1ce983a486307f007b11590b081a19f9dc",
+      "evals/go/chi-basic/eval/qual/otel-verify-selection-adoption-directory-binding.json": "5bbfade95c9b9daf5fb93578402d0698eb04eddb28e34dd7735e655be2224efb",
+      "evals/go/chi-basic/eval/qual/otel-verify-source-assessment.json": "d2cc4a5308664851b6d7bd75e8668b1b5c77b860f5ded741bfb05fa0210d6e72",
       "evals/go/chi-basic/eval/inputs/organization-selection-fixture.json": "eb1af6643b3e7216c31fee3e4612089be7af649406fd7cc7a51fc9d0851e4b8a",
       "evals/go/chi-basic/eval/qual/otel-verify-source-gaps.json": "62496739b193b506ce837715265acd6a900e6c64b1f00f409805e2fa30136ce2",
       "evals/go/chi-basic/eval/qual/otel-verify-written-review.json": "7ac886ae02fb88e297740f0b6e44420350f9edf730dc863c83d8bc6b7eebe686",
@@ -259,6 +327,34 @@
         "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-report-rendering.json",
         "fixture_dir": "evals/go/chi-basic",
         "prompt_id": "organization-report-rendering",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-organization-selection-preservation.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "organization-selection-preservation",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-report-fields.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "report-fields",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-selection-adoption-directory-binding.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "selection-adoption-directory-binding",
+        "eval_kind": "rubric",
+        "eval_inputs": []
+      },
+      {
+        "definition_path": "evals/go/chi-basic/eval/qual/otel-verify-source-assessment.json",
+        "fixture_dir": "evals/go/chi-basic",
+        "prompt_id": "source-assessment-contract",
         "eval_kind": "rubric",
         "eval_inputs": []
       },
