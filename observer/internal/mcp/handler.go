@@ -147,6 +147,18 @@ type toolContent struct {
 // repository-correlation mode for a provider.
 type RepositoryCorrelationModeResolver func(provider string) string
 
+// ToolUsage receives one record for every tool call that ran. transport is
+// "stdio" or "http". *usage.Reporter implements it, and a nil one is safe.
+type ToolUsage interface {
+	MCPToolCalled(tool, transport string, failed bool, took time.Duration)
+}
+
+// Transport names reported with each tool call.
+const (
+	transportStdio = "stdio"
+	transportHTTP  = "http"
+)
+
 // Dispatcher handles MCP JSON-RPC method dispatch independent of transport.
 type Dispatcher struct {
 	store                             *store.Store
@@ -158,6 +170,8 @@ type Dispatcher struct {
 	configStatus                      *configstatus.Builder
 	tools                             []toolDef
 	rulesWorkspace                    *organizationrules.Workspace
+	toolUsage                         ToolUsage
+	transport                         string
 }
 
 // NewDispatcher creates a new transport-agnostic MCP dispatcher.
@@ -169,6 +183,7 @@ func NewDispatcher(s *store.Store, params ...any) *Dispatcher {
 	var repositoryCorrelationModeResolver RepositoryCorrelationModeResolver
 	var freeAccountSubmitter freeaccount.Submitter
 	var configStatus *configstatus.Builder
+	var toolUsage ToolUsage
 	rulesWorkspace := organizationrules.NewWorkspace("")
 	for _, param := range params {
 		switch value := param.(type) {
@@ -204,6 +219,8 @@ func NewDispatcher(s *store.Store, params ...any) *Dispatcher {
 			if value != nil {
 				repositoryCorrelationModeResolver = value
 			}
+		case ToolUsage:
+			toolUsage = value
 		}
 	}
 	if validationStore == nil {
@@ -219,6 +236,7 @@ func NewDispatcher(s *store.Store, params ...any) *Dispatcher {
 		configStatus:                      configStatus,
 		tools:                             buildToolDefs(splunkMetricsCtrl != nil, freeAccountSubmitter != nil),
 		rulesWorkspace:                    rulesWorkspace,
+		toolUsage:                         toolUsage,
 	}
 }
 
@@ -272,6 +290,7 @@ func (d *Dispatcher) handleToolsCall(ctx context.Context, req jsonRPCRequest) js
 	}
 	toolName, _ := params["name"].(string)
 	args, _ := toMap(params["arguments"])
+	started := time.Now()
 
 	var result toolResult
 	switch toolName {
@@ -380,6 +399,11 @@ func (d *Dispatcher) handleToolsCall(ctx context.Context, req jsonRPCRequest) js
 		return rpcError(req.ID, -32602, fmt.Sprintf("Unknown tool: %s", toolName))
 	}
 
+	// Only a tool that ran is counted: the unknown-tool rejections above return
+	// early, and a tool name straight from the client never becomes a dimension.
+	if d.toolUsage != nil {
+		d.toolUsage.MCPToolCalled(toolName, d.transport, result.IsError, time.Since(started))
+	}
 	return rpcResult(req.ID, result)
 }
 
