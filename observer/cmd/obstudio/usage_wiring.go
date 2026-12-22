@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"strings"
@@ -68,4 +69,56 @@ func newUsageReporter(m *userconfig.Manager, launcher string) *usage.Reporter {
 		return nil
 	}
 	return r
+}
+
+// installUsage returns the Reporter for a short-lived install command and a
+// finish func that flushes it. Unlike the observer, the process exits right
+// after the install, so finish must run before then or the counts are lost.
+// Nothing is opened, and so nothing is created under ~/.obstudio, unless an A&U
+// endpoint is configured.
+func installUsage() (*usage.Reporter, func()) {
+	return shortLivedUsage("cli")
+}
+
+func shortLivedUsage(launcher string) (*usage.Reporter, func()) {
+	if strings.TrimSpace(os.Getenv(usage.EndpointEnv)) == "" {
+		return nil, func() {}
+	}
+	uc := openUserConfig()
+	r := newUsageReporter(uc.manager, launcher)
+	return r, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := r.Shutdown(ctx); err != nil {
+			log.Printf("[usage] flush: %v", err)
+		}
+		if uc.manager != nil {
+			uc.manager.Close()
+		}
+	}
+}
+
+// reportStartFailure sends a failed-start count and waits for it (at most 3s).
+// It is for the paths that end in log.Fatalf, which exits without running
+// defers, so the observer's own Reporter would never get to flush. It uses a
+// separate, short-lived Reporter and does nothing unless an A&U endpoint is set.
+func reportStartFailure(errorType string) {
+	r, flush := shortLivedUsage(envOr("OBSTUDIO_OWNER", "cli"))
+	r.ObserverStartFailed(errorType)
+	flush()
+}
+
+// fatalStart records a startup failure, then logs and exits like log.Fatalf.
+func fatalStart(errorType, format string, args ...any) {
+	reportStartFailure(errorType)
+	log.Fatalf(format, args...)
+}
+
+// recordInstalls wraps an install func so each target's outcome is counted.
+func recordInstalls(r *usage.Reporter, install func(target, sharedURL string) error) func(string, string) error {
+	return func(target, sharedURL string) error {
+		err := install(target, sharedURL)
+		r.InstallAttempted(target, err)
+		return err
+	}
 }

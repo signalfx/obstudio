@@ -28,6 +28,7 @@ func Register(mux *http.ServeMux, s *store.Store, params ...any) {
 	h := &httpHandler{
 		dispatcher: NewDispatcher(s, params...),
 	}
+	h.dispatcher.transport = transportHTTP
 	mux.HandleFunc("GET /mcp", h.handleStream)
 	mux.HandleFunc("POST /mcp", h.handle)
 	mux.HandleFunc("DELETE /mcp", h.handleDelete)

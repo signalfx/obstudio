@@ -4,7 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +17,7 @@ import (
 	"regexp"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -147,6 +152,9 @@ func TestShutdownFlushesStartAndStopAsDeltaCounters(t *testing.T) {
 		ms := sms.At(i).Metrics()
 		for j := 0; j < ms.Len(); j++ {
 			m := ms.At(j)
+			if m.Name() == uptimeName {
+				continue // covered by TestUptimeIsAGaugeOfSecondsSinceStart
+			}
 			w, ok := want[m.Name()]
 			if !ok {
 				t.Errorf("unexpected metric %q", m.Name())
@@ -234,7 +242,9 @@ func TestEnablingLaterSendsOnlyWhatWasRecordedAfter(t *testing.T) {
 	var names []string
 	ms := reqs[0].ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 	for i := 0; i < ms.Len(); i++ {
-		names = append(names, ms.At(i).Name())
+		if ms.At(i).Name() != uptimeName { // a gauge: always sent while enabled
+			names = append(names, ms.At(i).Name())
+		}
 	}
 	if len(names) != 1 || names[0] != stopCountName {
 		t.Fatalf("sent metrics %v, want only %s", names, stopCountName)
@@ -430,5 +440,339 @@ func TestRepoHash(t *testing.T) {
 	gitIn(t, local, "remote", "add", "origin", "/srv/git/repo.git")
 	if got := RepoHash(local); got != "" {
 		t.Errorf("local-path remote: RepoHash = %q, want empty", got)
+	}
+}
+
+func TestUptimeIsAGaugeOfSecondsSinceStart(t *testing.T) {
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, always)
+	r.now = func() time.Time { return r.started.Add(90 * time.Second) }
+
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	_, reqs := p.received()
+	if len(reqs) != 1 {
+		t.Fatalf("got %d requests, want 1", len(reqs))
+	}
+	var found bool
+	sms := reqs[0].ResourceMetrics().At(0).ScopeMetrics()
+	for i := 0; i < sms.Len(); i++ {
+		ms := sms.At(i).Metrics()
+		for j := 0; j < ms.Len(); j++ {
+			m := ms.At(j)
+			if m.Name() != uptimeName {
+				continue
+			}
+			found = true
+			if m.Type() != pmetric.MetricTypeGauge {
+				t.Fatalf("type = %v, want Gauge", m.Type())
+			}
+			if m.Unit() != "s" {
+				t.Errorf("unit = %q, want s", m.Unit())
+			}
+			dps := m.Gauge().DataPoints()
+			if dps.Len() != 1 {
+				t.Fatalf("got %d data points, want 1", dps.Len())
+			}
+			if v := dps.At(0).DoubleValue(); v != 90 {
+				t.Errorf("value = %v, want 90", v)
+			}
+			if n := dps.At(0).Attributes().Len(); n != 0 {
+				t.Errorf("has %d attributes, want none", n)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("%s was not sent", uptimeName)
+	}
+}
+
+func TestUptimeIsNotSentWhileDisabled(t *testing.T) {
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, func() bool { return false })
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if _, reqs := p.received(); len(reqs) != 0 {
+		t.Errorf("got %d requests while disabled, want 0", len(reqs))
+	}
+}
+
+func TestInstallAttemptedCountsEachTargetAndOutcome(t *testing.T) {
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, always)
+
+	r.InstallAttempted("claude-code", nil)
+	r.InstallAttempted("claude-code", nil)
+	r.InstallAttempted("cursor", errors.New("boom"))
+	r.InstallAttempted("Bad Target!", nil)
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	_, reqs := p.received()
+	if len(reqs) != 1 {
+		t.Fatalf("got %d requests, want 1", len(reqs))
+	}
+	got := map[string]int64{}
+	sms := reqs[0].ResourceMetrics().At(0).ScopeMetrics()
+	for i := 0; i < sms.Len(); i++ {
+		ms := sms.At(i).Metrics()
+		for j := 0; j < ms.Len(); j++ {
+			m := ms.At(j)
+			if m.Name() != installName {
+				continue
+			}
+			if m.Sum().AggregationTemporality() != pmetric.AggregationTemporalityDelta || !m.Sum().IsMonotonic() {
+				t.Errorf("%s must be a monotonic delta sum", installName)
+			}
+			if m.Unit() != attemptUnit {
+				t.Errorf("unit = %q, want %s", m.Unit(), attemptUnit)
+			}
+			dps := m.Sum().DataPoints()
+			for k := 0; k < dps.Len(); k++ {
+				dp := dps.At(k)
+				if dp.Attributes().Len() != 2 {
+					t.Errorf("data point has %d attributes, want target and status", dp.Attributes().Len())
+				}
+				tv, _ := dp.Attributes().Get("target")
+				sv, _ := dp.Attributes().Get("status")
+				got[tv.AsString()+"/"+sv.AsString()] = dp.IntValue()
+			}
+		}
+	}
+	want := map[string]int64{
+		"claude-code/success": 2,
+		"cursor/failure":      1,
+		"unknown/success":     1,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("data points = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %d, want %d (all: %v)", k, got[k], v, got)
+		}
+	}
+}
+
+func TestInstallAttemptedIsSilentWhileDisabledAndOnANilReporter(t *testing.T) {
+	var nilReporter *Reporter
+	nilReporter.InstallAttempted("cursor", nil) // must not panic
+
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, func() bool { return false })
+	r.InstallAttempted("cursor", nil)
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if _, reqs := p.received(); len(reqs) != 0 {
+		t.Errorf("got %d requests while disabled, want 0", len(reqs))
+	}
+}
+
+func TestObserverStartFailedCountsEachErrorTypeAndKeepsUnknownsClosed(t *testing.T) {
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, always)
+
+	r.ObserverStartFailed(ErrPortInUse)
+	r.ObserverStartFailed(ErrPortInUse)
+	r.ObserverStartFailed(ErrConfigInvalid)
+	r.ObserverStartFailed("something we invented") // must not leak a new value
+	r.ObserverStarted()
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	_, reqs := p.received()
+	if len(reqs) != 1 {
+		t.Fatalf("got %d requests, want 1", len(reqs))
+	}
+	got := map[string]int64{}
+	sms := reqs[0].ResourceMetrics().At(0).ScopeMetrics()
+	for i := 0; i < sms.Len(); i++ {
+		ms := sms.At(i).Metrics()
+		for j := 0; j < ms.Len(); j++ {
+			if ms.At(j).Name() != startCountName {
+				continue
+			}
+			dps := ms.At(j).Sum().DataPoints()
+			for k := 0; k < dps.Len(); k++ {
+				a := dps.At(k).Attributes()
+				sv, _ := a.Get("status")
+				errType := ""
+				if ev, ok := a.Get("error.type"); ok {
+					errType = ev.AsString()
+				}
+				got[sv.AsString()+"/"+errType] = dps.At(k).IntValue()
+				if sv.AsString() == StatusSuccess && a.Len() != 1 {
+					t.Errorf("a success has %d attributes, want only status", a.Len())
+				}
+			}
+		}
+	}
+	want := map[string]int64{
+		"failure/port_in_use":    2,
+		"failure/config_invalid": 1,
+		"failure/unknown":        1,
+		"success/":               1,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("data points = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %d, want %d (all: %v)", k, got[k], v, got)
+		}
+	}
+}
+
+func TestStartFailureIsSilentWhileDisabledAndOnANilReporter(t *testing.T) {
+	var nilReporter *Reporter
+	nilReporter.ObserverStartFailed(ErrPortInUse) // must not panic
+
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, func() bool { return false })
+	r.ObserverStartFailed(ErrPortInUse)
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if _, reqs := p.received(); len(reqs) != 0 {
+		t.Errorf("got %d requests while disabled, want 0", len(reqs))
+	}
+}
+
+func TestClassifyStartErrorOnRealListenFailures(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	_, inUse := net.Listen("tcp", l.Addr().String())
+	if got := ClassifyStartError(inUse); got != ErrPortInUse {
+		t.Errorf("a real address-in-use error = %q, want %q", got, ErrPortInUse)
+	}
+
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"wrapped in use", fmt.Errorf("start: %w", &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}), ErrPortInUse},
+		{"permission", fmt.Errorf("start: %w", &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EACCES)}), ErrPermissionDenied},
+		{"fs permission", fs.ErrPermission, ErrPermissionDenied},
+		{"anything else", errors.New("boom"), ErrUnknown},
+		{"nil", nil, ErrUnknown},
+	}
+	for _, tc := range cases {
+		if got := ClassifyStartError(tc.err); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMCPToolCalledRecordsCountAndDurationWithTheContractsDimensions(t *testing.T) {
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, always)
+
+	r.MCPToolCalled("observer_status", TransportStdio, false, 20*time.Millisecond)
+	r.MCPToolCalled("observer_status", TransportStdio, false, 2*time.Second)
+	r.MCPToolCalled("observer_status", TransportHTTP, true, 50*time.Millisecond)
+	r.MCPToolCalled("observer_status", "grpc", false, time.Second)     // not a transport the observer has
+	r.MCPToolCalled("Not A Tool!", TransportStdio, false, time.Second) // would be dropped by the proxy
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	_, reqs := p.received()
+	if len(reqs) != 1 {
+		t.Fatalf("got %d requests, want 1", len(reqs))
+	}
+	counts := map[string]int64{}
+	type hist struct {
+		count  uint64
+		bounds []float64
+		attrs  int
+	}
+	hists := map[string]hist{}
+	sms := reqs[0].ResourceMetrics().At(0).ScopeMetrics()
+	for i := 0; i < sms.Len(); i++ {
+		ms := sms.At(i).Metrics()
+		for j := 0; j < ms.Len(); j++ {
+			m := ms.At(j)
+			switch m.Name() {
+			case toolCountName:
+				if m.Unit() != executionUnit || !m.Sum().IsMonotonic() || m.Sum().AggregationTemporality() != pmetric.AggregationTemporalityDelta {
+					t.Errorf("%s must be a monotonic delta sum in %s", toolCountName, executionUnit)
+				}
+				dps := m.Sum().DataPoints()
+				for k := 0; k < dps.Len(); k++ {
+					a := dps.At(k).Attributes()
+					if a.Len() != 3 {
+						t.Errorf("count point has %d attributes, want tool, transport, status", a.Len())
+					}
+					tool, _ := a.Get("tool")
+					tr, _ := a.Get("transport")
+					st, _ := a.Get("status")
+					counts[tool.AsString()+"/"+tr.AsString()+"/"+st.AsString()] = dps.At(k).IntValue()
+				}
+			case toolDurName:
+				if m.Unit() != "s" || m.Histogram().AggregationTemporality() != pmetric.AggregationTemporalityDelta {
+					t.Errorf("%s must be a delta histogram in seconds", toolDurName)
+				}
+				dps := m.Histogram().DataPoints()
+				for k := 0; k < dps.Len(); k++ {
+					a := dps.At(k).Attributes()
+					tool, _ := a.Get("tool")
+					st, _ := a.Get("status")
+					hists[tool.AsString()+"/"+st.AsString()] = hist{dps.At(k).Count(), dps.At(k).ExplicitBounds().AsRaw(), a.Len()}
+				}
+			}
+		}
+	}
+	wantCounts := map[string]int64{
+		"observer_status/stdio/success": 2,
+		"observer_status/http/failure":  1,
+	}
+	if len(counts) != len(wantCounts) {
+		t.Fatalf("counts = %v, want %v", counts, wantCounts)
+	}
+	for k, v := range wantCounts {
+		if counts[k] != v {
+			t.Errorf("%s = %d, want %d (all %v)", k, counts[k], v, counts)
+		}
+	}
+	if h := hists["observer_status/success"]; h.count != 2 || h.attrs != 2 {
+		t.Errorf("success histogram = %+v, want 2 observations on tool and status only", h)
+	}
+	if h := hists["observer_status/failure"]; h.count != 1 {
+		t.Errorf("failure histogram = %+v, want 1 observation", h)
+	}
+	for k, h := range hists {
+		if len(h.bounds) != len(durationBounds) {
+			t.Fatalf("%s has bounds %v, want the contract's %v", k, h.bounds, durationBounds)
+		}
+		for i := range durationBounds {
+			if h.bounds[i] != durationBounds[i] {
+				t.Errorf("%s bound %d = %v, want %v", k, i, h.bounds[i], durationBounds[i])
+			}
+		}
+	}
+}
+
+func TestMCPToolCalledIsSilentWhileDisabledAndOnANilReporter(t *testing.T) {
+	var nilReporter *Reporter
+	nilReporter.MCPToolCalled("observer_status", TransportStdio, false, time.Second) // must not panic
+
+	p := newFakeProxy(t)
+	r := newReporter(t, p.URL, func() bool { return false })
+	r.MCPToolCalled("observer_status", TransportStdio, false, time.Second)
+	if err := r.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if _, reqs := p.received(); len(reqs) != 0 {
+		t.Errorf("got %d requests while disabled, want 0", len(reqs))
 	}
 }

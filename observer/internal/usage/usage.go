@@ -19,12 +19,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os/exec"
 	"os/user"
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -56,18 +58,39 @@ const (
 
 	startCountName = "obstudio.observer.start.count"
 	stopCountName  = "obstudio.observer.stop.count"
+	uptimeName     = "obstudio.observer.uptime"
+	installName    = "obstudio.install.count"
+	toolCountName  = "obstudio.mcp.tool.count"
+	toolDurName    = "obstudio.mcp.tool.duration"
 	attemptUnit    = "{attempt}"
+	executionUnit  = "{execution}"
 
 	// Values of the contract's closed vocabularies.
 	StatusSuccess = "success"
+	StatusFailure = "failure"
 	StopSignal    = "signal"
 	StopCrash     = "crash"
+
+	// Values of the MCP tool transport.
+	TransportStdio = "stdio"
+	TransportHTTP  = "http"
+
+	// Values of error.type on a failed start.
+	ErrPortInUse        = "port_in_use"
+	ErrConfigInvalid    = "config_invalid"
+	ErrPermissionDenied = "permission_denied"
+	ErrUnknown          = "unknown"
 )
+
+// durationBounds are the contract's histogram buckets, in seconds. The proxy
+// checks them, so every client must use these.
+var durationBounds = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
 
 // The proxy's own patterns for the values it checks.
 var (
 	semverPattern   = regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]{1,32})?([+][0-9A-Za-z.-]{1,32})?$`)
 	resourcePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	targetPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 )
 
 // Config is what a Reporter needs.
@@ -96,6 +119,11 @@ type Reporter struct {
 	enabled  func() bool
 	starts   metric.Int64Counter
 	stops    metric.Int64Counter
+	installs metric.Int64Counter
+	tools    metric.Int64Counter
+	toolDur  metric.Float64Histogram
+	started  time.Time
+	now      func() time.Time // replaced by tests
 }
 
 // New returns a Reporter, or nil when usage telemetry is not configured or
@@ -164,8 +192,38 @@ func New(cfg Config) (*Reporter, error) {
 	if err != nil {
 		return nil, fmt.Errorf("usage: create %s: %w", stopCountName, err)
 	}
+	installs, err := meter.Int64Counter(installName, metric.WithUnit(attemptUnit))
+	if err != nil {
+		return nil, fmt.Errorf("usage: create %s: %w", installName, err)
+	}
+	tools, err := meter.Int64Counter(toolCountName, metric.WithUnit(executionUnit))
+	if err != nil {
+		return nil, fmt.Errorf("usage: create %s: %w", toolCountName, err)
+	}
+	toolDur, err := meter.Float64Histogram(toolDurName,
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(durationBounds...),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("usage: create %s: %w", toolDurName, err)
+	}
+	r := &Reporter{endpoint: endpoint, provider: provider, enabled: cfg.Enabled, starts: starts, stops: stops, installs: installs, tools: tools, toolDur: toolDur, started: time.Now(), now: time.Now}
+	// uptime is a gauge read at each export: seconds since the Reporter was
+	// created, which is at observer startup. It is skipped while the user has
+	// usage data turned off.
+	if _, err := meter.Float64ObservableGauge(uptimeName,
+		metric.WithUnit("s"),
+		metric.WithFloat64Callback(func(_ context.Context, o metric.Float64Observer) error {
+			if r.enabled() {
+				o.Observe(r.now().Sub(r.started).Seconds())
+			}
+			return nil
+		}),
+	); err != nil {
+		return nil, fmt.Errorf("usage: create %s: %w", uptimeName, err)
+	}
 	logf("[usage] telemetry configured: endpoint=%s interval=%s (sent only while telemetry.enabled is true)", endpoint, interval)
-	return &Reporter{endpoint: endpoint, provider: provider, enabled: cfg.Enabled, starts: starts, stops: stops}, nil
+	return r, nil
 }
 
 // Endpoint returns the proxy base URL, or "" for a nil Reporter.
@@ -184,12 +242,90 @@ func (r *Reporter) ObserverStarted() {
 	r.starts.Add(context.Background(), 1, metric.WithAttributes(attribute.String("status", StatusSuccess)))
 }
 
+// ObserverStartFailed records a start that failed. errorType is one of the Err*
+// values; anything else is reported as ErrUnknown.
+func (r *Reporter) ObserverStartFailed(errorType string) {
+	if r == nil || !r.enabled() {
+		return
+	}
+	switch errorType {
+	case ErrPortInUse, ErrConfigInvalid, ErrPermissionDenied:
+	default:
+		errorType = ErrUnknown
+	}
+	r.starts.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("status", StatusFailure),
+		attribute.String("error.type", errorType),
+	))
+}
+
+// ClassifyStartError maps an error from binding a listener to an error.type: a
+// port already in use, a permission problem, or ErrUnknown. Configuration
+// errors are not detectable from the error alone, so callers that know they
+// have one pass ErrConfigInvalid to ObserverStartFailed directly.
+func ClassifyStartError(err error) string {
+	switch {
+	case errors.Is(err, syscall.EADDRINUSE):
+		return ErrPortInUse
+	case errors.Is(err, fs.ErrPermission):
+		return ErrPermissionDenied
+	default:
+		return ErrUnknown
+	}
+}
+
 // ObserverStopped records a stop. reason is StopSignal or StopCrash.
 func (r *Reporter) ObserverStopped(reason string) {
 	if r == nil || !r.enabled() {
 		return
 	}
 	r.stops.Add(context.Background(), 1, metric.WithAttributes(attribute.String("reason", reason)))
+}
+
+// InstallAttempted records one attempt to install the integration for target (an
+// agent target name such as "claude-code"). A target the proxy would not accept
+// is reported as "unknown".
+func (r *Reporter) InstallAttempted(target string, err error) {
+	if r == nil || !r.enabled() {
+		return
+	}
+	status := StatusSuccess
+	if err != nil {
+		status = StatusFailure
+	}
+	r.installs.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("target", sanitizeTarget(target)),
+		attribute.String("status", status),
+	))
+}
+
+// MCPToolCalled records one executed MCP tool call: its name, the transport it
+// arrived on (TransportStdio or TransportHTTP), whether it failed, and how long
+// it took. A call the proxy would reject (an unknown transport, a tool name that
+// does not fit the pattern) is not recorded, rather than sent to be dropped.
+// transport is not a dimension of the duration, which the contract keeps to tool
+// and status.
+func (r *Reporter) MCPToolCalled(tool, transport string, failed bool, took time.Duration) {
+	if r == nil || !r.enabled() {
+		return
+	}
+	if (transport != TransportStdio && transport != TransportHTTP) || !targetPattern.MatchString(tool) {
+		return
+	}
+	status := StatusSuccess
+	if failed {
+		status = StatusFailure
+	}
+	ctx := context.Background()
+	r.tools.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("tool", tool),
+		attribute.String("transport", transport),
+		attribute.String("status", status),
+	))
+	r.toolDur.Record(ctx, took.Seconds(), metric.WithAttributes(
+		attribute.String("tool", tool),
+		attribute.String("status", status),
+	))
 }
 
 // Shutdown exports what is pending and stops the Reporter. Call it on a clean
@@ -262,6 +398,15 @@ func sanitizeLauncher(launcher string) string {
 	l := strings.ToLower(strings.TrimSpace(launcher))
 	if resourcePattern.MatchString(l) {
 		return l
+	}
+	return "unknown"
+}
+
+// sanitizeTarget returns target if the proxy would accept it as a dimension
+// value, else "unknown".
+func sanitizeTarget(target string) string {
+	if targetPattern.MatchString(target) {
+		return target
 	}
 	return "unknown"
 }

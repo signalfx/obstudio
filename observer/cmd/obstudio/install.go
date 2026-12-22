@@ -358,12 +358,14 @@ func newInstallCmd() *cobra.Command {
 				return err
 			}
 			defer release()
+			usageReporter, flushUsage := installUsage()
+			defer flushUsage()
 			if skillsOnly {
-				return runInstallTargetsWith(targetNames, "", func(target, _ string) error {
+				return runInstallTargetsWith(targetNames, "", recordInstalls(usageReporter, func(target, _ string) error {
 					return runInstallBundle(target, "", true)
-				})
+				}))
 			}
-			return runInstallTargets(targetNames, sharedURL)
+			return runInstallTargetsWith(targetNames, sharedURL, recordInstalls(usageReporter, runInstall))
 		},
 	}
 
@@ -400,10 +402,6 @@ func normalizeInstallTargets(requested []string) ([]string, error) {
 		return nil, fmt.Errorf("at least one target is required (supported: %s)", supportedTargets())
 	}
 	return normalized, nil
-}
-
-func runInstallTargets(requested []string, sharedURL string) error {
-	return runInstallTargetsWith(requested, sharedURL, runInstall)
 }
 
 func runInstallTargetsWith(requested []string, sharedURL string, install func(string, string) error) error {

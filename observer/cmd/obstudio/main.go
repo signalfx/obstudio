@@ -156,7 +156,7 @@ func run(config runConfig) error {
 		var err error
 		publicMCPURL, err = normalizePublicMCPURL(config.publicMCPURL)
 		if err != nil {
-			log.Fatalf("configure public MCP URL: %v", err)
+			fatalStart(usage.ErrConfigInvalid, "configure public MCP URL: %v", err)
 		}
 	}
 	observerState := buildSharedObserverState(host, port, publicMCPURL)
@@ -183,7 +183,7 @@ func run(config runConfig) error {
 	}
 	splunkExportController, err := otlp.NewSplunkMetricsExportController(splunkConfig)
 	if err != nil {
-		log.Fatalf("configure Splunk metrics export: %v", err)
+		fatalStart(usage.ErrConfigInvalid, "configure Splunk metrics export: %v", err)
 	}
 	if splunkStatus := splunkExportController.Status(); splunkStatus.Configured {
 		log.Printf(
@@ -194,7 +194,7 @@ func run(config runConfig) error {
 
 	splunkTracesController, err := otlp.NewSplunkTracesExportController(splunkTracesConfig)
 	if err != nil {
-		log.Fatalf("configure Splunk traces export: %v", err)
+		fatalStart(usage.ErrConfigInvalid, "configure Splunk traces export: %v", err)
 	}
 	if tracesStatus := splunkTracesController.Status(); tracesStatus.Configured {
 		log.Printf(
@@ -247,7 +247,7 @@ func run(config runConfig) error {
 			}
 			return nil
 		}
-		log.Fatalf("failed to start OTLP receiver: %v", err)
+		fatalStart(usage.ClassifyStartError(err), "failed to start OTLP receiver: %v", err)
 	}
 
 	// Logged only once the receiver owns the OTLP ports: a deferred start
@@ -318,6 +318,7 @@ func run(config runConfig) error {
 		freeAccountSubmitter,
 		userConfig.status,
 		rulesWorkspace,
+		usageReporter,
 	}
 	mcp.Register(mux, s, mcpParams...)
 	webCleanup := web.Register(mux, s, v)
@@ -331,6 +332,7 @@ func run(config runConfig) error {
 	srv := &http.Server{Addr: mainAddr, Handler: localguard.Middleware(localguard.Options{AllowAnyHost: !isLoopbackBindHost(host)}, handler), ConnContext: rcv.HTTPConnContext, ReadHeaderTimeout: observerReadHeaderTimeout}
 	mainListener, err := listenObserverHTTP("tcp", mainAddr)
 	if err != nil {
+		reportStartFailure(usage.ClassifyStartError(err))
 		// We reached here having bound the OTLP ports, so this process owns the
 		// singleton — a UI-port conflict is therefore a FOREIGN process holding
 		// the port, not another obstudio (that case was handled at the OTLP

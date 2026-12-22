@@ -20,6 +20,7 @@ const (
 // JSON-RPC. It blocks until the input stream closes or the output stream fails.
 func RunStdio(s *store.Store, in io.ReadCloser, out io.Writer, params ...any) {
 	d := NewDispatcher(s, params...)
+	d.transport = transportStdio
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
 	enc := json.NewEncoder(out)
